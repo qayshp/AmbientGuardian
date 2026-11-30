@@ -102,6 +102,7 @@ jobs:
           api-level: 29
           target: default
           arch: x86_64
+          disk-size: 2048M
           emulator-boot-timeout: 300
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
           script: python3 .github/scripts/android-smoke.py
