@@ -41,7 +41,7 @@ public final class LabRunner extends Instrumentation {
             byte[] buffer = new byte[8192]; int n;
             while ((n = source.read(buffer)) != -1) {
                 if (SystemClock.elapsedRealtime() > deadline) throw new SocketTimeoutException("frame deadline");
-                if (data.size() + n > limit) throw new IOException("oversized_frame");
+                if (data.size() + n > limit) throw new InvalidFrame("invalid_content_length");
                 data.write(buffer, 0, n);
             }
             return data.toByteArray();
@@ -63,6 +63,17 @@ public final class LabRunner extends Instrumentation {
                 result.put(entry.getKey(),entry.getValue().summary());
             return result;
         }
+    }
+
+    private static final class InvalidFrame extends IOException {
+        InvalidFrame(String reason) { super(reason); }
+    }
+
+    private static long headerNumber(HttpURLConnection connection, String name) throws InvalidFrame {
+        String value = connection.getHeaderField(name);
+        if (value == null || !value.matches("[0-9]{1,18}"))
+            throw new InvalidFrame("missing_or_invalid_capture_metadata");
+        return Long.parseLong(value);
     }
 
     private static class Fetch {
@@ -89,15 +100,21 @@ public final class LabRunner extends Instrumentation {
             String motion = conn.getHeaderField("X-AG-Motion");
             if ("1".equals(motion)) frame.motion = true;
             else if ("0".equals(motion)) frame.motion = false;
-            if (frame.session == null || !frame.session.matches("[a-zA-Z0-9_-]{1,80}") ||
-                    !"image/jpeg".equalsIgnoreCase(conn.getContentType())) throw new IOException("invalid_headers");
-            try {
-                frame.age = Long.parseLong(conn.getHeaderField("X-AG-Age-Ms"));
-                frame.sequence = Long.parseLong(conn.getHeaderField("X-AG-Sequence"));
-                frame.capture = Long.parseLong(conn.getHeaderField("X-AG-Capture-Ms"));
-                if (frame.age < 0 || frame.sequence < 0 || frame.capture < 0) throw new NumberFormatException();
-            } catch (NumberFormatException e) { throw new IOException("invalid_headers"); }
-            frame.jpeg = read(conn.getInputStream(), 1048576, deadline);
+            String type = conn.getContentType();
+            if (type == null || !"image/jpeg".equalsIgnoreCase(type.split(";",2)[0].trim()))
+                throw new InvalidFrame("expected_jpeg");
+            if (frame.session == null || !frame.session.matches("[a-zA-Z0-9_-]{1,80}"))
+                throw new InvalidFrame("missing_or_invalid_capture_metadata");
+            frame.age = headerNumber(conn,"X-AG-Age-Ms");
+            frame.sequence = headerNumber(conn,"X-AG-Sequence");
+            frame.capture = headerNumber(conn,"X-AG-Capture-Ms");
+            String length = conn.getHeaderField("Content-Length");
+            if (length == null || !length.matches("[0-9]{1,10}")) throw new InvalidFrame("invalid_content_length");
+            long expected = Long.parseLong(length);
+            if (expected < 1 || expected > 1048576) throw new InvalidFrame("invalid_content_length");
+            try { frame.jpeg = read(conn.getInputStream(), (int)expected, deadline); }
+            catch (EOFException | ProtocolException e) { throw new InvalidFrame("truncated_jpeg"); }
+            if (frame.jpeg.length != expected) throw new InvalidFrame("truncated_jpeg");
             return frame;
         } finally { conn.disconnect(); }
     }
@@ -106,18 +123,21 @@ public final class LabRunner extends Instrumentation {
         if (!show) return;
         Bundle bundle = new Bundle(); bundle.putString("event",event.toString()); sendStatus(0,bundle);
     }
+    private JSONObject observation(String id,String backend) throws Exception {
+        return new JSONObject().put("version",1).put("source_id",id)
+                .put("backend", backend).put("person_visible",JSONObject.NULL).put("confidence",JSONObject.NULL)
+                .put("score",JSONObject.NULL).put("posture",JSONObject.NULL).put("error",JSONObject.NULL)
+                .put("freshness","unknown").put("age_upper_ms",JSONObject.NULL)
+                .put("time_basis",JSONObject.NULL).put("motion",JSONObject.NULL).put("jpeg_bytes",0)
+                .put("session",JSONObject.NULL).put("sequence",JSONObject.NULL).put("capture_elapsed_ms",JSONObject.NULL).put("receipt_utc",JSONObject.NULL).put("timings_ms",new JSONObject());
+    }
     private void analyze(String id, Detector detector, byte[] fixture, int targetPort, String token) throws Exception {
         Stats stats = inputs.computeIfAbsent(id,k -> new Stats());
         double start = Detector.now();
-        JSONObject obs = new JSONObject().put("version",1).put("source_id",id)
-                .put("backend", detector.name).put("person_visible",JSONObject.NULL).put("confidence",JSONObject.NULL)
-                .put("score",JSONObject.NULL).put("posture",JSONObject.NULL).put("error",JSONObject.NULL)
-                .put("freshness","unknown").put("age_upper_ms",JSONObject.NULL)
-                .put("time_basis","source-unverified").put("motion",JSONObject.NULL).put("jpeg_bytes",0)
-                .put("session",JSONObject.NULL).put("sequence",JSONObject.NULL).put("capture_elapsed_ms",JSONObject.NULL);
-        JSONObject times = new JSONObject(); obs.put("timings_ms",times);
+        JSONObject obs = observation(id,detector.name);
+        JSONObject times = obs.getJSONObject("timings_ms");
+        Fetch frame = null;
         try {
-            Fetch frame;
             if (fixture != null) {
                 frame = new Fetch(); frame.session = "fixture"; frame.timeBasis = "fixture-production"; frame.sequence = stats.sequence + 1;
                 frame.capture = SystemClock.elapsedRealtime(); frame.age = 0; frame.jpeg = fixture;
@@ -141,6 +161,7 @@ public final class LabRunner extends Instrumentation {
             } else {
                 if (sameSession) stats.sourceSkipped += frame.sequence - stats.sequence - 1;
                 stats.session = frame.session; stats.sequence = frame.sequence; stats.previousCapture = frame.capture;
+                obs.put("freshness","fresh").put("age_upper_ms",ageAtReceipt);
                 Detector.Result result = detector.run(frame.jpeg);
                 double processing = Detector.now() - start, resultAge = frame.age + processing;
                 stats.add("decode_ms",result.decodeMs); stats.add("preprocess_ms",result.preprocessMs);
@@ -160,14 +181,33 @@ public final class LabRunner extends Instrumentation {
                             .put("score",Double.isNaN(result.score) ? JSONObject.NULL : result.score);
                 }
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (InvalidFrame e) {
             stats.unavailable++;
-            String error = e.getMessage();
-            String health = "camera_unavailable".equals(error) ? "camera_unavailable" :
-                (e instanceof IOException ? "source_unreachable" : "unusable_frame");
-            obs.put("health",health).put("error",health);
+            obs.put("health","unusable_frame").put("error",e.getMessage());
+        } catch (IOException e) {
+            stats.unavailable++;
+            boolean cameraUnavailable = "camera_unavailable".equals(e.getMessage());
+            obs.put("health",cameraUnavailable ? "camera_unavailable" : "source_unreachable")
+               .put("error",cameraUnavailable ? "node_unavailable" : "transport_error");
+        } catch (IllegalArgumentException e) {
+            stats.insufficient++;
+            String reason = e.getMessage();
+            if (!Arrays.asList("expected_jpeg","decode_failed","unsupported_dimensions").contains(reason)) reason = "invalid_jpeg";
+            obs.put("health","unusable_frame").put("error",reason);
+        } catch (RuntimeException e) {
+            stats.unavailable++;
+            obs.put("health","model_unavailable").put("error","inference_error");
         }
-        if (!obs.has("receipt_utc")) obs.put("receipt_utc",JSONObject.NULL);
+        double finished = times.optDouble("processing",Detector.now() - start);
+        times.put("processing",finished);
+        if (frame != null) {
+            double age = frame.age + finished;
+            obs.put("age_upper_ms",age);
+            if (age > maxAgeMs && "fresh".equals(obs.optString("freshness"))) {
+                obs.put("freshness","stale").put("health","stale_frame").put("error","expired_during_processing")
+                   .put("person_visible",JSONObject.NULL).put("score",JSONObject.NULL).put("motion",JSONObject.NULL);
+            }
+        }
         obs.put("result_utc",utc.format(new Date())); emit(obs);
     }
 
@@ -214,11 +254,24 @@ public final class LabRunner extends Instrumentation {
                 }
             }
             long freezeAfter = number("freeze_after_ms",0,0,86400000);
+            String localId = twoCameras ? (loopback ? "local-loopback-fixture" : "local-camera") : "local-fixture";
             double initStart = Detector.now();
             Detector detector = null;
             if (!serving) {
-                try { detector = new Detector(ctx,opt("backend","hog")); }
+                String modelAsset = "true".equals(opt("missing_model","false")) ?
+                        "deliberately-absent-model.onnx" : NanoDet.MODEL_ASSET;
+                try { detector = new Detector(ctx,opt("backend","hog"),modelAsset); }
                 catch (RuntimeException | LinkageError e) {
+                    List<String> ids = new ArrayList<>();
+                    if (remote) ids.add("remote");
+                    if (!mode.equals("hub")) ids.add(localId);
+                    for (String id : ids) {
+                        JSONObject event = observation(id,opt("backend","hog"));
+                        event.put("health","model_unavailable").put("error","initialization_failed")
+                             .put("result_utc",utc.format(new Date()));
+                        event.getJSONObject("timings_ms").put("processing",Detector.now()-initStart);
+                        emit(event);
+                    }
                     JSONObject failure = new JSONObject().put("version",1).put("backend",opt("backend","hog"))
                             .put("health","model_unavailable").put("error",e.getClass().getSimpleName())
                             .put("freshness","unknown").put("person_visible",JSONObject.NULL)
@@ -256,7 +309,7 @@ public final class LabRunner extends Instrumentation {
                 }
                 else {
                     if (remote) analyze("remote",detector,null,port,token);
-                    if (twoCameras) analyze(loopback?"local-loopback-fixture":"local-camera",detector,null,ownPort,ownToken);
+                    if (twoCameras) analyze(localId,detector,null,ownPort,ownToken);
                     else if (!mode.equals("hub")) analyze("local-fixture",detector,fixture,0,null);
                 }
                 if (SystemClock.elapsedRealtime() >= nextPssSample) {

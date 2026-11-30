@@ -11,7 +11,18 @@ Each physical Android device decoded the exact same 512 × 341 `walk.jpg`, indep
 | Fire KFMUWI, ARM32 | 702 ms | 1,132 / 1,365 ms | 1,076 / 1,128 ms | 60.9% | 67.5 MiB | 0.500 |
 | Portal Go, ARM64 | 210 ms | 241 / 244 ms | 213 / 215 ms | 12.7% | 71.9 MiB | 0.500 |
 
-Both classified the walking photo as positive. NanoDet’s strongest person box was visually verified to surround the pedestrian. HOG’s positive on the wide-angle walk was a box on the building. All three platforms can run a detector; their result quality still depends on what fits in the frame. See the [decoded box audit and annotated-video replay](host-benchmarks.md), [short Android stage distributions](../android/fixture-results.json), and [public scene cases](semantic-tests.md).
+Both Android runs classified the walking photo as positive. In the computer-side box audit with the same weights, NanoDet’s strongest person box surrounded the pedestrian. HOG’s positive on the wide-angle walk was a box on the building. See the [decoded box audit and annotated-video replay](host-benchmarks.md), [short Android stage distributions](../android/fixture-results.json), and [public scene cases](semantic-tests.md).
+
+## Capture-path stages without opening a camera
+
+Android ImageWriter and ImageReader supplied a 640 × 480 synthetic color pattern to the same conversion and JPEG/EXIF code the camera service uses. Both devices passed checks for all four right-angle rotations and unmirrored corner positions. Each measured distribution used 40 frames after four warmups. Fire delivered planar chroma with pixel stride 1. Portal delivered interleaved chroma views with pixel stride 2. Each produced a 54,099-byte JPEG. Padded and cropped synthetic inputs also passed. OpenCV 4.12 advertised only CPU for its DNN backend on both devices.
+
+| Device | YUV to NV21 p50 / p95 | JPEG and orientation metadata p50 / p95 |
+|---|---:|---:|
+| Fire, final lab APK | 19.26 / 21.09 ms | 9.14 / 10.56 ms |
+| Portal, final lab APK | 2.68 / 2.99 ms | 2.43 / 2.71 ms |
+
+These stages exclude the sensor, ISP, camera service scheduling and exposure. A mount's actual field of view and the camera driver's mirror convention still require an attended optical check. [Reproduce the encoder test](../android/)
 
 ## Sustained fixture results
 
@@ -22,7 +33,7 @@ The Fire published a JPEG every half second. Each hub targeted one analysis per 
 | Fire → computer relay → Portal, 30 min | 894 / 900 | 379 / 580 ms | 423 / 908 ms |
 | Portal loopback → same Portal hub in the same run, 30 min | 900 / 900 | 208 / 214 ms | 446 / 678 ms |
 | Fire → computer running GuardianHub, 29 min | 866 / 870 | 161 / 665 ms | 221 / 943 ms |
-| Computer fixture → computer NanoDet, 30 min | 900 / 900 | 52 / 108 ms | See host report |
+| Computer fixture → computer NanoDet, 30 min | 900 / 900 | 52 / 108 ms | 52 / 108 ms |
 
 The dual-input Portal run had six unavailable remote pulls, zero stale or duplicate results, and zero skipped analysis slots. The Portal hub averaged 25.4% of one CPU core and reached 75.7 MiB sampled peak PSS. The Fire fixture publisher used 1.8% of one core and peaked at 20.2 MiB PSS, with the computer also reading it for much of the run. Those Fire values exclude sensor capture and JPEG encoding. The separate Fire-to-computer test had one unavailable pull and three skipped slots. In a further two-node computer trial, the hub returned 20 fresh results each for the Fire walking photograph and the Portal cat photograph. [Host counters and stage timings](host-benchmarks.md)
 

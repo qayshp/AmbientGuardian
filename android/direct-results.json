@@ -1,0 +1,76 @@
+{
+  "inputs": "Fire public walk.jpg and, for the dual run, Portal public chelsea.jpg. No camera sensor.",
+  "backend": "NanoDet, OpenCV 4.12 CPU, one thread",
+  "interval_ms_per_input": 2000,
+  "short_remote": {
+    "hub": {
+      "mode": "hub",
+      "duration_s": 24.001,
+      "model_init_ms": 165.10604107379913,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 16.774301070788717,
+      "sampled_peak_pss_kib": 76663,
+      "opencv_threads": 1,
+      "remote": {
+        "processed": 12,
+        "visible": 12,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 33,
+        "jpeg_bytes_received": 476352,
+        "effective_fps": 0.499979167534686,
+        "request_ms": {
+          "p50": 152.30307292938232,
+          "p95": 398.0096870660782,
+          "population": 12,
+          "retained": 12
+        },
+        "decode_ms": {
+          "p50": 8.546978950500488,
+          "p95": 13.370207905769348,
+          "population": 12,
+          "retained": 12
+        },
+        "preprocess_ms": {
+          "p50": 50.29609394073486,
+          "p95": 58.82864606380463,
+          "population": 12,
+          "retained": 12
+        },
+        "inference_ms": {
+          "p50": 268.80661404132843,
+          "p95": 283.1566150188446,
+          "population": 12,
+          "retained": 12
+        },
+        "processing_ms": {
+          "p50": 486.7490619421005,
+          "p95": 627.4547909498215,
+          "population": 12,
+          "retained": 12
+        },
+        "age_upper_ms": {
+          "p50": 905.6822909116745,
+          "p95": 989.5460419654846,
+          "population": 12,
+          "retained": 12
+        }
+      }
+    },
+    "transport": "direct-wifi-pinned-tls",
+    "token_refusal_verified": true,
+    "pin_refusal_verified": true,
+    "node": {
+      "mode": "source",
+      "duration_s": 69.002,
+      "model_init_ms": 0.009000062942504883,
+      "source_frames": 138,
+      "process_cpu_pct_one_core": 1.5347381235326514,
+      "sampled_peak_pss_kib": 21166
+    },
+    "measured_lab_apk_sha256": "6b82d0ba37c1d5c6ca4e17fd08bc999e210eff5dafd800d27ffd168d1dbd86b0"
+  }
+}

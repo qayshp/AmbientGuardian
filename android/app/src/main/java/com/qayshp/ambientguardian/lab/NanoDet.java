@@ -19,8 +19,10 @@ final class NanoDet {
     private static final List<String> HEADS = new ArrayList<>(Arrays.asList("792", "814", "836"));
     private final Net net;
 
-    NanoDet(Context context) {
-        try (InputStream in = context.getAssets().open("object_detection_nanodet_2022nov.onnx");
+    static final String MODEL_ASSET = "object_detection_nanodet_2022nov.onnx";
+
+    NanoDet(Context context,String modelAsset) {
+        try (InputStream in = context.getAssets().open(modelAsset);
              ByteArrayOutputStream data = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[16384];
             int n;

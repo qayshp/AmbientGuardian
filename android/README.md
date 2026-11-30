@@ -29,7 +29,7 @@ Run the lab on either device for a bounded duration. It starts a new detector, r
 & $adbTool -s $nodeSerial shell am instrument -w -e mode local -e backend nanodet -e fixture walk.jpg -e seconds 20 -e interval_ms 2000 com.qayshp.ambientguardian.lab/.LabRunner
 ~~~
 
-Available backends are `hog` (default, one CPU thread, grayscale, max long edge 640, OpenCV's default 64×128 HOG people detector) and `nanodet` (NanoDet-Plus 416 px, OpenCV DNN CPU, one thread). Both use a new image at startup and at each scheduled analysis, independent of motion. A repeated public photograph with new producer timestamps models an unchanged scene. The HOG margin and NanoDet class score are uncalibrated. Confidence and posture remain null. The lab presence decision has no fall or identity semantics. The app bundles the neural graph for offline operation. The HOG bounding box on `walk.jpg` fell on background. The small person was outside that box. See the fixture documentation for the localization audit. These repeated images provide execution-cost measurements. See the scenario evidence for known detection failures.
+Available backends are `hog` (default, one CPU thread, grayscale, max long edge 640, OpenCV's default 64×128 HOG people detector) and `nanodet` (NanoDet-Plus 416 px, OpenCV DNN CPU, one thread). Both use a new image at startup and at each scheduled analysis, independent of motion. A repeated public photograph with new producer timestamps models an unchanged scene. The HOG margin and NanoDet class score are uncalibrated. Confidence and posture remain null. The lab presence decision has no fall or identity semantics. The app bundles the neural graph for offline operation. The HOG bounding box on `walk.jpg` fell on background. The small person was outside that box. See the fixture documentation for the localization audit. These repeated images provide execution-cost measurements. [Localization audit and scenario results](../docs/semantic-tests.md)
 
 For Fire-to-Portal trials, use the authorized encrypted ADB links for both devices. `fixture_pair.py` allocates one host loopback forward and one scoped Portal reverse. The computer relays bytes between Android devices. Inference runs on Portal. See the investigation's separate results for any direct transport. This fixture runner never starts a physical camera. It authenticates each JPEG request with a device-generated bearer secret read from app-private storage through authorized debug ADB. An unauthenticated probe must return 401 before the trial starts.
 
@@ -42,7 +42,7 @@ python fixture_pair.py --adb "$adbTool" --backend nanodet --dual --seconds 16 --
 python fixture_pair.py --adb "$adbTool" --backend nanodet --dual --seconds 20 --restart-source-at 5 --downtime 5
 ~~~
 
-`--dual` adds an independent loopback publisher on Portal and runs both inputs through the JPEG transport and the common inference code. Fire supplies the positive upright photograph and Portal the negative cat photograph. Live mode can receive from two separately started camera APKs. Counters, session IDs, ages and errors belong to each input. The hub serializes inference and uses a maximum of one in-flight request. It consumes the latest available frame. A 2.5-second elapsed deadline applies during JPEG body reads, with a 1.5-second per-read timeout. An already blocked read can extend that deadline by up to one read timeout. A slow first input can delay a later input in the same cycle. Source sequence gaps count unpolled source images. Expired and repeated frames produce unknown presence. Identical pixels alone never invalidate a new source frame. The default result-age limit is 5 seconds. Age conservatively includes the whole request duration plus local decode and inference. The producer declares whether its clock starts at image delivery, real-time sensor exposure or fixture publication. A disconnected camera or network produces unknown.
+`--dual` adds an independent loopback publisher on Portal and runs both inputs through the JPEG transport and the common inference code. Fire supplies the wide walk photograph and Portal the negative cat photograph. Both fixture publishers stamp a new sequence about every 500 ms. The default hub examines each input every 2,000 ms. These fixture production rates are independent of all physical cameras. Live mode can receive from two separately started camera APKs. Counters, session IDs, ages and errors belong to each input. The hub serializes inference and uses a maximum of one in-flight request. It consumes the latest available frame. A 2.5-second elapsed deadline applies during JPEG body reads, with a 1.5-second per-read timeout. An already blocked read can extend that deadline by up to one read timeout. A slow first input can delay a later input in the same cycle. Source sequence gaps count unpolled source images. Expired and repeated frames produce unknown presence. Identical pixels alone never invalidate a new source frame. The default result-age limit is 5 seconds. Age conservatively includes the whole request duration plus local decode and inference. The producer declares whether its clock starts at image delivery, real-time sensor exposure or fixture publication. A disconnected camera or network produces unknown.
 
 A longer fixture soak can resume at completed 30-minute boundaries. Each segment starts new lab processes. For an uninterrupted 8-hour run instead, pass `--seconds 28800` to one invocation. These commands write only aggregate fixture summaries locally. Run one controller per device pair at a time.
 
@@ -65,6 +65,31 @@ foreach ($segment in 1..16) {
 }
 ~~~
 
+## Direct Wi-Fi experiment
+
+With `AG_NODE_SERIAL` and `AG_HUB_SERIAL` set to the explicitly selected, authorized private ADB endpoints, run `python direct_trial.py --adb "$adbTool" --seconds 20 --dual` from this directory. Both devices must be on the same private Wi-Fi subnet. The fixture node listens with TLS on its own private WLAN address and accepts the paired hub address only. The Portal pins the certificate transferred during developer pairing and authenticates each snapshot request. The script checks rejection of an unpaired certificate and a wrong bearer before timing valid images. It needs no ADB port forward or reverse for the frames. This is a bounded debug exercise, with ADB still used for control.
+
+For an approved live check the node settings also offer **Direct Wi-Fi HTTPS**. Enter the node and allowed hub Wi-Fi addresses before Start. Only after explicit camera consent and manual start can `direct_trial.py --started-camera` attach to that source. This option does not start or stop the camera; stop the node in its notification or settings after testing. The default camera flow remains loopback-only. Camera optics and live transport are separate from the public fixture experiment.
+
+The direct controller emits one JSON object containing the hub and fixture-publisher summaries after both finish. The publisher starts earlier and runs for 45 seconds longer than the requested measurement. For a resumable eight-hour direct fixture test, use the block below. A rerun starts at the first missing segment. Each segment performs a new pairing check and starts fresh processes. For one continuous eight-hour trial use a single `--seconds 28800 --dual` invocation.
+
+~~~powershell
+$runDir = Join-Path $env:TEMP 'ambientguardian-direct-soak'
+New-Item -ItemType Directory -Force $runDir | Out-Null
+foreach ($segment in 1..16) {
+    $completed = Join-Path $runDir ("segment-{0:D2}.json" -f $segment)
+    if (Test-Path -LiteralPath $completed) { continue }
+    $partial = "$completed.partial"
+    python direct_trial.py --adb "$adbTool" --seconds 1800 --dual > $partial
+    if ($LASTEXITCODE -ne 0) { throw "Direct segment $segment did not finish" }
+    $record = Get-Content -Raw -LiteralPath $partial | ConvertFrom-Json
+    if ($record.hub.remote.processed -lt 1 -or $record.hub.'local-loopback-fixture'.processed -lt 1) {
+        throw "Missing usable input in direct segment $segment"
+    }
+    Move-Item -LiteralPath $partial -Destination $completed
+}
+~~~
+
 ## Supervised camera capture
 
 Install the capture-only APK on each intended source. When participants and the caregiver have agreed to the camera test, launch settings, read its notice and tap **Start camera**. Grant camera access and the notification permission on Android releases that require it for visible status. Return to the existing Day Clock with normal app switching. Opening settings by itself never starts capture.
@@ -73,7 +98,7 @@ Install the capture-only APK on each intended source. When participants and the 
 & $adbTool -s $nodeSerial shell am start -n com.qayshp.ambientguardian.node/.SettingsActivity
 ~~~
 
-The foreground service takes front-camera YUV_420_888 frames at an advertised AE frame-rate range. It selects the largest supported YUV dimensions at or below 640×480. The default mode converts and compresses at most once per second, while the sensor may continue delivering much faster. The diagnostics show received callbacks/s, encoded FPS, conversion and JPEG time. Frames stay in a latest-only RAM slot. Rotation is encoded as EXIF orientation with no requested mirror. Verify the deployed optical orientation, field of view and coverage with a consenting observer. A sensor timestamp in the Android real-time clock domain gives a sensor-based age. Otherwise the reported age starts at callback delivery. Repeated raw sensor timestamps invalidate a frame. A busy or unsupported camera stops this service and its status describes the failure. There is no special log, storage, overlay or microphone access.
+The foreground service takes front-camera YUV_420_888 frames at an advertised AE frame-rate range. It selects the largest supported YUV dimensions at or below 640×480. The default mode converts and compresses at most once per second, while the sensor may continue delivering much faster. The diagnostics show received callbacks/s, encoded FPS, conversion and JPEG time. Frames stay in a latest-only RAM slot. The front-camera capture path encodes the sum of sensor and display rotation, modulo 360°, as unmirrored EXIF orientation. Verify the deployed optical orientation, field of view and coverage with a consenting observer. A sensor timestamp in the Android real-time clock domain gives a sensor-based age. Otherwise the reported age starts at callback delivery. Repeated raw sensor timestamps invalidate a frame. A busy or unsupported camera stops this service and its status describes the failure. The service uses ordinary camera and foreground-service permissions. [Android JPEG orientation](https://developer.android.com/reference/android/hardware/camera2/CaptureRequest#JPEG_ORIENTATION)
 
 The optional hybrid checkbox samples changes in low-resolution luminance. It increases publication during change and still publishes periodically at startup and during stillness. Scene change alone is not a person signal. Interpreting an unchanging or featureless frame requires per-room validation.
 
@@ -93,6 +118,18 @@ The debug laboratory includes an independent runner without camera permission. I
 & $adbTool -s $nodeSerial shell am instrument -w com.qayshp.ambientguardian.lab/.EncoderRunner
 ~~~
 
+## Wire and missing-model fault probe
+
+Run this check on one free device with the debug lab installed. The script claims the lab, pairs a synthetic server on computer loopback via a temporary ADB reverse, and removes its pairing and reverse on completion. Use the already trusted private ADB link. No physical camera or camera permission is needed.
+
+~~~powershell
+python protocol_probe.py --adb "$adbTool" --hub "$hubSerial"
+~~~
+
+The probe cycles through a healthy public JPEG, invalid capture metadata, a corrupted JPEG with valid producer timing, an oversized declared length, a truncated body, a wrong media type and a 503 source response. It checks freshness independently of usability. It then calls the real NanoDet loader with an intentionally missing asset. The lab emits an unknown observation for each configured input under the normal show-events option and reports the initialization failure in its aggregate. The probe verifies that the missing model causes zero frame requests.
+
+The measured APK fingerprints, encoder timings and evidence from the Portal fault test are in [Android fixture results](fixture-results.json). Earlier relay-soak and upright-control fingerprints identify the builds measured for those separate runs.
+
 ## Stop and roll back
 
 Tap **Stop camera** in GuardianNode or its notification. Confirm that the foreground notification disappears and the existing orientation clock is visible. The lab's ordinary commands expire and remove their own relay mappings and temporary remote pairing files. After an interrupted controller, inspect `adb forward --list` and the explicit Portal's `reverse --list` privately. Remove only this trial's mappings. If a controller was killed, verify no lab experiment is still running before deleting its app-private `files/trial.lock` directory with `run-as com.qayshp.ambientguardian.lab rmdir files/trial.lock`. To remove these experiments entirely, uninstall only the new package IDs on devices where you installed them.
@@ -106,4 +143,4 @@ Tap **Stop camera** in GuardianNode or its notification. Confirm that the foregr
 
 ## Dependencies
 
-The Apache-2.0 OpenCV 4.12.0 AAR from Maven Central contains native libraries for ARMv7 and ARM64. This lab APK packages both and excludes x86. The measured AAR SHA-256 is `f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0`. The capture-only APK has no native inference dependency. No Play Services, GPU delegate, NNAPI, proprietary DSP, audio, public uploads or recording path is used. Gradle wrapper files are Apache-2.0. The Gradle dependency pins the release. Model and fixture provenance are recorded with the model and in the repository's fixture documentation. [OpenCV Android distribution](https://opencv.org/opencv4android-usage-models/) · [OpenCV license](https://github.com/opencv/opencv/blob/4.12.0/LICENSE) · [Gradle license](https://github.com/gradle/gradle/blob/v8.10.2/LICENSE) · [Android camera foreground-service rules](https://developer.android.com/develop/background-work/services/fgs/service-types)
+The Apache-2.0 OpenCV 4.12.0 AAR from Maven Central contains native libraries for ARMv7 and ARM64. This lab APK packages both and excludes x86. The measured AAR SHA-256 is `f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0`. The capture-only APK has no native inference dependency. No Play Services, GPU delegate, NNAPI, proprietary DSP, audio, public uploads or recording path is used. Gradle wrapper files are Apache-2.0. The Gradle dependency pins the release. [Model provenance](../hub/models/README.md) · [Fixture provenance](../tests/fixtures/README.md). [OpenCV Android distribution](https://opencv.org/opencv4android-usage-models/) · [OpenCV license](https://github.com/opencv/opencv/blob/4.12.0/LICENSE) · [Gradle license](https://github.com/gradle/gradle/blob/v8.10.2/LICENSE) · [Android camera foreground-service rules](https://developer.android.com/develop/background-work/services/fgs/service-types)

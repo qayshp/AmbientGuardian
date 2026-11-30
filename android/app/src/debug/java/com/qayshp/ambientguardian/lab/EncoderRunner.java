@@ -91,6 +91,8 @@ public final class EncoderRunner extends Instrumentation {
             ImageWriter writer=ImageWriter.newInstance(reader.getSurface(),2)) {
             Image writable=writer.dequeueInputImage();
             try {
+                if (writable.getFormat()!=ImageFormat.YUV_420_888 || writable.getPlanes().length!=3)
+                    throw new UnsupportedOperationException("allocator did not expose writable YUV planes");
                 for(int component=0;component<3;component++) {
                     Image.Plane plane=writable.getPlanes()[component]; ByteBuffer data=plane.getBuffer();
                     int start=data.position(), w=component==0?WIDTH:WIDTH/2, h=component==0?HEIGHT:HEIGHT/2;
@@ -121,6 +123,16 @@ public final class EncoderRunner extends Instrumentation {
         }
     }
 
+    private String nodePermission() {
+        android.content.pm.PackageManager pm = getTargetContext().getPackageManager();
+        String pkg = "com.qayshp.ambientguardian.node";
+        try { pm.getPackageInfo(pkg,0); } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return "node_absent";
+        }
+        return pm.checkPermission(android.Manifest.permission.CAMERA,pkg) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED ? "granted" : "denied";
+    }
+
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
     @Override public void onStart(){
         super.onStart(); Bundle result=new Bundle();
@@ -134,6 +146,7 @@ public final class EncoderRunner extends Instrumentation {
             verifyOrientation(reference,180,new int[]{3,2,1,0});
             verifyOrientation(reference,270,new int[]{1,3,0,2});
             JSONObject out=new JSONObject().put("width",WIDTH).put("height",HEIGHT)
+                .put("node_camera_permission",nodePermission())
                 .put("opencv_version",Core.VERSION).put("opencv_cpu_threads",Core.getNumThreads())
                 .put("opencv_dnn_available_target_ids",new JSONArray(Dnn.getAvailableTargets(Dnn.DNN_BACKEND_OPENCV)))
                 .put("synthetic_padded_planes",timed(synthetic))

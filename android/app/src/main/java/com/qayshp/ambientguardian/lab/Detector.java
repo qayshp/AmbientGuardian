@@ -18,11 +18,13 @@ final class Detector {
         this(null, "hog");
     }
 
-    Detector(Context context, String backend) {
+    Detector(Context context, String backend) { this(context,backend,NanoDet.MODEL_ASSET); }
+
+    Detector(Context context, String backend, String modelAsset) {
         System.loadLibrary("opencv_java4");
         Core.setNumThreads(1);
         if ("nanodet".equals(backend)) {
-            nano = new NanoDet(context);
+            nano = new NanoDet(context,modelAsset);
             hog = null;
             name = "nanodet-plus-416-opencv-cpu";
             return;

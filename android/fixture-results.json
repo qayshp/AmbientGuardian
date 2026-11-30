@@ -365,6 +365,555 @@
         "sampled_peak_pss_kib": 23911,
         "source_frames": 40
       }
+    },
+    "soak": {
+      "measured_lab_apk_sha256": "6c58f10e74920ab9d9d92ba513cfe61171805f48dcb4aaba815aa38fb8a81416",
+      "input_remote": "walk.jpg, Fire publisher via two existing encrypted ADB transports and host relay",
+      "input_local": "chelsea.jpg, independent loopback fixture publisher on Portal",
+      "backend": "NanoDet-Plus OpenCV 4.12.0 CPU, one requested thread",
+      "shared_workload": "A computer also consumed the Fire fixture for approximately 29 minutes and briefly both fixtures",
+      "hub": {
+        "duration_s": 1800.001,
+        "local-loopback-fixture": {
+          "age_upper_ms": {
+            "p50": 446.4771349430084,
+            "p95": 678.214427113533
+          },
+          "decode_ms": {
+            "p50": 1.3057810068130493,
+            "p95": 2.2526050806045532
+          },
+          "duplicate": 0,
+          "effective_fps": 0.49999972222237654,
+          "inference_ms": {
+            "p50": 190.98541593551636,
+            "p95": 193.988489985466
+          },
+          "insufficient": 0,
+          "jpeg_bytes_received": 25049700,
+          "preprocess_ms": {
+            "p50": 8.972812056541443,
+            "p95": 10.428750038146973
+          },
+          "processed": 900,
+          "processing_ms": {
+            "p50": 208.14953100681305,
+            "p95": 213.5129690170288
+          },
+          "request_ms": {
+            "p50": 6.1510419845581055,
+            "p95": 9.907238960266113
+          },
+          "schedule_skipped": 0,
+          "source_sequences_skipped": 2694,
+          "stale": 0,
+          "unavailable": 0,
+          "visible": 0
+        },
+        "mode": "dual-loopback",
+        "model_init_ms": 197.396301984787,
+        "opencv_threads": 1,
+        "process_cpu_pct_one_core": 25.412541437476982,
+        "remote": {
+          "age_upper_ms": {
+            "p50": 423.4660940170288,
+            "p95": 907.7805210351944
+          },
+          "decode_ms": {
+            "p50": 4.395313024520874,
+            "p95": 6.474792003631592
+          },
+          "duplicate": 0,
+          "effective_fps": 0.496666390740894,
+          "inference_ms": {
+            "p50": 209.18171906471252,
+            "p95": 250.07317698001862
+          },
+          "insufficient": 0,
+          "jpeg_bytes_received": 35488224,
+          "preprocess_ms": {
+            "p50": 23.489843010902405,
+            "p95": 33.840988993644714
+          },
+          "processed": 894,
+          "processing_ms": {
+            "p50": 379.1059889793396,
+            "p95": 579.6425000429153
+          },
+          "request_ms": {
+            "p50": 137.52255201339722,
+            "p95": 336.9657289981842
+          },
+          "schedule_skipped": 0,
+          "source_sequences_skipped": 2700,
+          "stale": 0,
+          "unavailable": 6,
+          "visible": 894
+        },
+        "sampled_peak_pss_kib": 77524,
+        "source_frames": 0
+      },
+      "node": {
+        "duration_s": 1812.002,
+        "mode": "source",
+        "model_init_ms": 0.009077012538909912,
+        "process_cpu_pct_one_core": 1.8040267063722888,
+        "sampled_peak_pss_kib": 20723,
+        "source_frames": 3624
+      }
+    }
+  },
+  "encoder_and_upright_measured_lab_apk_sha256": "6b82d0ba37c1d5c6ca4e17fd08bc999e210eff5dafd800d27ffd168d1dbd86b0",
+  "synthetic_encoder": {
+    "Fire": {
+      "width": 640,
+      "height": 480,
+      "node_camera_permission": "denied",
+      "opencv_version": "4.12.0",
+      "opencv_cpu_threads": 1,
+      "opencv_dnn_available_target_ids": [
+        0
+      ],
+      "synthetic_padded_planes": {
+        "samples_after_4_warmups": 40,
+        "nv21_ms_p50": 19.383308,
+        "nv21_ms_p95": 27.965538,
+        "jpeg_exif_ms_p50": 9.794692,
+        "jpeg_exif_ms_p95": 24.401462,
+        "jpeg_bytes": 54099
+      },
+      "padded_crop_and_nv21_chroma_order": "pass",
+      "orientation_and_unmirrored_quadrants": "pass",
+      "android_memory_image": {
+        "samples_after_4_warmups": 40,
+        "nv21_ms_p50": 19.791154,
+        "nv21_ms_p95": 28.226846,
+        "jpeg_exif_ms_p50": 9.668462,
+        "jpeg_exif_ms_p95": 17.067846,
+        "jpeg_bytes": 54099,
+        "actual_plane_row_pixel_strides": [
+          [
+            640,
+            1
+          ],
+          [
+            320,
+            1
+          ],
+          [
+            320,
+            1
+          ]
+        ],
+        "orientation_and_unmirrored_quadrants": "pass"
+      }
+    },
+    "Portal": {
+      "width": 640,
+      "height": 480,
+      "node_camera_permission": "denied",
+      "opencv_version": "4.12.0",
+      "opencv_cpu_threads": 1,
+      "opencv_dnn_available_target_ids": [
+        0
+      ],
+      "synthetic_padded_planes": {
+        "samples_after_4_warmups": 40,
+        "nv21_ms_p50": 2.676927,
+        "nv21_ms_p95": 2.871615,
+        "jpeg_exif_ms_p50": 2.498906,
+        "jpeg_exif_ms_p95": 2.734687,
+        "jpeg_bytes": 54099
+      },
+      "padded_crop_and_nv21_chroma_order": "pass",
+      "orientation_and_unmirrored_quadrants": "pass",
+      "android_memory_image": {
+        "samples_after_4_warmups": 40,
+        "nv21_ms_p50": 2.672553,
+        "nv21_ms_p95": 2.826563,
+        "jpeg_exif_ms_p50": 2.335937,
+        "jpeg_exif_ms_p95": 2.423489,
+        "jpeg_bytes": 54099,
+        "actual_plane_row_pixel_strides": [
+          [
+            640,
+            1
+          ],
+          [
+            640,
+            2
+          ],
+          [
+            640,
+            2
+          ]
+        ],
+        "orientation_and_unmirrored_quadrants": "pass"
+      }
+    }
+  },
+  "upright_control": {
+    "Fire-hog": {
+      "mode": "local",
+      "duration_s": 8,
+      "model_init_ms": 60.876768946647644,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 59.075,
+      "sampled_peak_pss_kib": 28943,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 4,
+        "visible": 4,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.5,
+        "request_ms": {
+          "p50": 1.2890000343322754,
+          "p95": 1.3261539936065674,
+          "population": 4,
+          "retained": 4
+        },
+        "decode_ms": {
+          "p50": 9.446461081504822,
+          "p95": 23.15546202659607,
+          "population": 4,
+          "retained": 4
+        },
+        "preprocess_ms": {
+          "p50": 0.9025390148162842,
+          "p95": 0.9123070240020752,
+          "population": 4,
+          "retained": 4
+        },
+        "inference_ms": {
+          "p50": 1138.5380769968033,
+          "p95": 1231.9140770435333,
+          "population": 4,
+          "retained": 4
+        },
+        "processing_ms": {
+          "p50": 1158.3538459539413,
+          "p95": 1248.7095379829407,
+          "population": 4,
+          "retained": 4
+        },
+        "age_upper_ms": {
+          "p50": 1158.3538459539413,
+          "p95": 1248.7095379829407,
+          "population": 4,
+          "retained": 4
+        }
+      }
+    },
+    "Fire-nanodet": {
+      "mode": "local",
+      "duration_s": 8.001,
+      "model_init_ms": 435.43284595012665,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 59.21759780027497,
+      "sampled_peak_pss_kib": 58014,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 4,
+        "visible": 4,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.4999375078115236,
+        "request_ms": {
+          "p50": 0.7053080797195435,
+          "p95": 1.3212310075759888,
+          "population": 4,
+          "retained": 4
+        },
+        "decode_ms": {
+          "p50": 8.368076920509338,
+          "p95": 18.981384992599487,
+          "population": 4,
+          "retained": 4
+        },
+        "preprocess_ms": {
+          "p50": 46.96238398551941,
+          "p95": 60.47746205329895,
+          "population": 4,
+          "retained": 4
+        },
+        "inference_ms": {
+          "p50": 1077.2392309904099,
+          "p95": 1120.7547689676285,
+          "population": 4,
+          "retained": 4
+        },
+        "processing_ms": {
+          "p50": 1135.8413840532303,
+          "p95": 1209.1873080730438,
+          "population": 4,
+          "retained": 4
+        },
+        "age_upper_ms": {
+          "p50": 1135.8413840532303,
+          "p95": 1209.1873080730438,
+          "population": 4,
+          "retained": 4
+        }
+      }
+    },
+    "Portal-hog": {
+      "mode": "local",
+      "duration_s": 8.001,
+      "model_init_ms": 71.71104204654694,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 11.773528308961382,
+      "sampled_peak_pss_kib": 32402,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 4,
+        "visible": 4,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.4999375078115236,
+        "request_ms": {
+          "p50": 0.20364606380462646,
+          "p95": 0.5820310115814209,
+          "population": 4,
+          "retained": 4
+        },
+        "decode_ms": {
+          "p50": 3.1133339405059814,
+          "p95": 8.518282055854797,
+          "population": 4,
+          "retained": 4
+        },
+        "preprocess_ms": {
+          "p50": 0.3787499666213989,
+          "p95": 0.5788019895553589,
+          "population": 4,
+          "retained": 4
+        },
+        "inference_ms": {
+          "p50": 219.3201560974121,
+          "p95": 248.48947894573212,
+          "population": 4,
+          "retained": 4
+        },
+        "processing_ms": {
+          "p50": 223.68994808197021,
+          "p95": 260.94364500045776,
+          "population": 4,
+          "retained": 4
+        },
+        "age_upper_ms": {
+          "p50": 223.68994808197021,
+          "p95": 260.94364500045776,
+          "population": 4,
+          "retained": 4
+        }
+      }
+    },
+    "Portal-nanodet": {
+      "mode": "local",
+      "duration_s": 8.001,
+      "model_init_ms": 213.10140705108643,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 12.673415823022124,
+      "sampled_peak_pss_kib": 74322,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 4,
+        "visible": 4,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.4999375078115236,
+        "request_ms": {
+          "p50": 0.19713497161865234,
+          "p95": 0.24661493301391602,
+          "population": 4,
+          "retained": 4
+        },
+        "decode_ms": {
+          "p50": 4.322499990463257,
+          "p95": 4.395469069480896,
+          "population": 4,
+          "retained": 4
+        },
+        "preprocess_ms": {
+          "p50": 21.36916697025299,
+          "p95": 23.218541979789734,
+          "population": 4,
+          "retained": 4
+        },
+        "inference_ms": {
+          "p50": 209.41124999523163,
+          "p95": 210.00682294368744,
+          "population": 4,
+          "retained": 4
+        },
+        "processing_ms": {
+          "p50": 235.65458297729492,
+          "p95": 238.27781200408936,
+          "population": 4,
+          "retained": 4
+        },
+        "age_upper_ms": {
+          "p50": 235.65458297729492,
+          "p95": 238.27781200408936,
+          "population": 4,
+          "retained": 4
+        }
+      }
+    }
+  },
+  "protocol_and_encoder_measured_build": {
+    "lab_apk_sha256": "35944474bf3c4445d05267d4693195b6684d09a97a6780c791dbdc2d98ca4b29",
+    "capture_only_node_apk_sha256": "79b3cd675a1e9966fe459007c4b4b0ab220b7fe606b4f85a12ec75a7d1496a1e",
+    "portal_protocol_probe": {
+      "cases": {
+        "headers": {
+          "error": "missing_or_invalid_capture_metadata",
+          "freshness": "unknown",
+          "health": "unusable_frame"
+        },
+        "invalid_jpeg": {
+          "error": "expected_jpeg",
+          "freshness": "fresh",
+          "health": "unusable_frame"
+        },
+        "media_type": {
+          "error": "expected_jpeg",
+          "freshness": "unknown",
+          "health": "unusable_frame"
+        },
+        "oversized": {
+          "error": "invalid_content_length",
+          "freshness": "unknown",
+          "health": "unusable_frame"
+        },
+        "truncated": {
+          "error": "truncated_jpeg",
+          "freshness": "unknown",
+          "health": "unusable_frame"
+        },
+        "unavailable": {
+          "error": "node_unavailable",
+          "freshness": "unknown",
+          "health": "camera_unavailable"
+        },
+        "valid": {
+          "error": null,
+          "freshness": "fresh",
+          "health": "ok"
+        }
+      },
+      "frame_requests_on_model_failure": 0,
+      "http_polls": 19,
+      "missing_model_sources": 2
+    },
+    "synthetic_encoder": {
+      "Fire": {
+        "width": 640,
+        "height": 480,
+        "node_camera_permission": "denied",
+        "opencv_version": "4.12.0",
+        "opencv_cpu_threads": 1,
+        "opencv_dnn_available_target_ids": [
+          0
+        ],
+        "synthetic_padded_planes": {
+          "samples_after_4_warmups": 40,
+          "nv21_ms_p50": 18.775923,
+          "nv21_ms_p95": 19.298231,
+          "jpeg_exif_ms_p50": 9.125616,
+          "jpeg_exif_ms_p95": 9.662461,
+          "jpeg_bytes": 54099
+        },
+        "padded_crop_and_nv21_chroma_order": "pass",
+        "orientation_and_unmirrored_quadrants": "pass",
+        "android_memory_image": {
+          "samples_after_4_warmups": 40,
+          "nv21_ms_p50": 19.260539,
+          "nv21_ms_p95": 21.091384,
+          "jpeg_exif_ms_p50": 9.137076,
+          "jpeg_exif_ms_p95": 10.556153,
+          "jpeg_bytes": 54099,
+          "actual_plane_row_pixel_strides": [
+            [
+              640,
+              1
+            ],
+            [
+              320,
+              1
+            ],
+            [
+              320,
+              1
+            ]
+          ],
+          "orientation_and_unmirrored_quadrants": "pass"
+        }
+      },
+      "Portal": {
+        "width": 640,
+        "height": 480,
+        "node_camera_permission": "denied",
+        "opencv_version": "4.12.0",
+        "opencv_cpu_threads": 1,
+        "opencv_dnn_available_target_ids": [
+          0
+        ],
+        "synthetic_padded_planes": {
+          "samples_after_4_warmups": 40,
+          "nv21_ms_p50": 2.65302,
+          "nv21_ms_p95": 2.995052,
+          "jpeg_exif_ms_p50": 2.475209,
+          "jpeg_exif_ms_p95": 2.914792,
+          "jpeg_bytes": 54099
+        },
+        "padded_crop_and_nv21_chroma_order": "pass",
+        "orientation_and_unmirrored_quadrants": "pass",
+        "android_memory_image": {
+          "samples_after_4_warmups": 40,
+          "nv21_ms_p50": 2.679739,
+          "nv21_ms_p95": 2.992084,
+          "jpeg_exif_ms_p50": 2.427031,
+          "jpeg_exif_ms_p95": 2.709739,
+          "jpeg_bytes": 54099,
+          "actual_plane_row_pixel_strides": [
+            [
+              640,
+              1
+            ],
+            [
+              640,
+              2
+            ],
+            [
+              640,
+              2
+            ]
+          ],
+          "orientation_and_unmirrored_quadrants": "pass"
+        }
+      }
     }
   }
 }
