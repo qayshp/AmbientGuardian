@@ -94,6 +94,17 @@ jobs:
           }
           GRADLE
           ./android/gradlew -p android -I "$RUNNER_TEMP/emulator.init.gradle" :app:assembleDebug
+      - name: Make room for the emulator userdata image
+        shell: bash
+        run: |
+          df -h "$HOME"
+          # All APKs are built. The smoke test uses the packaged OpenCV JNI library.
+          for ndk in "$ANDROID_HOME"/ndk/*; do
+            if [[ -f "$ndk/source.properties" ]]; then
+              "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --uninstall "ndk;${ndk##*/}"
+            fi
+          done
+          df -h "$HOME"
       - name: Enable emulator acceleration
         run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
       - name: Exercise NanoDet on public photos and the encoder on a synthetic chart
