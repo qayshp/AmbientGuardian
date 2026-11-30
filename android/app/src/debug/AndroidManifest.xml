@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name=".LabRunner" android:targetPackage="com.qayshp.ambientguardian.lab" android:label="GuardianNode and GuardianHub fixture lab"/>
+    <instrumentation android:name=".EncoderRunner" android:targetPackage="com.qayshp.ambientguardian.lab" android:label="Synthetic YUV encoding test"/>
+</manifest>

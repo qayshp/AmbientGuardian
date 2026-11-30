@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <application android:allowBackup="false" android:label="AmbientGuardian Lab"
+        android:networkSecurityConfig="@xml/network_security" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light">
+    </application>
+</manifest>

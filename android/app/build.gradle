@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.qayshp.ambientguardian.lab'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.qayshp.ambientguardian.lab'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    sourceSets {
+        main.java.srcDir '../shared/java'
+        main.assets.srcDir '../../hub/models'
+        debug.assets.srcDir '../../tests/fixtures'
+    }
+}
+dependencies { implementation 'org.opencv:opencv:4.12.0' }

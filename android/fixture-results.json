@@ -1,0 +1,370 @@
+{
+  "schema_version": 1,
+  "inputs": "public static JPEG fixtures only",
+  "local_nanodet": {
+    "Fire-walk": {
+      "mode": "local",
+      "duration_s": 12,
+      "model_init_ms": 701.7669230103493,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 60.9,
+      "sampled_peak_pss_kib": 69083,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 6,
+        "visible": 6,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.5,
+        "request_ms": {
+          "p50": 0.5706920027732849,
+          "p95": 17.92315298318863
+        },
+        "decode_ms": {
+          "p50": 7.882538974285126,
+          "p95": 61.221692979335785
+        },
+        "preprocess_ms": {
+          "p50": 45.8299999833107,
+          "p95": 76.18576902151108
+        },
+        "inference_ms": {
+          "p50": 1076.1988459825516,
+          "p95": 1127.5457689762115
+        },
+        "processing_ms": {
+          "p50": 1131.7323070168495,
+          "p95": 1364.7289999723434
+        },
+        "age_upper_ms": {
+          "p50": 1131.7323070168495,
+          "p95": 1364.7289999723434
+        }
+      }
+    },
+    "Fire-camera": {
+      "mode": "local",
+      "duration_s": 12,
+      "model_init_ms": 500.0078470110893,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 61.375,
+      "sampled_peak_pss_kib": 68587,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 6,
+        "visible": 6,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.5,
+        "request_ms": {
+          "p50": 1.1060770153999329,
+          "p95": 1.4776930212974548
+        },
+        "decode_ms": {
+          "p50": 14.6372309923172,
+          "p95": 30.488229990005493
+        },
+        "preprocess_ms": {
+          "p50": 53.75646197795868,
+          "p95": 68.38599997758865
+        },
+        "inference_ms": {
+          "p50": 1077.36069303751,
+          "p95": 1109.5681540369987
+        },
+        "processing_ms": {
+          "p50": 1153.0653079748154,
+          "p95": 1198.9297699928284
+        },
+        "age_upper_ms": {
+          "p50": 1153.0653079748154,
+          "p95": 1198.9297699928284
+        }
+      }
+    },
+    "Portal-walk": {
+      "mode": "local",
+      "duration_s": 12.001,
+      "model_init_ms": 209.97244703769684,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 12.73227231064078,
+      "sampled_peak_pss_kib": 73605,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 6,
+        "visible": 6,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.49995833680526625,
+        "request_ms": {
+          "p50": 0.17385399341583252,
+          "p95": 0.19703209400177002
+        },
+        "decode_ms": {
+          "p50": 4.3854169845581055,
+          "p95": 4.494479060173035
+        },
+        "preprocess_ms": {
+          "p50": 23.080990076065063,
+          "p95": 24.737136006355286
+        },
+        "inference_ms": {
+          "p50": 212.61989605426788,
+          "p95": 215.05937492847443
+        },
+        "processing_ms": {
+          "p50": 240.9832810163498,
+          "p95": 244.06114602088928
+        },
+        "age_upper_ms": {
+          "p50": 240.9832810163498,
+          "p95": 244.06114602088928
+        }
+      }
+    },
+    "Portal-camera": {
+      "mode": "local",
+      "duration_s": 12.001,
+      "model_init_ms": 192.14395809173584,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 12.682276476960254,
+      "sampled_peak_pss_kib": 74841,
+      "opencv_threads": 1,
+      "local-fixture": {
+        "processed": 6,
+        "visible": 6,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 0,
+        "source_sequences_skipped": 0,
+        "jpeg_bytes_received": 0,
+        "effective_fps": 0.49995833680526625,
+        "request_ms": {
+          "p50": 0.18552100658416748,
+          "p95": 0.21416699886322021
+        },
+        "decode_ms": {
+          "p50": 5.707134962081909,
+          "p95": 5.885885000228882
+        },
+        "preprocess_ms": {
+          "p50": 27.87796902656555,
+          "p95": 31.08651101589203
+        },
+        "inference_ms": {
+          "p50": 208.38984298706055,
+          "p95": 212.24348902702332
+        },
+        "processing_ms": {
+          "p50": 244.1393220424652,
+          "p95": 246.9487500190735
+        },
+        "age_upper_ms": {
+          "p50": 244.1393220424652,
+          "p95": 246.9487500190735
+        }
+      }
+    }
+  },
+  "paired": {
+    "freeze": {
+      "hub": {
+        "duration_s": 16.001,
+        "local-fixture": {
+          "age_upper_ms": {
+            "p50": 232.70791697502136,
+            "p95": 238.008593916893
+          },
+          "decode_ms": {
+            "p50": 3.490728974342346,
+            "p95": 4.655833005905151
+          },
+          "duplicate": 0,
+          "effective_fps": 0.4999687519530029,
+          "inference_ms": {
+            "p50": 206.45171892642975,
+            "p95": 211.05973899364471
+          },
+          "insufficient": 0,
+          "jpeg_bytes_received": 0,
+          "preprocess_ms": {
+            "p50": 21.405989050865173,
+            "p95": 23.369687914848328
+          },
+          "processed": 8,
+          "processing_ms": {
+            "p50": 232.70791697502136,
+            "p95": 238.008593916893
+          },
+          "request_ms": {
+            "p50": 0.13651001453399658,
+            "p95": 0.15526103973388672
+          },
+          "schedule_skipped": 0,
+          "source_sequences_skipped": 0,
+          "stale": 0,
+          "unavailable": 0,
+          "visible": 0
+        },
+        "mode": "dual",
+        "model_init_ms": 213.09104096889496,
+        "opencv_threads": 1,
+        "process_cpu_pct_one_core": 16.573964127242046,
+        "remote": {
+          "age_upper_ms": {
+            "p50": 917.8708330392838,
+            "p95": 1425.6247390508652
+          },
+          "decode_ms": {
+            "p50": 4.311354994773865,
+            "p95": 12.400313019752502
+          },
+          "duplicate": 1,
+          "effective_fps": 0.12499218798825072,
+          "inference_ms": {
+            "p50": 207.51505196094513,
+            "p95": 265.65447902679443
+          },
+          "insufficient": 0,
+          "jpeg_bytes_received": 317568,
+          "preprocess_ms": {
+            "p50": 21.50833296775818,
+            "p95": 59.71973896026611
+          },
+          "processed": 2,
+          "processing_ms": {
+            "p50": 472.6247390508652,
+            "p95": 890.8708330392838
+          },
+          "request_ms": {
+            "p50": 176.25062501430511,
+            "p95": 548.8384370803833
+          },
+          "schedule_skipped": 0,
+          "source_sequences_skipped": 1,
+          "stale": 5,
+          "unavailable": 0,
+          "visible": 2
+        },
+        "sampled_peak_pss_kib": 76964,
+        "source_frames": 0
+      },
+      "node": {
+        "duration_s": 28,
+        "mode": "source",
+        "model_init_ms": 0.008768975734710693,
+        "process_cpu_pct_one_core": 15.29642857142857,
+        "sampled_peak_pss_kib": 26067,
+        "source_frames": 7
+      }
+    },
+    "restart": {
+      "hub": {
+        "duration_s": 20.001,
+        "local-loopback-fixture": {
+          "age_upper_ms": {
+            "p50": 530.9688019752502,
+            "p95": 734.300989985466
+          },
+          "decode_ms": {
+            "p50": 1.5415619611740112,
+            "p95": 5.6401039361953735
+          },
+          "duplicate": 0,
+          "effective_fps": 0.4999750012499375,
+          "inference_ms": {
+            "p50": 194.40015602111816,
+            "p95": 259.12880206108093
+          },
+          "insufficient": 0,
+          "jpeg_bytes_received": 278330,
+          "preprocess_ms": {
+            "p50": 10.97796905040741,
+            "p95": 38.05385398864746
+          },
+          "processed": 10,
+          "processing_ms": {
+            "p50": 222.7853640317917,
+            "p95": 320.5469790697098
+          },
+          "request_ms": {
+            "p50": 11.905624985694885,
+            "p95": 32.86479198932648
+          },
+          "schedule_skipped": 0,
+          "source_sequences_skipped": 27,
+          "stale": 0,
+          "unavailable": 0,
+          "visible": 0
+        },
+        "mode": "dual-loopback",
+        "model_init_ms": 141.50895810127258,
+        "opencv_threads": 1,
+        "process_cpu_pct_one_core": 24.473776311184437,
+        "remote": {
+          "age_upper_ms": {
+            "p50": 708.3273429870605,
+            "p95": 821.0836449861526
+          },
+          "decode_ms": {
+            "p50": 4.3645830154418945,
+            "p95": 8.865051984786987
+          },
+          "duplicate": 0,
+          "effective_fps": 0.34998250087495625,
+          "inference_ms": {
+            "p50": 208.43005192279816,
+            "p95": 263.94640588760376
+          },
+          "insufficient": 0,
+          "jpeg_bytes_received": 277872,
+          "preprocess_ms": {
+            "p50": 24.320312976837158,
+            "p95": 39.798490047454834
+          },
+          "processed": 7,
+          "processing_ms": {
+            "p50": 412.2563019990921,
+            "p95": 637.8051040172577
+          },
+          "request_ms": {
+            "p50": 137.05265593528748,
+            "p95": 403.84322905540466
+          },
+          "schedule_skipped": 0,
+          "source_sequences_skipped": 14,
+          "stale": 0,
+          "unavailable": 3,
+          "visible": 7
+        },
+        "sampled_peak_pss_kib": 65077,
+        "source_frames": 0
+      },
+      "node": {
+        "duration_s": 20.002,
+        "mode": "source",
+        "model_init_ms": 0.008845984935760498,
+        "process_cpu_pct_one_core": 3.5096490350964906,
+        "sampled_peak_pss_kib": 23911,
+        "source_frames": 40
+      }
+    }
+  }
+}
