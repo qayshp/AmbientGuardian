@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+// Compile the upstream release's resources and Java files only for JVM tests.
+def upstream = providers.gradleProperty('dayClockSource').get()
+android {
+    namespace 'net.salisburys.dayclock'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.qayshp.ambientguardian.clocktest'
+        minSdk 21
+        targetSdk 28
+    }
+    sourceSets.main {
+        java.srcDirs = ["${upstream}/app/src/main/java"]
+        res.srcDirs = ["${upstream}/app/src/main/res"]
+    }
+    testOptions.unitTests.includeAndroidResources = true
+    testOptions.unitTests.all {
+        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        maxHeapSize = '768m'
+    }
+}
+dependencies {
+    implementation 'com.android.support:appcompat-v7:28.0.0'
+    implementation 'com.android.support:support-v4:28.0.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}
