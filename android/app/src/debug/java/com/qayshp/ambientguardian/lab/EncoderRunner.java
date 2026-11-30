@@ -40,10 +40,47 @@ public final class EncoderRunner extends Instrumentation {
     private static void verifyNV21(byte[] packed) {
         int offset=0;
         for(int y=0;y<HEIGHT;y++) for(int x=0;x<WIDTH;x++)
-            if((packed[offset++]&255)!=value(0,x,y)) throw new AssertionError("luma plane mismatch");
+            if((packed[offset++]&255)!=value(0,x,y))
+                throw new AssertionError("padded NV21 Y mismatch at "+x+","+y+" expected="+value(0,x,y)+" actual="+(packed[offset-1]&255));
         for(int y=0;y<HEIGHT/2;y++) for(int x=0;x<WIDTH/2;x++)
             if((packed[offset++]&255)!=value(2,x,y) || (packed[offset++]&255)!=value(1,x,y))
-                throw new AssertionError("NV21 chroma order or stride mismatch");
+                throw new AssertionError("padded NV21 chroma order or stride mismatch at "+x+","+y);
+    }
+
+    /** Compare the packed bytes with an independent scalar read of the real Y/U/V planes. */
+    private static void verifyRealImage(String stage, Image image, byte[] packed) {
+        android.graphics.Rect crop=image.getCropRect();
+        if (crop.left!=0 || crop.top!=0 || crop.width()!=WIDTH || crop.height()!=HEIGHT
+                || packed.length!=WIDTH*HEIGHT*3/2 || image.getPlanes().length!=3)
+            throw new AssertionError(stage+" unexpected chart layout: "+crop.toShortString());
+        StringBuilder changes=new StringBuilder();
+        boolean chartChanged=false;
+        for (int c=0;c<3;c++) {
+            Image.Plane plane=image.getPlanes()[c];
+            ByteBuffer raw=plane.getBuffer().duplicate();
+            int w=c==0 ? WIDTH : WIDTH/2, h=c==0 ? HEIGHT : HEIGHT/2;
+            int changed=0, maxDelta=0;
+            String first="";
+            for (int y=0;y<h;y++) for (int x=0;x<w;x++) {
+                int actual=raw.get(raw.position()+y*plane.getRowStride()+x*plane.getPixelStride())&255;
+                int slot=c==0 ? y*w+x : WIDTH*HEIGHT+2*(y*w+x)+(c==1 ? 1 : 0);
+                int encoded=packed[slot]&255;
+                if (actual!=encoded)
+                    throw new AssertionError(stage+" NV21 packing "+"YUV".charAt(c)+"("+x+","+y
+                        +") raw="+actual+" packed="+encoded+" row="+plane.getRowStride()+" pixel="+plane.getPixelStride());
+                int expected=value(c,x,y);
+                if (actual!=expected) {
+                    chartChanged=true;
+                    if (changed==0) first=" first=("+x+","+y+") expected="+expected+" raw="+actual;
+                    changed++;
+                    maxDelta=Math.max(maxDelta,Math.abs(expected-actual));
+                }
+            }
+            changes.append(" ").append("YUV".charAt(c)).append(":n=").append(changed)
+                .append(",maxDelta=").append(maxDelta).append(",row=").append(plane.getRowStride())
+                .append(",pixel=").append(plane.getPixelStride()).append(first);
+        }
+        if (chartChanged) throw new AssertionError(stage+" raw chart mismatch; NV21 packing exact;"+changes);
     }
 
     private static void verifyOrientation(byte[] packed,int degrees,int[] expected) {
@@ -99,6 +136,7 @@ public final class EncoderRunner extends Instrumentation {
                     for(int y=0;y<h;y++) for(int x=0;x<w;x++)
                         data.put(start+y*plane.getRowStride()+x*plane.getPixelStride(),(byte)value(component,x,y));
                 }
+                verifyRealImage("before queue",writable,ImageEncoder.nv21(writable));
                 writer.queueInputImage(writable); writable=null;
             } finally { if(writable!=null) writable.close(); }
             Image acquired=null;
@@ -109,7 +147,8 @@ public final class EncoderRunner extends Instrumentation {
             }
             if(acquired==null) throw new IllegalStateException("synthetic queue timed out");
             try(Image frame=acquired) {
-                byte[] reference=ImageEncoder.nv21(frame); verifyNV21(reference);
+                byte[] reference=ImageEncoder.nv21(frame);
+                verifyRealImage("acquired from queue",frame,reference);
                 verifyOrientation(reference,0,new int[]{0,1,2,3});
                 verifyOrientation(reference,90,new int[]{2,0,3,1});
                 verifyOrientation(reference,180,new int[]{3,2,1,0});
