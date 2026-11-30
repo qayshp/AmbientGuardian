@@ -20,11 +20,13 @@ python -m venv .venv
 
 One fixture source advances its sequence, the other freezes. The window differentiates a reported person, a fresh negative and unavailable monitoring. Close it to stop. For a bounded terminal demonstration use `python -m hub.guardianhub --demo --activity --count 5` with the same environment. [Computer setup and longer soak](hub/) · [Android build, deploy, benchmark and rollback](android/)
 
+The [private feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) provides the two Android debug APKs installed on the test devices. GuardianNode provides the small capture service. GuardianHub Lab provides the native inference and fixture tools. The existing Day Clock installation serves as GuardianClock on both test devices.
+
 ![Actual GuardianHub fixture window showing a fresh detection and a stale source](hub/diagnostics-public.png)
 
 ## Current evidence
 
-The Fire 7 and Portal Go both ran local NanoDet on CPU. The separate capture APK runs without a native inference dependency. A working Android GuardianHub implementation consumes remote and local inputs while Day Clock stays visible. Public photographs and annotated video show that the detector can find a seated reader, miss a much smaller stationary person, or fire on a screen-like picture. The caregiver deferred physical camera trials, so the real sensor path, camera coexistence and household coverage are still open. [Comparative results and role decisions](docs/benchmarks.md) · [First supervised test](docs/roadmap.md)
+The Fire 7 and Portal Go both ran local NanoDet on CPU. The separate capture APK runs without a native inference dependency. In a 30-minute direct Wi-Fi test, the Portal ran GuardianHub on the Fire fixture and its own independent fixture while Day Clock stayed foreground. Against 900 two-second slots per source, it produced 875 fresh remote results and 899 fresh local results. The computer handled pairing and session control. Public photographs and annotated video show that the detector can find a seated reader, miss a much smaller stationary person, or fire on a screen-like picture. The caregiver deferred physical camera trials, so the real sensor path, camera coexistence and household coverage are still open. [Comparative results and role decisions](docs/benchmarks.md) · [First supervised test](docs/roadmap.md)
 
 | Project record | Contents |
 |---|---|

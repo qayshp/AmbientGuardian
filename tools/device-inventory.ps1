@@ -27,6 +27,16 @@ else
   echo 'day_clock_resumed=no_or_unavailable'
 fi
 dumpsys meminfo net.salisburys.dayclock | grep -m1 -E 'TOTAL( PSS)?:[ ]+[0-9]+'
+for pkg in com.qayshp.ambientguardian.node com.qayshp.ambientguardian.lab; do
+  if pm path "$pkg" 2>/dev/null | grep -q '^package:'; then installed=yes; else installed=no; fi
+  if [ -n "$(pidof "$pkg" 2>/dev/null)" ]; then running=yes; else running=no; fi
+  echo "$pkg installed=$installed process_running=$running"
+done
+if dumpsys package com.qayshp.ambientguardian.node | grep -q 'android.permission.CAMERA: granted=true'; then
+  echo 'guardian_node_camera_grant_reported=yes'
+else
+  echo 'guardian_node_camera_grant_reported=no'
+fi
 dumpsys battery | grep -E 'AC powered:|USB powered:|level:|temperature:'
 dumpsys SurfaceFlinger 2>/dev/null | grep -m1 'GLES:'
 lshal 2>/dev/null | grep -oE 'android.hardware.(neuralnetworks|camera.provider)@[0-9.]+::(IDevice|ICameraProvider)/[^ ]+' | sort -u

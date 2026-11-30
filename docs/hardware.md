@@ -20,6 +20,8 @@ Read-only ADB inventory, November 30, 2026. Both devices were awake with the dis
 
 `dumpsys cpuinfo` uses a recent platform accounting window. Values are point samples with background services present. Neither device was reset or placed in a benchmark mode. HAL enumeration establishes an interface exists. Only a measured delegated inference run would establish effective acceleration.
 
+The Fire exposed 11 thermal-zone names through sysfs. None of their temperature files could be read by the ordinary ADB shell. Battery temperature was readable. The Portal exposed current CPU temperatures through the system thermal HAL.
+
 ## Camera metadata
 
 | Camera | Android-facing metadata | Advertised output examples |
@@ -37,7 +39,7 @@ The initial Fire TCP ADB connection used the computer's Wi-Fi interface. The Por
 
 Independently, both devices reported the same connected Wi-Fi subnet. Windows selected an on-link Wi-Fi route to the Portal's WLAN address. A temporary authorized connection through that address reached the same Portal as the Tailscale path, verified by a private device-ID equality check. That temporary connection was closed. Both Android devices exchanged ICMP over their WLAN addresses, two packets each way with zero loss. The two-sample mean RTTs were 211 and 175 ms with minima of 6 and 4 ms. This demonstrates bidirectional reachability at that instant. It does not measure HTTP transfer throughput. An ADB relay targeting the Portal's tailnet serial uses a different transport from a direct WLAN peer request. No network settings, access rules or routes were changed.
 
-During the two-device fixture soak, Tailscale reported a current direct endpoint for each device, and Windows routed both endpoint addresses on-link. Two Tailscale probes to each peer returned four replies total, with no relay indicated. The measured architecture still relays the Fire's authenticated JPEG through the computer's ADB forward/reverse pair to the Android GuardianHub. A direct Fire-to-Portal application connection would need a separate measurement.
+During the two-device fixture soak, Tailscale reported a current direct endpoint for each device, and Windows routed both endpoint addresses on-link. Two Tailscale probes to each peer returned four replies total, with no relay indicated. The measured architecture still relays the Fire's authenticated JPEG through the computer's ADB forward/reverse pair to the Android GuardianHub. In a separate 30-minute trial, the Fire served the Portal over pinned HTTPS directly on the private WLAN, with no computer relay. [Direct and relayed measurements](benchmarks.md)
 
 See [device experiments](device-experiments.md) for the Portal detector, the capture candidate, and clock verification.
 

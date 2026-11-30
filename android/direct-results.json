@@ -72,5 +72,124 @@
       "sampled_peak_pss_kib": 21166
     },
     "measured_lab_apk_sha256": "6b82d0ba37c1d5c6ca4e17fd08bc999e210eff5dafd800d27ffd168d1dbd86b0"
+  },
+  "sustained_dual": {
+    "hub": {
+      "mode": "dual-loopback",
+      "duration_s": 1800.001,
+      "model_init_ms": 135.0082290172577,
+      "source_frames": 0,
+      "process_cpu_pct_one_core": 28.157762134576593,
+      "sampled_peak_pss_kib": 78654,
+      "opencv_threads": 1,
+      "remote": {
+        "processed": 875,
+        "visible": 875,
+        "insufficient": 0,
+        "unavailable": 24,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 1,
+        "source_sequences_skipped": 2722,
+        "jpeg_bytes_received": 34734000,
+        "effective_fps": 0.4861108410495328,
+        "request_ms": {
+          "p50": 112.95671904087067,
+          "p95": 854.9943220615387,
+          "population": 875,
+          "retained": 875
+        },
+        "decode_ms": {
+          "p50": 8.011405944824219,
+          "p95": 13.134999990463257,
+          "population": 875,
+          "retained": 875
+        },
+        "preprocess_ms": {
+          "p50": 41.554219007492065,
+          "p95": 57.15416598320007,
+          "population": 875,
+          "retained": 875
+        },
+        "inference_ms": {
+          "p50": 260.50609397888184,
+          "p95": 274.9579690694809,
+          "population": 875,
+          "retained": 875
+        },
+        "processing_ms": {
+          "p50": 429.96359300613403,
+          "p95": 1170.6622389554977,
+          "population": 875,
+          "retained": 875
+        },
+        "age_upper_ms": {
+          "p50": 677.6479170322418,
+          "p95": 1378.4992189407349,
+          "population": 875,
+          "retained": 875
+        }
+      },
+      "local-loopback-fixture": {
+        "processed": 899,
+        "visible": 0,
+        "insufficient": 0,
+        "unavailable": 0,
+        "stale": 0,
+        "duplicate": 0,
+        "schedule_skipped": 1,
+        "source_sequences_skipped": 2693,
+        "jpeg_bytes_received": 25021867,
+        "effective_fps": 0.4994441669754628,
+        "request_ms": {
+          "p50": 6.958229064941406,
+          "p95": 10.988073110580444,
+          "population": 899,
+          "retained": 899
+        },
+        "decode_ms": {
+          "p50": 1.3122389316558838,
+          "p95": 2.491145968437195,
+          "population": 899,
+          "retained": 899
+        },
+        "preprocess_ms": {
+          "p50": 8.941666960716248,
+          "p95": 10.687603950500488,
+          "population": 899,
+          "retained": 899
+        },
+        "inference_ms": {
+          "p50": 191.39666604995728,
+          "p95": 195.1391659975052,
+          "population": 899,
+          "retained": 899
+        },
+        "processing_ms": {
+          "p50": 209.12250006198883,
+          "p95": 215.8166139125824,
+          "population": 899,
+          "retained": 899
+        },
+        "age_upper_ms": {
+          "p50": 483.848228931427,
+          "p95": 677.4280210733414,
+          "population": 899,
+          "retained": 899
+        }
+      }
+    },
+    "transport": "direct-wifi-pinned-tls",
+    "token_refusal_verified": true,
+    "pin_refusal_verified": true,
+    "node": {
+      "mode": "source",
+      "duration_s": 1845,
+      "model_init_ms": 0.00961601734161377,
+      "source_frames": 3690,
+      "process_cpu_pct_one_core": 2.002493224932249,
+      "sampled_peak_pss_kib": 22871
+    },
+    "measured_lab_apk_sha256": "35944474bf3c4445d05267d4693195b6684d09a97a6780c791dbdc2d98ca4b29"
   }
 }
