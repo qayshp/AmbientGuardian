@@ -31,6 +31,13 @@ def cases():
     yield "seated, head and upper torso masked", jpeg(occluded)
     yield "flat black obstruction", jpeg(np.zeros_like(seated))
     room = cv2.imread(str(scenes / "walker.jpg"))
+    yield "unoccupied walker scene, quarter brightness", jpeg((room * 0.25).astype(np.uint8))
+    lit = room.copy()
+    lit[:, :room.shape[1] // 2] = cv2.convertScaleAbs(lit[:, :room.shape[1] // 2], alpha=1.3, beta=30)
+    yield "unoccupied walker scene, left side brightened", jpeg(lit)
+    y, x = np.indices((240, 320))
+    weave = (70 + 22 * ((x // 3) % 2) + 26 * ((y // 4) % 2)).astype(np.uint8)
+    yield "synthetic patterned camera cover", jpeg(weave)
     # A photograph displayed in an otherwise empty scene is a known confound.
     room[45:195, 40:240] = cv2.resize(seated, (200, 150))
     yield "unoccupied scene with pictured person", jpeg(room)
