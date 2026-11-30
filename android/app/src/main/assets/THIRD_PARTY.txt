@@ -1,0 +1,17 @@
+GuardianHub Android developer lab
+
+The native computer-vision library is OpenCV 4.12.0, distributed through
+org.opencv:opencv on Maven Central. The Android runtime uses the library's
+CPU implementation. OpenCV is available under Apache License 2.0.
+https://github.com/opencv/opencv/tree/4.12.0
+https://github.com/opencv/opencv/blob/4.12.0/LICENSE
+
+object_detection_nanodet_2022nov.onnx is the OpenCV Zoo export of
+NanoDet-Plus-m-1.5x at 416 pixels. The model directory uses Apache License
+2.0. The complete license is available in this APK at assets/LICENSE.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet
+https://github.com/RangiLyu/nanodet
+
+The public test photographs in the developer APK are credited individually
+in assets/README.md. The project repository preserves their sources,
+permissions and image transformations in tests/fixtures/README.md.

@@ -13,11 +13,40 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hub.core import Camera
+from hub.core import Camera, pull
+from hub.detector import jpeg_dimensions
 from hub.nanodet import NanoDetDetector
 
 PACKAGE = "com.qayshp.ambientguardian.node"
 CLOCK = "net.salisburys.dayclock/.MainActivity"
+
+def show_optical_still(camera, seconds):
+    """Display one fresh JPEG locally for alignment, then discard it before sampling."""
+    import tkinter as tk
+    import cv2
+    import numpy as np
+
+    started = time.monotonic()
+    (_, _, _, age_ms, _, _), jpeg = pull(camera.parts, camera.token, camera.timeout)
+    jpeg_dimensions(jpeg)
+    bgr = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    if bgr is None or age_ms + (time.monotonic() - started) * 1000 > camera.max_age_ms:
+        raise RuntimeError("A fresh optical check image was unavailable")
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    height, width = rgb.shape[:2]
+    ppm = f"P6\n{width} {height}\n255\n".encode() + rgb.tobytes()
+    window = tk.Tk()
+    try:
+        window.title("GuardianNode optical check")
+        picture = tk.PhotoImage(master=window, data=ppm, format="PPM")
+        tk.Label(window, image=picture).pack()
+        tk.Label(window, text=f"Single still image • {width} × {height} • closes after {seconds} seconds").pack()
+        tk.Button(window, text="Close view and begin sampling", command=window.quit).pack()
+        window.protocol("WM_DELETE_WINDOW", window.quit)
+        window.after(seconds * 1000, window.quit)
+        window.mainloop()
+    finally:
+        window.destroy()
 
 
 def main():
@@ -28,6 +57,8 @@ def main():
     parser.add_argument("--seconds", type=int, default=30, choices=range(10, 61), metavar="10..60")
     parser.add_argument("--attended-camera-approved", action="store_true",
                         help="operator is present, consents to capture and trusted computer inference now")
+    parser.add_argument("--optical-still-seconds", type=int, default=0, choices=range(11), metavar="0..10",
+                        help="with operator agreement, briefly show one image on this computer to check coverage and orientation")
     args = parser.parse_args()
     if not args.serial or not args.attended_camera_approved:
         parser.error("Requires an explicit private serial and current attended camera approval")
@@ -70,12 +101,12 @@ def main():
     state = "/data/local/tmp/guardian-guard-" + key
     permission_marker = state + "-restore-permission"
     # The device restores the original clock even if ADB or the controller dies.
-    deadline = args.seconds + 50
+    deadline = args.seconds + args.optical_still_seconds + 50
     restore_permission = (f"if [ -f {permission_marker} ]; then "
                           f"pm revoke {PACKAGE} android.permission.CAMERA >/dev/null 2>&1; fi")
     cleanup = f"am force-stop {PACKAGE}; {restore_permission}; am start -n {CLOCK} >/dev/null"
     adb("shell", f"touch {state} && setsid sh -c 'sleep {deadline}; "
-        f"if [ -f {state} ]; then {cleanup}; rm -f {state} {permission_marker}; fi' "
+        f"if [ -f {state} ]; then {cleanup}; rm -f {state} {permission_marker} {temp_xml}; fi' "
         "</dev/null >/dev/null 2>&1 &")
     adb("shell", f"test -f {state}")
     local_port = None
@@ -122,6 +153,8 @@ def main():
         if not re.fullmatch(r"[\w-]{43}", token):
             raise RuntimeError("GuardianNode pairing secret unavailable")
         camera = Camera("attended-test", f"http://127.0.0.1:{local_port}/v1/frame", token, detector)
+        if args.optical_still_seconds:
+            show_optical_still(camera, args.optical_still_seconds)
         end = time.monotonic() + args.seconds
         due = time.monotonic()
         while time.monotonic() < end:
@@ -129,7 +162,7 @@ def main():
             health[row["health"]] += 1
             if row["time_basis"] is not None:
                 time_bases[row["time_basis"]] += 1
-            if row["freshness"] == "fresh":
+            if row["freshness"] == "fresh" and row["health"] == "ok" and row["person_visible"] is not None:
                 visible[str(row["person_visible"]).lower()] += 1
                 source_sequences.append(row["sequence"])
             for k, v in row["timings_ms"].items():

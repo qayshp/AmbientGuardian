@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from fixture_pair import LAB, bench_args, run, summary
+from fixture_pair import LAB, bench_args, claim_lab, release_lab, run, summary
 
 
 def wifi_address(adb, serial):
@@ -43,10 +43,14 @@ def main():
     app = "com.qayshp.ambientguardian.node" if args.started_camera else LAB
     source = None
     paired = []
+    claimed = []
     options = bench_args("dual-loopback" if args.dual else "hub", args.seconds, 2000, port,
                          "chelsea.jpg", "nanodet", 0)
     options[-1:-1] = ["-e", "wifi_peer", str(source_address.ip)]
     try:
+        for device in ([hub] if args.started_camera else [node, hub]):
+            claim_lab(adb, device)
+            claimed.append(device)
         for filename in ("direct-token", "remote-public.der"):
             present = run(adb, hub, "shell", "run-as", LAB, "ls", f"files/{filename}", check=False)
             if present.strip() == f"files/{filename}".encode():
@@ -91,6 +95,8 @@ def main():
             if source.poll() is None:
                 run(adb, node, "shell", "am", "force-stop", LAB, check=False)
             source.communicate(timeout=10)
+        for device in claimed:
+            release_lab(adb, device)
 
 
 if __name__ == "__main__":
