@@ -1,0 +1,5 @@
+# Offline person model
+
+The bundled 3,800,954-byte file is OpenCV Zoo's November 2022 export of NanoDet-Plus-m-1.5x at 416 pixels. The publisher licenses all files in that model directory under Apache 2.0. Keep the accompanying LICENSE with the weights. SHA-256 and model-output names are pinned in the adapter. [Pinned model directory and attribution](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet) · [Original NanoDet project](https://github.com/RangiLyu/nanodet)
+
+GuardianHub letterboxes RGB pixels, applies the channel normalization used in the pinned demo, and requests the three classification heads from OpenCV DNN on CPU. A winning COCO person class score above 0.35 means visible. This presence-only adaptation omits bounding-box regression and NMS. Its score is a model score, not a calibrated probability. Source scores and bounding boxes from the full upstream detector can differ after suppression. No download or network model lookup occurs during inference.

@@ -1,0 +1,63 @@
+"""A localhost-only publisher of named, bundled public photos. Never opens a camera."""
+from contextlib import contextmanager
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import secrets
+from threading import Thread
+import time
+
+FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
+
+
+@contextmanager
+def fixture_node(names=("walk",), mode="normal"):
+    files = [(FIXTURES / (name + ".jpg")).read_bytes() for name in names]
+    session = secrets.token_hex(8)
+    token = secrets.token_urlsafe(32)
+    started = time.monotonic_ns() // 1000000
+
+    class FrameHandler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+        def do_GET(self):
+            if self.path != "/v1/frame":
+                self.send_error(404)
+                return
+            if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token):
+                self.send_error(401)
+                return
+            if mode == "unavailable":
+                self.send_error(503)
+                return
+            self.server.counter += 1
+            seq = 1 if mode == "frozen" else self.server.counter
+            frame = files[(seq - 1) % len(files)]
+            now = time.monotonic_ns() // 1000000
+            capture = started if mode == "frozen" else now
+            age = 60000 if mode == "stale" else now - capture
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(frame)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-AG-Time-Basis", "fixture-production")
+            for name, value in (("Session", session), ("Sequence", seq), ("Capture-Ms", capture),
+                                ("Age-Ms", age)):
+                self.send_header("X-AG-" + name, str(value))
+            self.end_headers()
+            try:
+                self.wfile.write(frame)
+            except OSError:
+                pass
+
+    server = HTTPServer(("127.0.0.1", 0), FrameHandler)
+    server.counter = 0
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}/v1/frame", token
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

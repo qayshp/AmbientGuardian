@@ -1,0 +1,35 @@
+# GuardianHub on a conventional computer
+
+From the repository root, install the pinned Python wheels in a fresh environment. This host used native Windows ARM64 CPython 3.12.10. The offline fixture demo requires no camera or remote service.
+
+~~~powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install --only-binary=:all: -r hub/requirements.txt
+.\.venv\Scripts\python -m hub.guardianhub --demo --window
+~~~
+
+Close the window to stop. For a short terminal run use `python -m hub.guardianhub --demo --count 5`. For machine-readable output add `--json`. The first synthetic node replays an upright person twice, a cat and an occluded photographer. The second deliberately repeats its capture sequence. Identical photo bytes can count as new fixture captures when the fixture publisher advances its counter. This exercises consumer behavior only.
+
+For an authorized private node, configure a per-node token in your process environment and put the following JSON in an ignored `.private/nodes.json`. Substitute the loopback port of your established private forward. Use `python -m hub.guardianhub --config .private/nodes.json --window`.
+
+~~~json
+{"sources":[{"id":"clock-a","url":"http://127.0.0.1:18191/v1/frame","token_env":"AMBIENTGUARDIAN_NODE_TOKEN"}]}
+~~~
+
+Start the device through its visible caregiver flow. Confirm who is in view and where the transport carries frames. Close the hub and stop monitoring on the device to roll back. Remove only forwards created for the experiment. No listener or service is installed on the computer. Delete the disposable virtual environment and private local configuration when finished.
+
+## Tests and longer soak
+
+~~~powershell
+python -m unittest discover -s tests -p 'test_hub*.py' -v
+python -m hub.bench --seconds 1800 --interval 2 --checkpoint runs/fixture-soak.json
+python -m hub.bench --seconds 28800 --interval 2 --checkpoint runs/fixture-soak.json
+~~~
+
+The second benchmark extends the same configuration to eight hours of measured active time. A checkpoint contains aggregate histogram counts, configuration and metrics for the public fixture workload. Reuse the same command after interruption. Atomic replace roughly every ten seconds bounds lost progress on a hard stop. A resumed run is reported as another segment and should be referred to as cumulative active time. Choose a new checkpoint for an independent continuous run. Live source tests do not write this checkpoint.
+
+## Runtime provenance
+
+HOG uses the OpenCV default 64 × 128 pedestrian classifier shipped in the binary. It runs on CPU with one OpenCV thread and OpenCL disabled. The Windows ARM64 base wheel for OpenCV 5.1 omitted the HOG bindings, so the reference installation uses the contrib headless wheel. The wheel packaging is MIT, with OpenCV/Contrib and third-party notices supplied in the distribution. NumPy and psutil are BSD-licensed. No separate HOG model download or Google Mobile Services dependency is needed. [OpenCV packaging and licensing](https://github.com/opencv/opencv-python#licensing), [HOG implementation](https://github.com/opencv/opencv_contrib/blob/5.x/modules/xobjdetect/src/hog.cpp), [NumPy license](https://github.com/numpy/numpy/blob/main/LICENSE.txt), [psutil license](https://github.com/giampaolo/psutil/blob/master/LICENSE)
+
+See the [observation protocol](../protocol/README.md), [public fixture credits](../tests/fixtures/README.md) and [semantic experiments](../docs/semantic-tests.md).
