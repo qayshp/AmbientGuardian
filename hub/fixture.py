@@ -11,10 +11,10 @@ FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
 
 @contextmanager
-def fixture_node(names=("walk",), mode="normal"):
+def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_at=None):
     files = [(FIXTURES / (name + ".jpg")).read_bytes() for name in names]
     session = secrets.token_hex(8)
-    token = secrets.token_urlsafe(32)
+    token = token or secrets.token_urlsafe(32)
     started = time.monotonic_ns() // 1000000
 
     class FrameHandler(BaseHTTPRequestHandler):
@@ -42,6 +42,8 @@ def fixture_node(names=("walk",), mode="normal"):
             self.send_header("Content-Length", str(len(frame)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-AG-Time-Basis", "fixture-production")
+            if motion_at is not None:
+                self.send_header("X-AG-Motion", "1" if motion_at((now - started) / 1000) else "0")
             for name, value in (("Session", session), ("Sequence", seq), ("Capture-Ms", capture),
                                 ("Age-Ms", age)):
                 self.send_header("X-AG-" + name, str(value))
@@ -51,7 +53,7 @@ def fixture_node(names=("walk",), mode="normal"):
             except OSError:
                 pass
 
-    server = HTTPServer(("127.0.0.1", 0), FrameHandler)
+    server = HTTPServer(("127.0.0.1", port), FrameHandler)
     server.counter = 0
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()

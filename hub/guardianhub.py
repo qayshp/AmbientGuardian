@@ -9,6 +9,7 @@ import threading
 import time
 
 from .core import Camera, parse_source
+from .activity import Activity
 from .detector import HogDetector
 from .fixture import fixture_node
 
@@ -40,6 +41,12 @@ def display_row(row):
 def age_label(row):
     return {"sensor-realtime":"sensor age", "image-delivery":"since delivery",
             "fixture-production":"fixture age"}.get(row["time_basis"],"reported age")
+
+
+def interval_for(row, interval, hybrid):
+    if hybrid and row["freshness"] == "fresh" and row.get("motion") is True:
+        return min(.5, interval)
+    return interval
 
 
 def read_config(path):
@@ -88,6 +95,13 @@ def ui(latest, lock, stop, workers, interval, timeout, max_age_ms, demo):
                 state, detail = "Unknown","worker offline"
             elif elapsed > interval + timeout + .25 or (age is not None and age > max_age_ms):
                 state, detail = "Unknown","stale result"
+            elif "activity" in row:
+                event = row["activity"]["event"]
+                quiet = row["activity"]["visible_low_scene_change_s"]
+                if event:
+                    detail += " / " + event.replace("_", " ")
+                if quiet is not None:
+                    detail += f" / low scene change {quiet:g} s"
             age_text = "—" if age is None else str(round(age))
             seq = row["sequence"] if row["sequence"] is not None else "—"
             rows[alias][1].configure(text=f"{state}   ·   {detail}   ·   #{seq}   ·   {age_label(row)} ≤{age_text} ms" if age is not None
@@ -107,9 +121,11 @@ def main():
     group = p.add_mutually_exclusive_group(required=True)
     group.add_argument("--demo", action="store_true", help="two in-memory public fixture sources")
     group.add_argument("--config", type=Path, help="private JSON configuration file")
-    p.add_argument("--backend", choices=["hog","nanodet"],default="hog")
+    p.add_argument("--backend", choices=["hog","nanodet"],default="nanodet")
     p.add_argument("--count",type=int,default=0,help="samples per source, zero runs until stopped")
     p.add_argument("--interval",type=float,default=2)
+    p.add_argument("--hybrid",action="store_true",help="poll at up to 2 Hz on fresh source motion; keep periodic checks when quiet")
+    p.add_argument("--activity", action="store_true", help="include experimental local detector transitions and quiet-scene duration")
     p.add_argument("--timeout",type=float,default=3)
     p.add_argument("--max-age-ms",type=float,default=5000)
     view = p.add_mutually_exclusive_group()
@@ -122,8 +138,8 @@ def main():
     with ExitStack() as stack:
         if args.demo:
             sources = [
-                ("fixture-changing", *stack.enter_context(fixture_node(("walk","walk","chelsea","camera")))),
-                ("fixture-frozen", *stack.enter_context(fixture_node(("walk",),mode="frozen"))),
+                ("fixture-changing", *stack.enter_context(fixture_node(("upright","upright","chelsea","camera")))),
+                ("fixture-frozen", *stack.enter_context(fixture_node(("upright",),mode="frozen"))),
             ]
         else:
             try:
@@ -140,23 +156,30 @@ def main():
             except Exception:
                 detector = None
             src = Camera(alias,url,token,detector,args.max_age_ms,args.timeout,backend=args.backend)
+            activity = Activity(args.interval + args.timeout + .25) if args.activity else None
             tick = time.monotonic()
             count = 0
             while not stop.is_set():
                 row = src.sample()
+                if activity:
+                    row["activity"] = activity.observe(row, time.monotonic())
                 with lock:
                     latest[alias] = (time.monotonic(),row)
                     if args.json:
                         print(json.dumps(row, separators=(",",":")),flush=True)
                     elif not args.window:
-                        print(display_row(row),flush=True)
+                        line = display_row(row)
+                        if activity and row["activity"]["event"]:
+                            line += "  " + row["activity"]["event"]
+                        print(line,flush=True)
                 count += 1
                 if args.count and count >= args.count:
                     return
-                tick += args.interval
+                interval = interval_for(row,args.interval,args.hybrid)
+                tick += interval
                 now = time.monotonic()
                 if tick <= now:
-                    tick += (int((now-tick)/args.interval)+1) * args.interval
+                    tick += (int((now-tick)/interval)+1) * interval
                 stop.wait(max(0,tick-now))
         for alias,url,token in sources:
             w = threading.Thread(target=worker,args=(alias,url,token),daemon=True)

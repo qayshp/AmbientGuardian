@@ -10,6 +10,8 @@ python -m venv .venv
 
 Close the window to stop. For a short terminal run use `python -m hub.guardianhub --demo --count 5`. For machine-readable output add `--json`. The first synthetic node replays an upright person twice, a cat and an occluded photographer. The second deliberately repeats its capture sequence. Identical photo bytes can count as new fixture captures when the fixture publisher advances its counter. This exercises consumer behavior only.
 
+![Actual public fixture diagnostics](diagnostics-public.png)
+
 For an authorized private node, configure a per-node token in your process environment and put the following JSON in an ignored `.private/nodes.json`. Substitute the loopback port of your established private forward. Use `python -m hub.guardianhub --config .private/nodes.json --window`.
 
 ~~~json
@@ -18,15 +20,18 @@ For an authorized private node, configure a per-node token in your process envir
 
 Start the device through its visible caregiver flow. Confirm who is in view and where the transport carries frames. Close the hub and stop monitoring on the device to roll back. Remove only forwards created for the experiment. No listener or service is installed on the computer. Delete the disposable virtual environment and private local configuration when finished.
 
+The diagnostic defaults to the bundled NanoDet model. Use `--backend hog` to reproduce the older pedestrian-detector baseline. Add `--hybrid` to a motion-capable source to shorten the next polling interval to 0.5 s after a fresh frame with motion. The default periodic interval is 2 s. Static people still get checked on startup and at every periodic poll. A brief motion pulse entirely between polls can be missed. Add `--activity` for experimental detector transitions and elapsed low-scene-change duration per source. Those summaries describe the measured scene and have no clinical interpretation.
+
 ## Tests and longer soak
 
 ~~~powershell
 python -m unittest discover -s tests -p 'test_hub*.py' -v
 python -m hub.bench --seconds 1800 --interval 2 --checkpoint runs/fixture-soak.json
 python -m hub.bench --seconds 28800 --interval 2 --checkpoint runs/fixture-soak.json
+python -m hub.bench --backend nanodet --config .private/single-node.json --seconds 1800 --interval 2 --checkpoint runs/node-soak.json
 ~~~
 
-The second benchmark extends the same configuration to eight hours of measured active time. A checkpoint contains aggregate histogram counts, configuration and metrics for the public fixture workload. Reuse the same command after interruption. Atomic replace roughly every ten seconds bounds lost progress on a hard stop. A resumed run is reported as another segment and should be referred to as cumulative active time. Choose a new checkpoint for an independent continuous run. Live source tests do not write this checkpoint.
+The second fixture command extends the same configuration to eight hours of measured active time. The final command benchmarks one authorized external node through its configured endpoint, using a separate checkpoint. A checkpoint contains aggregate histogram counts, configuration and metrics. It excludes individual observations, addresses, credentials, images and session identifiers. Reuse the same command after interruption. Atomic replace roughly every ten seconds bounds lost progress on a hard stop. A resumed run is reported as another segment and should be referred to as cumulative active time. Choose a new checkpoint for an independent continuous run. Keep live checkpoints in the ignored runs directory.
 
 ## Runtime provenance
 

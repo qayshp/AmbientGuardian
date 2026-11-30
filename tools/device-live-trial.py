@@ -1,0 +1,174 @@
+"""Short, explicitly attended Fire/Portal GuardianNode trial. Outputs aggregates only."""
+import argparse
+import collections
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from hub.core import Camera
+from hub.nanodet import NanoDetDetector
+
+PACKAGE = "com.qayshp.ambientguardian.node"
+CLOCK = "net.salisburys.dayclock/.MainActivity"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--adb", default="adb")
+    parser.add_argument("--serial", default=os.environ.get("AG_SERIAL"),
+                        help="explicit, independently verified Tailscale ADB endpoint")
+    parser.add_argument("--seconds", type=int, default=30, choices=range(10, 61), metavar="10..60")
+    parser.add_argument("--attended-camera-approved", action="store_true",
+                        help="operator is present, consents to capture and trusted computer inference now")
+    args = parser.parse_args()
+    if not args.serial or not args.attended_camera_approved:
+        parser.error("Requires an explicit private serial and current attended camera approval")
+    def adb(*command, timeout=12):
+        try:
+            result = subprocess.run([args.adb, "-s", args.serial, *command],
+                                    capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Timed out during ADB operation: " + command[0]) from None
+        if result.returncode:
+            raise RuntimeError("ADB operation failed: " + command[0])
+        return result.stdout.decode("utf-8", errors="replace").strip()
+
+    def has_clock():
+        return "net.salisburys.dayclock/.MainActivity" in adb(
+            "shell", "dumpsys activity activities | grep -m1 mResumedActivity")
+
+    key = uuid.uuid4().hex
+    temp_xml = "/data/local/tmp/guardian-ui-" + key + ".xml"
+    def views():
+        # Only run on the known experiment activity or the permission dialog.
+        doc = adb("shell", f"uiautomator dump {temp_xml} >/dev/null && cat {temp_xml}; rm -f {temp_xml}")
+        return list(ET.fromstring(doc).iter("node"))
+
+    def tap(view):
+        match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", view.get("bounds", ""))
+        if not match:
+            raise RuntimeError("Could not locate current visible control")
+        x0, y0, x1, y1 = map(int, match.groups())
+        adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
+
+    if not has_clock():
+        raise RuntimeError("Expected existing Day Clock in foreground. No changes made.")
+    if adb("shell", "getprop", "ro.build.version.sdk") not in ("28", "29"):
+        raise RuntimeError("This attended controller recognizes the API 28/29 camera permission flow only.")
+    if adb("shell", f"pidof {PACKAGE} || true"):
+        raise RuntimeError("GuardianNode already running. Do not interrupt another session.")
+    # Initialize before opening any camera. Only the local model is used.
+    detector = NanoDetDetector()
+    state = "/data/local/tmp/guardian-guard-" + key
+    permission_marker = state + "-restore-permission"
+    # The device restores the original clock even if ADB or the controller dies.
+    deadline = args.seconds + 50
+    restore_permission = (f"if [ -f {permission_marker} ]; then "
+                          f"pm revoke {PACKAGE} android.permission.CAMERA >/dev/null 2>&1; fi")
+    cleanup = f"am force-stop {PACKAGE}; {restore_permission}; am start -n {CLOCK} >/dev/null"
+    adb("shell", f"touch {state} && setsid sh -c 'sleep {deadline}; "
+        f"if [ -f {state} ]; then {cleanup}; rm -f {state} {permission_marker}; fi' "
+        "</dev/null >/dev/null 2>&1 &")
+    adb("shell", f"test -f {state}")
+    local_port = None
+    health = collections.Counter()
+    visible = collections.Counter()
+    time_bases = collections.Counter()
+    metrics = collections.defaultdict(list)
+    diagnostics = None
+    source_sequences = []
+    try:
+        activity = PACKAGE + "/.SettingsActivity"
+        adb("shell", "am", "start", "-W", "-n", activity)
+        controls = views()
+        start = next((n for n in controls if n.get("package") == PACKAGE and
+                      n.get("text") == "Start camera"), None)
+        if start is None:
+            raise RuntimeError("No visible GuardianNode Start button")
+        tap(start)
+        time.sleep(.5)
+        focus = adb("shell", "dumpsys activity activities | grep -m1 mResumedActivity")
+        if re.search(r"packageinstaller|permissioncontroller", focus):
+            controls = views()
+            # GuardianNode requests only CAMERA on the tested API 28/29 devices.
+            dialog_words = " ".join(n.get("text", "") for n in controls).lower()
+            if "camera" not in dialog_words and "pictures" not in dialog_words:
+                raise RuntimeError("The visible prompt could not be verified as camera access")
+            button = next((n for n in controls if n.get("package") in (
+                "com.android.packageinstaller", "com.google.android.packageinstaller",
+                "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+                "com.amazon.packageinstaller") and n.get("resource-id", "").split("/")[-1]
+                in ("permission_allow_button", "permission_allow_foreground_only_button")), None)
+            if button is None:
+                raise RuntimeError("Unrecognized permission UI. Camera approval was not entered.")
+            adb("shell", "touch", permission_marker)
+            tap(button)
+        time.sleep(.8)
+        adb("shell", "am", "start", "-W", "-n", CLOCK)
+        if not has_clock():
+            raise RuntimeError("Clock restoration after setup failed")
+        local_port = adb("forward", "--no-rebind", "tcp:0", "tcp:18774")
+        if not local_port.isdigit():
+            raise RuntimeError("Expected a dynamically assigned loopback relay")
+        token = adb("shell", "run-as", PACKAGE, "cat", "files/node-token")
+        if not re.fullmatch(r"[\w-]{43}", token):
+            raise RuntimeError("GuardianNode pairing secret unavailable")
+        camera = Camera("attended-test", f"http://127.0.0.1:{local_port}/v1/frame", token, detector)
+        end = time.monotonic() + args.seconds
+        due = time.monotonic()
+        while time.monotonic() < end:
+            row = camera.sample()
+            health[row["health"]] += 1
+            if row["time_basis"] is not None:
+                time_bases[row["time_basis"]] += 1
+            if row["freshness"] == "fresh":
+                visible[str(row["person_visible"]).lower()] += 1
+                source_sequences.append(row["sequence"])
+            for k, v in row["timings_ms"].items():
+                metrics[k].append(v)
+            if row["age_upper_ms"] is not None:
+                metrics["age_upper_from_" + str(row["time_basis"])].append(row["age_upper_ms"])
+            due += 2
+            time.sleep(max(0, min(due, end) - time.monotonic()))
+        clock_during = has_clock()
+        adb("shell", "am", "start", "-W", "-n", activity)
+        try:
+            status_views = views()
+        except (ET.ParseError, RuntimeError):
+            status_views = []
+        for view in status_views:
+            text = view.get("text", "")
+            if view.get("package") == PACKAGE and text.startswith(("Active, front camera ", "Camera unavailable")):
+                diagnostics = text
+                break
+    finally:
+        # Leave the on-device timer armed if ADB cleanup fails.
+        adb("shell", "am", "force-stop", PACKAGE)
+        adb("shell", "am", "start", "-W", "-n", CLOCK)
+        adb("shell", restore_permission)
+        if local_port and local_port.isdigit():
+            adb("forward", "--remove", "tcp:" + local_port)
+        if not has_clock() or adb("shell", f"pidof {PACKAGE} || true"):
+            raise RuntimeError("Clock or shutdown verification failed. Watchdog remains armed.")
+        adb("shell", f"rm -f {state} {permission_marker} {temp_xml}")
+    print(json.dumps({
+        "clock_resumed_during_sampling": clock_during, "clock_restored": True,
+        "capture_process_stopped": True, "health_counts": health, "fresh_person_counts": visible,
+        "source_time_basis_counts": time_bases,
+        "distinct_fresh_sequences": len(set(source_sequences)), "source_summary": diagnostics,
+        "timings_ms": {k: {"median": round(statistics.median(v), 2),
+                           "p95": round(sorted(v)[(95 * len(v) + 99) // 100 - 1], 2)}
+                       for k, v in metrics.items()}
+    }, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

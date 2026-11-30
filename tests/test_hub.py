@@ -3,7 +3,7 @@ import contextlib
 import io
 from pathlib import Path
 import tempfile
-import threading
+import struct
 import time
 import unittest
 from unittest.mock import patch
@@ -23,7 +23,7 @@ class ObservationTests(unittest.TestCase):
         cls.hog = HogDetector()
 
     def test_startup_stationary_empty_and_known_miss(self):
-        with fixture_node(("walk","walk","chelsea","camera","walk")) as (url,token):
+        with fixture_node(("upright","upright","chelsea","camera","upright")) as (url,token):
             cam = Camera("fixture",url,token,self.hog)
             rows = [cam.sample() for _ in range(5)]
         self.assertEqual([r["person_visible"] for r in rows],[True,True,False,False,True])
@@ -54,29 +54,50 @@ class ObservationTests(unittest.TestCase):
             cam = Camera("a",url,token,self.hog)
             first = cam.sample()
         self.assertEqual(cam.sample()["health"],"source_unreachable")
-        with fixture_node() as (url,token):
-            cam.parts = parse_source(url)
-            cam.token = token
+        with fixture_node(port=cam.parts.port,token=token):
             restarted = cam.sample()
         self.assertIs(restarted["person_visible"],True)
         self.assertEqual(first["sequence"],restarted["sequence"])
         self.assertNotEqual(first["session"],restarted["session"])
 
+    def test_sensor_time_and_orientation(self):
+        data = (FIXTURES/"walk.jpg").read_bytes()
+        with patch("hub.core.pull",side_effect=[
+                (("a",1,4000,0,"sensor-realtime",True),data),
+                (("a",2,4000,0,"sensor-realtime",True),data)]):
+            cam = Camera("a","http://127.0.0.1/v1/frame","x",self.hog)
+            first = cam.sample()
+            self.assertIs(first["motion"],True)
+            self.assertEqual(first["time_basis"],"sensor-realtime")
+            repeated = cam.sample()
+            self.assertEqual(repeated["freshness"],"stale")
+            self.assertIsNone(repeated["motion"])
+        # Independent EXIF APP1 with orientation=6 (rotate 90° clockwise).
+        tiff = b"II" + struct.pack("<HIH",42,8,1) + struct.pack("<HHIHHI",0x0112,3,1,6,0,0)
+        exif = b"Exif\x00\x00"+tiff
+        oriented = data[:2]+b"\xff\xe1"+struct.pack(">H",len(exif)+2)+exif+data[2:]
+        for flags in (cv2.IMREAD_GRAYSCALE,cv2.IMREAD_COLOR):
+            img = cv2.imdecode(np.frombuffer(data,np.uint8),flags)
+            rotated = cv2.imdecode(np.frombuffer(oriented,np.uint8),flags)
+            np.testing.assert_array_equal(rotated,cv2.rotate(img,cv2.ROTATE_90_CLOCKWISE))
+
     def test_decode_quality_missing_model_and_slow_result(self):
         data = (FIXTURES/"walk.jpg").read_bytes()
         _, covered = cv2.imencode(".jpg",np.zeros((160,160),dtype=np.uint8))
         for image, error in ((b"XX","invalid_jpeg"),(bytes(covered),"low_contrast")):
-            with patch("hub.core.pull",return_value=(("a",1,0,0,"fixture-production"),image)):
+            with patch("hub.core.pull",return_value=(("a",1,0,0,"fixture-production",None),image)):
                 cam = Camera("a","http://127.0.0.1/v1/frame","x",self.hog)
                 result = cam.sample()
                 self.assertEqual(result["error"],error)
+                self.assertEqual(result["health"],"unusable_frame")
+                self.assertEqual(result["freshness"],"fresh")
                 self.assertIsNone(result["person_visible"])
         class Slow:
             name = "test"
             def analyze(self, _):
                 time.sleep(.025)
                 return True,1.,{}
-        with patch("hub.core.pull",return_value=(("a",1,0,0,"fixture-production"),data)):
+        with patch("hub.core.pull",return_value=(("a",1,0,0,"fixture-production",None),data)):
             cam = Camera("a","http://127.0.0.1/v1/frame","x",Slow(),max_age_ms=10)
             self.assertEqual(cam.sample()["error"],"expired_during_processing")
         cam = Camera("a","http://127.0.0.1/v1/frame","x",None,backend="missing")

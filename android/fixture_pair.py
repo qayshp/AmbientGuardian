@@ -1,6 +1,5 @@
 """Reproducible public-fixture trials on two explicitly selected Android devices."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import json
 import os
@@ -39,14 +38,15 @@ def bench_args(mode, seconds, interval, port, fixture, backend, freeze_after):
 
 
 def summary(data):
-    for line in data.decode("utf-8", "replace").splitlines():
-        if line.startswith("INSTRUMENTATION_RESULT: summary="):
-            return json.loads(line.partition("=")[2])
-    # Return only the lab diagnostic. Other Android output can include private device details.
-    for line in data.decode("utf-8", "replace").splitlines():
+    lines = data.decode("utf-8", "replace").splitlines()
+    for line in lines:
         if line.startswith("INSTRUMENTATION_RESULT: error="):
             raise RuntimeError(line.partition("=")[2])
-    raise RuntimeError("No completed instrumentation summary")
+    if "INSTRUMENTATION_CODE: -1" in lines:
+        for line in lines:
+            if line.startswith("INSTRUMENTATION_RESULT: summary="):
+                return json.loads(line.partition("=")[2])
+    raise RuntimeError("No successful instrumentation summary")
 
 
 def main():
@@ -76,6 +76,7 @@ def main():
     local_port = None
     mapped = False
     source = None
+    receiver = None
     paired = False
     relay_info_written = False
     claimed = []
@@ -112,21 +113,24 @@ def main():
                 json.dump({"url":url, "token":token.decode("ascii")}, stream)
         task = bench_args("dual-loopback" if args.dual else "hub", args.seconds,
                         args.interval_ms, reverse_port, "chelsea.jpg", args.backend, 0)
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            hub_trial = executor.submit(run, adb, hub, *task)
-            if args.restart_source_at:
-                time.sleep(args.restart_source_at)
-                run(adb, node, "shell", "am", "force-stop", LAB)
-                source.communicate(timeout=8)
-                time.sleep(args.downtime)
-                remaining = args.seconds - args.restart_source_at - args.downtime + 10
-                second_cmd = bench_args("source", remaining, args.source_interval_ms, source_port, "walk.jpg", "hog", 0)
-                source = subprocess.Popen([adb, "-s", node, *second_cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            result = hub_trial.result()
+        receiver = subprocess.Popen([adb, "-s", hub, *task], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if args.restart_source_at:
+            time.sleep(args.restart_source_at)
+            run(adb, node, "shell", "am", "force-stop", LAB)
+            source.communicate(timeout=8)
+            time.sleep(args.downtime)
+            remaining = args.seconds - args.restart_source_at - args.downtime + 10
+            second_cmd = bench_args("source", remaining, args.source_interval_ms, source_port, "walk.jpg", "hog", 0)
+            source = subprocess.Popen([adb, "-s", node, *second_cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        result, _ = receiver.communicate(timeout=args.seconds+30)
         print(json.dumps({"hub": summary(result)}, sort_keys=True), flush=True)
         data, _ = source.communicate(timeout=25)
         print(json.dumps({"node": summary(data)}, sort_keys=True), flush=True)
     finally:
+        if receiver is not None and receiver.poll() is None:
+            run(adb, hub, "shell", "am", "force-stop", LAB, check=False)
+            receiver.terminate()
+            receiver.wait(timeout=10)
         if source is not None and source.poll() is None:
             run(adb, node, "shell", "am", "force-stop", LAB, check=False)
             source.terminate()

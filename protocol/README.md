@@ -12,10 +12,14 @@ GET /v1/frame uses an Authorization header containing Bearer followed by a space
 | X-AG-Sequence | Monotonically advancing integer assigned by the capture producer, independent of client requests. A synthetic source may stamp new fixtures on request and must identify itself as such. |
 | X-AG-Capture-Ms | Nonnegative elapsed milliseconds on the source at capture. Use a monotonic/boot-relative clock. |
 | X-AG-Age-Ms | Milliseconds from that capture to preparation of this response, measured on the source clock. |
+| X-AG-Time-Basis | sensor-realtime for a sensor timestamp verified in the same clock domain, image-delivery for an app callback timestamp, or fixture-production for generated public inputs. Missing/unrecognized means source-unverified. |
+| X-AG-Motion | Optional 0 or 1 from source-local change detection, independent of person visibility. Missing/unrecognized is unknown. |
 
-Use a private encrypted tunnel to a loopback listener or TLS with certificate verification. The computer client permits clear HTTP only to numeric loopback. An ADB forward supplies a loopback port. The underlying network path still determines transport confidentiality. Keep tokens in a private configuration/environment. The reference client follows no redirects, caps JPEG size at 2 MiB and caps decoded dimensions at 2,073,600 pixels. Producers orient output before encoding.
+Use a private encrypted tunnel to a loopback listener or TLS with certificate verification. The computer client permits clear HTTP only to numeric loopback. An ADB forward supplies a loopback port. The underlying network path still determines transport confidentiality. Keep tokens in a private configuration/environment. The reference client follows no redirects, caps JPEG size at 2 MiB and caps decoded dimensions at 2,073,600 pixels. Producers may orient the pixels or include an EXIF Orientation tag. The host tested both grayscale and color OpenCV decoding on a 90° rotated EXIF fixture. A real camera still needs a mounting and mirroring check.
 
 The hub compares sequence and capture time within a stream generation. An unchanged or regressed sequence is stale. Equal pixel content with advancing producer metadata is eligible. An adapter without freshness metadata must return unknown until it has comparable producer evidence. The conservative capture-to-result age bound is source-reported age plus the hub's monotonic elapsed time from request start through result. This may double-count part of a request. The calculation depends on producer timing and uses no cross-device wall-clock subtraction.
+
+The bound starts at the reported time basis. For image-delivery it excludes sensor, driver and callback buffering before delivery. A fixture measures time from its synthetic production step. A repeated sensor timestamp marks a stale capture even when a sequence advances. Repeated delivery timestamps within the same millisecond do not by themselves establish a duplicate. Source-unverified timestamps support only a source-reported bound.
 
 ## Observation
 
@@ -25,11 +29,13 @@ Every poll produces one object. The diagnostic window retains the most recent on
 | --- | --- |
 | version, source_id | Integer 1 and a locally configured pseudonymous camera alias |
 | session, sequence, capture_elapsed_ms | Producer generation, sequence, and capture clock value, nullable on errors |
+| time_basis, motion | Reported clock basis and optional source-local change flag. Motion is null for unavailable or stale results. |
 | receipt_utc, result_utc | Hub wall clock ISO 8601 stamps for receipt/completion. Receipt is null if the hub never obtained a valid frame response. |
 | backend | Detector name including execution device, or requested backend on initialization failure |
 | person_visible | true when a fresh usable frame passes the detector threshold, false when no detection passed, null when unknown |
 | confidence, score | Optional calibrated confidence (null in this MVP), and optional uncalibrated backend score. HOG supplies an SVM margin. |
 | posture | null until a tested posture estimator supplies a result |
+| activity | Optional computer-hub extension enabled by `--activity`. Contains a detector-state event on transitions and elapsed seconds of positive observations with a false scene-motion flag. Missing/invalid frames, stream changes and long sampling gaps reset continuity. No external notification is sent. |
 | freshness | fresh, stale or unknown |
 | health, error | ok, stale_frame, camera_unavailable, source_unreachable, unusable_frame or model_unavailable and short reason or null. The GUI separately signals a stopped worker. |
 | age_upper_ms, jpeg_bytes | Conservative age bound in milliseconds when available, and JPEG payload length |

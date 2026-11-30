@@ -71,7 +71,8 @@ def pull(parts, token, timeout):
         basis = response.getheader("X-AG-Time-Basis", "source-unverified")
         if basis not in ("sensor-realtime", "image-delivery", "fixture-production"):
             basis = "source-unverified"
-        return (session, *map(int, values), basis), body
+        motion = {"0": False, "1": True}.get(response.getheader("X-AG-Motion"))
+        return (session, *map(int, values), basis, motion), body
     except (OSError, http.client.HTTPException):
         raise SourceError("source_unreachable", "transport_error") from None
     finally:
@@ -96,12 +97,13 @@ class Camera:
         row = dict(version=1, source_id=self.source_id, session=None, sequence=None,
                    capture_elapsed_ms=None, time_basis=None, receipt_utc=None, result_utc=None, backend=self.backend,
                    person_visible=None, score=None, confidence=None, posture=None,
+                   motion=None,
                    freshness="unknown", health="ok", error=None, age_upper_ms=None,
                    jpeg_bytes=0, timings_ms={})
         try:
             if self.detector is None:
                 raise SourceError("model_unavailable", "initialization_failed")
-            (session, seq, capture, age, basis), frame = pull(self.parts, self.token, self.timeout)
+            (session, seq, capture, age, basis, motion), frame = pull(self.parts, self.token, self.timeout)
             received = time.perf_counter()
             row.update(receipt_utc=utc(), session=session, sequence=seq, capture_elapsed_ms=capture, time_basis=basis,
                        jpeg_bytes=len(frame), age_upper_ms=age + (received - start) * 1000)
@@ -113,17 +115,18 @@ class Camera:
             self.previous = session, seq, capture, basis
             if row["age_upper_ms"] > self.max_age_ms:
                 raise SourceError("stale_frame", "age_limit_exceeded")
+            row["freshness"] = "fresh"
             jpeg_dimensions(frame)
             visible, score, stages = self.detector.analyze(frame)
             row["timings_ms"].update(stages)
             row["age_upper_ms"] = age + (time.perf_counter() - start) * 1000
             if row["age_upper_ms"] > self.max_age_ms:
                 raise SourceError("stale_frame", "expired_during_processing")
-            row.update(freshness="fresh", person_visible=visible, score=score)
+            row.update(freshness="fresh", person_visible=visible, score=score, motion=motion)
         except SourceError as error:
             row.update(health=error.health, error=error.detail,
                        freshness="stale" if error.health == "stale_frame" else "unknown")
-        except (ValueError, RuntimeError) as error:
+        except ValueError as error:
             row.update(health="unusable_frame", error=str(error) if str(error) in (
                 "low_contrast", "decode_failed", "undersized_hog_input", "unsupported_dimensions",
                 "invalid_jpeg", "invalid_jpeg_header") else "processing_error")
@@ -131,4 +134,9 @@ class Camera:
             row.update(health="model_unavailable", error="inference_error")
         row["result_utc"] = utc()
         row["timings_ms"]["processing"] = (time.perf_counter() - start) * 1000
+        if row["receipt_utc"] is not None:
+            row["age_upper_ms"] = age + row["timings_ms"]["processing"]
+            if row["age_upper_ms"] > self.max_age_ms and row["freshness"] == "fresh":
+                row.update(freshness="stale", health="stale_frame", error="expired_during_processing",
+                           person_visible=None, score=None, motion=None)
         return row
