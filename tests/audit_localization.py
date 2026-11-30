@@ -70,11 +70,8 @@ def audit_cases():
     newspaper_mask = seated.copy()
     polygon = np.array([(218,124),(293,84),(354,173),(283,198)], dtype=np.int32)
     cv2.fillPoly(newspaper_mask,[polygon],(100,100,100))
-    large_screen = cv2.imread(str(ROOT/"tests"/"scenarios"/"walker.jpg"))
-    large_screen[45:285,40:360] = cv2.resize(seated,(320,240))
     for name,img in (("seated, newspaper portrait masked",face_mask),
-                     ("seated, whole newspaper masked",newspaper_mask),
-                     ("unoccupied scene, larger 320x240 inset",large_screen)):
+                     ("seated, whole newspaper masked",newspaper_mask)):
         ok, data = cv2.imencode(".jpg",img,[cv2.IMWRITE_JPEG_QUALITY,85])
         if not ok:
             raise RuntimeError("fixture encode failed")

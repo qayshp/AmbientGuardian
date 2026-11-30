@@ -1,4 +1,20 @@
-# Next experiment
+# Readiness for supervised testing
+
+Use the private repository's [Actions runs](https://github.com/qayshp/AmbientGuardian/actions) to choose a tested commit. Run the first field pilot with an observer who can label the room and stop capture. The fixed-wide Portal framing probe is reproducible from this repository. The interactive alignment viewer and its 1280 × 720 capture variant were workstation prototypes. The standard GuardianNode APK still requests up to 640 × 480. Record which capture build, view and model were used for each result.
+
+| Check | Suggested first trial | Evidence to keep |
+| --- | --- | --- |
+| Repeat the setup | From a clean checkout, have a second operator build or open the selected version, start one source, inspect the whole frame and stop it. On the Portal, verify two consecutive full-width crop reports before choosing a frame. | Commit, build, resolution, successful setup and shutdown. Make the exact 720p alignment workflow reproducible before handing it to another tester. |
+| Establish field of view | Put the device in its intended powered position. In the full frame, check the usual chair with someone seated normally and with their head turned. Check both hips, knees and ankles. Repeat in daylight and normal evening lighting. | For each joint, distinguish visually in frame, obscured or outside the frame from whether the model accepted it. Keep posture experimental until seated trials yield repeatable results. |
+| Measure presence with known ground truth | In each lighting condition, repeat a seated-still start, standing, an exit to an empty room, and re-entry three times. Mark each transition when it happens. Include an empty chair, a mobility aid alone if available, and a TV showing a person. | Report hits, misses and unknowns separately for occupied intervals, false positives and unknowns for empty intervals, and time to first fresh result after each transition. A single missed detection cannot establish that the room is empty. |
+| Exercise interruption and recovery | During an attended session, stop the source or interrupt its link, then restore it. Test a normal device restart separately. | Once a frame expires, the display must cease reporting it as current. Confirm that the first accepted result after recovery is fresh, Stop releases the camera, and the original clock and framing return. |
+| Run with the clock | After the short checks pass, run a 30-minute physical-camera trial in the actual clock configuration. Check minute changes and stop behavior during and after capture. | Fresh samples versus scheduled polls, longest gap, clock ticks and final state. The Portal has delivered camera frames with its caregiver activity visible; simultaneous physical capture behind the separate Day Clock remains unresolved. |
+
+These are proposed pilot checks. Public-photo tests establish repeatability for specific images. The labeled field trials provide the evidence for deciding whether the placement and model work in the room.
+
+An abrupt Portal power loss during alignment previously left the temporary session lock and camera grant behind after reboot. Recovery required manual cleanup. Before an independent pilot, verify that relaunch can recognize a lock from an earlier boot, restore the intended permission state and start a fresh session. Keep power stable while settling on the camera position.
+
+## Fire framing
 
 **Check the Fire's framing before changing the detector.** The 30-second standing repeat yielded 15 fresh person detections, beginning with the first frame. The first trial gave five initial negatives while the volunteer reported standing in view, and its later results could not be aligned to the volunteer's exit. Neither trial included a visual inspection, a confirmed empty-room interval or a seated observation. A direct check can establish which part of the room reaches the model and how large a person appears in the chair.
 

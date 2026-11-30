@@ -24,6 +24,19 @@ The [private feasibility prerelease](https://github.com/qayshp/AmbientGuardian/r
 
 ![Actual GuardianHub fixture window showing a fresh detection and a stale source](hub/diagnostics-public.png)
 
+## Test a change
+
+The [GuardianHub photo workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/guardianhub.yml) runs the host suite on Linux and Windows. Its job summary shows HOG and NanoDet results for the public photographs and synthetic variants. Experimental pose checks cover seated, standing and inconclusive examples. The [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml) builds the debug applications and tests the Android implementation. The hosted jobs use public fixtures and generated images. [Supervised field-test plan](docs/roadmap.md)
+
+With the host dependencies installed, run the same checks from the repository root.
+
+```sh
+python -m unittest discover -s tests -v
+python tools/compare-scenes.py --markdown
+python -m experiments.pose.models
+python -m experiments.pose.regression --tiles
+```
+
 ## Current evidence
 
 The **Fire 7 front camera ran alongside Day Clock in two brief attended trials**. In the 30-second repeat, the volunteer was asked to remain standing in place. GuardianHub received fresh 640 × 480 frames on all 15 polls, and NanoDet reported a person on every frame, including the first.

@@ -1,4 +1,5 @@
 """Reproduce the presence-only comparison on checked-in public scenes."""
+import argparse
 import sys
 from pathlib import Path
 from time import perf_counter
@@ -41,17 +42,34 @@ def cases():
     # A photograph displayed in an otherwise empty scene is a known confound.
     room[45:195, 40:240] = cv2.resize(seated, (200, 150))
     yield "unoccupied scene with pictured person", jpeg(room)
+    room[45:285, 40:360] = cv2.resize(seated, (320, 240))
+    yield "unoccupied scene, larger 320x240 inset", jpeg(room)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--markdown", action="store_true", help="print a per-scene table suitable for a CI job summary")
+    args = parser.parse_args()
     inputs = list(cases())
+    results = {label: [] for label, _ in inputs}
     for cls in (HogDetector, NanoDetDetector):
         start = perf_counter()
         detector = cls()
-        print(f"{detector.name}: initialization {(perf_counter()-start)*1000:.1f} ms")
+        if not args.markdown:
+            print(f"{detector.name}: initialization {(perf_counter()-start)*1000:.1f} ms")
         for label, data in inputs:
             try:
                 visible, score, times = detector.analyze(data)
-                print(f"{label}: {visible}, score={score}, inference_ms={times['inference']:.1f}")
+                results[label].append("Detected" if visible else "No detection")
+                if not args.markdown:
+                    print(f"{label}: {visible}, score={score}, inference_ms={times['inference']:.1f}")
             except ValueError as error:
-                print(f"{label}: unknown ({error})")
+                results[label].append(f"Unknown ({error})")
+                if not args.markdown:
+                    print(f"{label}: unknown ({error})")
+    if args.markdown:
+        print("## Presence results on public photos and synthetic variants\n")
+        print("| Scene | HOG baseline | NanoDet |")
+        print("| --- | --- | --- |")
+        for label, (hog, nanodet) in results.items():
+            print(f"| {label} | {hog} | {nanodet} |")

@@ -1,0 +1,47 @@
+name: GuardianHub photo tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guardianhub-photos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  photos:
+    name: Photo regressions on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: hub/requirements.txt
+      - name: Install pinned CPU inference dependencies
+        run: python -m pip install --only-binary=":all:" -r hub/requirements.txt
+      - name: Test GuardianHub with public photos and simulated camera failures
+        run: python -m unittest discover -s tests -v
+      - name: Report presence results for public and synthetic scenes
+        shell: bash
+        run: python tools/compare-scenes.py --markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Fetch and verify the experimental pose models
+        run: python -m experiments.pose.models
+      - name: Check seated, standing and inconclusive pose results
+        shell: bash
+        run: python -m experiments.pose.regression --tiles --summary "$GITHUB_STEP_SUMMARY"
