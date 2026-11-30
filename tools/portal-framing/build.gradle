@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+    namespace 'com.qayshp.ambientguardian.wideprobe'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.qayshp.ambientguardian.wideprobe'
+        minSdk 28
+        targetSdk 29
+        versionCode 1
+        versionName '1'
+    }
+}
+dependencies { implementation 'com.facebook.portal:smartcamera:1.4.0' }

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="com.facebook.portal.permission.SMART_CAMERA_CONTROL" />
+    <uses-permission android:name="com.facebook.portal.permission.SMART_CAMERA_METADATA" />
+    <application android:label="Portal wide framing probe" android:allowBackup="false" />
+    <instrumentation android:name=".WideRunner"
+        android:targetPackage="com.qayshp.ambientguardian.wideprobe" />
+</manifest>
