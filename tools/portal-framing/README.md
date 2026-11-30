@@ -16,6 +16,8 @@ On macOS or Linux, use `./android/gradlew -p tools/portal-framing assembleDebug`
 
 ## Verify the framing
 
+Use the complete 1280 × 720 fixed-width preview as the default for Portal alignment checks. Display every edge of the frame while the operator adjusts the camera. If the pose model also analyzes smaller regions, draw their accepted landmarks back onto the full image. For a seated check, allow the operator to choose a frame with the hips and knees in view.
+
 1. `BASELINE` records the current mode. The helper saves the complete SDK mode object for restoration. `FIXED_REQUESTED` marks the request for center (0.5, 0.5) and scale 1.0.
 2. `FIXED_CONFIRMED` means the service reported those three mode parameters. Check the `detail` field in successive one-second status blocks. For `crop=[left,top][right,bottom]`, the normalized horizontal coverage is `right - left`. Wait for coverage to reach 1.0 and stay there on successive readings before comparing views. If crop metadata is unavailable, report the actual width as unknown.
 3. On the reference Meta Portal Go (Android 10, API 29), the service confirmed fixed mode before the measured crop reached 100% horizontal width. It subsequently restored `DefaultAuto`. The reported width applies to the OEM framing coordinates. The SDK supplies neither an optical angle nor a frame ID that pairs this reading with a particular GuardianNode JPEG.
