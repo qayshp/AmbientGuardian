@@ -4,6 +4,8 @@ The initial ADB inventory on November 30, 2026 covered the first Fire and the Po
 
 A **second physical Fire 7** subsequently joined the test set. Its LAN and Tailscale ADB connections were checked against the same hardware identifier, distinct from the first tablet. It also reports KFMUWI / mustang, Android API 28, 32-bit ARM app ABIs, and Day Clock 5.02. One fresh 640 × 480 front-camera still reached the private computer via Tailscale and was displayed in full at native size. The freshness bound at receipt was 1.14 seconds from Android image delivery; sensor exposure time was unavailable. As on the first Fire, `--force-uuid internal` was needed for debug pairing on this tablet with adopted storage. Shutdown, camera grant restoration, removal of the temporary test app and return to Day Clock were verified. This was a framing check; detection accuracy, clock ticks under sustained capture and joint operation with the first Fire remain to be measured.
 
+The same tablet also ran the ARM lab APK downloaded from [the GitHub Actions build](https://github.com/qayshp/AmbientGuardian/actions/runs/46505871363). NanoDet reported a person on 2/2 evaluations of the public upright-person photograph and on 0/2 of the cat photograph. The synthetic NV21 crop/chroma and EXIF orientation checks passed. The lab has no camera permission. It was removed after the checks, and Day Clock was confirmed visible. These repeated evaluations cover two distinct photos.
+
 | Device property | Amazon Fire | Meta Portal Go |
 |---|---|---|
 | Model / board | KFMUWI, mustang, MT8163 | PortalGo, terry, QCS605 |
