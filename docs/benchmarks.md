@@ -53,6 +53,19 @@ Two short sessions used the physical 640 × 480 front camera alongside Day Clock
 
 In the repeat, the volunteer reported standing in front of the device and was asked to remain there for all 30 seconds. All 15 distinct, fresh captures produced a positive, beginning with the first. The node reported 14.7 YUV callbacks/s and 0.98 encoded JPEGs/s. The hub sampled at 0.5 Hz. Request-to-result processing was 137/166 ms p50/p95, inference alone 37/80 ms, and the age upper bound from image delivery was 814/1,200 ms. This timing basis excludes sensor buffering. No image was stored or displayed for inspection. Physical framing, optical mirroring, seated coverage and an independently confirmed empty-room interval remain open.
 
+## Attended Portal camera to computer
+
+Two short trials used the same Portal Go, capture APK, ordinary camera permission, private connection and computer-side NanoDet backend. The visible activity changed between trials. The volunteer explicitly confirmed readiness for the second trial.
+
+| Portal display during sampling | Duration | Fresh / scheduled | Person detections |
+|---|---:|---:|---|
+| Existing Day Clock | 30 s | 0 / 15 | Unknown on all 15 polls. GuardianNode reported Android camera error 3. |
+| GuardianNode caregiver activity | 20 s | 10 / 10 | Positive on all 10 distinct frames, starting with the first. |
+
+With GuardianNode visible, its physical front camera 0 delivered 640 × 480 output. The app reported 28.7 YUV callbacks/s and 0.99 JPEGs/s. At 0.5 hub polls/s, request-to-result processing was 96/136 ms, inference alone was 31/35 ms, and the sensor-to-result age upper bound was 440/1,230 ms (p50/p95). For ten results the nearest-rank p95 is the largest sample. The Portal reported a real-time sensor timebase. Earlier Fire live timings started at image delivery, so their age bounds are not directly comparable.
+
+Device metadata confirmed that the stock AI service could hold camera 1 concurrently with GuardianNode holding camera 0. These trials support supervised camera use with the caregiver activity visible. A dedicated foreground clock view could preserve both functions, but the installed separate Day Clock configuration did not sustain live capture in its trial. Background operation with a different firmware or app configuration and empty-room performance remain unverified. [Device evidence](device-experiments.md#attended-portal-go-camera-check)
+
 ## Role decisions
 
 | Device / role | Decision and boundary |
@@ -61,7 +74,7 @@ In the repeat, the volunteer reported standing in front of the device and was as
 | Fire, capture-only GuardianNode | **Go for brief supervised capture alongside Day Clock.** The ARM32 node delivered fresh physical front-camera frames to the computer hub. A 30-minute live run, mounted orientation, chair/floor coverage and reliable person detection need further testing. |
 | Portal, local GuardianNode inference | **Go for local computation.** Short CPU inference had appreciable headroom. Its stock presence logs are a separate experimental signal. No controlled occupancy transition establishes their meaning or freshness in this installation. |
 | Portal, GuardianHub for Fire | **Go for the measured distributed workload.** With a single direct Fire fixture source, the Portal processed 12/12 in 24 seconds (processing p50/p95 487/627 ms). The sustained two-input run carried Fire frames directly over Wi-Fi. A conventional computer is optional for inference and frame transit, and currently required for pairing and session control. |
-| Portal, own camera plus Fire | **Go for two-input computation at 0.5 FPS per source.** A 30-minute run exercised separate local and remote sources. Actual two-camera monitoring is unverified. On the first physical trial GuardianNode briefly acquired camera 0 while Meta’s service held camera 1. With Day Clock foreground, all 15 polls were unavailable and the capture service reported Android camera error 3. |
+| Portal, own camera plus Fire | **Go for two-input computation at 0.5 FPS per source.** A 30-minute fixture run exercised separate local and remote sources. Physical camera 0 worked with GuardianNode visible (10/10 fresh) while the stock service held camera 1. All 15 polls with the separate Day Clock foreground were unavailable. Simultaneous live two-camera inference on the Portal remains untested. |
 | Conventional computer, GuardianHub | **Go as a reference and fallback.** Runs both CPU backends, per-source freshness/health, timeouts and local diagnostics. It is on the same physical LAN, with the Fire tunnel identified separately. No cloud inference. |
 | GuardianClock on either device | **Useful as installed.** Keep Day Clock 5.02. Clock-only natural-minute checks and offline time-change tests passed. Physical caregiver legibility, touch latency and long-term operation with a live sensor require separate observations. |
 | Hybrid and coarse activity | **Go for experimental scheduling and detector transitions.** Local luminance sampling plus periodic semantic checks is implemented. A 12-second fixture trial transferred half the JPEG payload of fixed 2 Hz while retaining startup and quiet checks. Human immobility, posture and emergencies are unvalidated. |
