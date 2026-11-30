@@ -1,0 +1,107 @@
+name: Android
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - 'tools/clock-check/**'
+      - 'tools/portal-framing/**'
+      - 'tests/fixtures/**'
+      - 'hub/models/**'
+      - '.github/workflows/android.yml'
+      - '.github/scripts/android-smoke.py'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'tools/clock-check/**'
+      - 'tools/portal-framing/**'
+      - 'tests/fixtures/**'
+      - 'hub/models/**'
+      - '.github/workflows/android.yml'
+      - '.github/scripts/android-smoke.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out Day Clock v5.02 for compatibility tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: peterthevicar/dementiadayclock
+          ref: fe77dd242a44b6db6f33d1077d1424ee9a30004d
+          path: .ci/day-clock
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle
+            android/gradle/wrapper/gradle-wrapper.properties
+            tools/clock-check/*.gradle
+            tools/portal-framing/*.gradle
+      - name: Install the compile SDK
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Build ARM lab and capture APKs, run unit tests and lint
+        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :node:testDebugUnitTest :app:lintDebug :node:lintDebug
+      - name: Build the Portal framing helper and test Day Clock
+        run: |
+          ./android/gradlew -p tools/portal-framing assembleDebug
+          ./android/gradlew -p tools/clock-check "-PdayClockSource=$GITHUB_WORKSPACE/.ci/day-clock" testDebugUnitTest
+      - name: Verify the three debug APKs and the shipped native ABIs
+        run: |
+          for apk in android/app/build/outputs/apk/debug/app-debug.apk android/node/build/outputs/apk/debug/node-debug.apk tools/portal-framing/build/outputs/apk/debug/PortalWideProbe-debug.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          done
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile("android/app/build/outputs/apk/debug/app-debug.apk") as apk:
+              abis = {name.split("/")[1] for name in apk.namelist() if name.endswith("/libopencv_java4.so")}
+          if abis != {"armeabi-v7a", "arm64-v8a"}:
+              raise SystemExit(f"Unexpected native ABIs: {abis}")
+          PY
+      - name: Upload the signed debug APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-debug-apks
+          retention-days: 5
+          if-no-files-found: error
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/node/build/outputs/apk/debug/node-debug.apk
+            tools/portal-framing/build/outputs/apk/debug/PortalWideProbe-debug.apk
+      - name: Build a lab APK using OpenCV's x86_64 native library for the emulator
+        run: |
+          cat > "$RUNNER_TEMP/emulator.init.gradle" <<'GRADLE'
+          gradle.beforeProject { project ->
+              if (project.path == ":app") {
+                  project.pluginManager.withPlugin("com.android.application") {
+                      project.androidComponents.finalizeDsl { dsl ->
+                          dsl.defaultConfig.ndk.abiFilters.clear()
+                          dsl.defaultConfig.ndk.abiFilters.add("x86_64")
+                      }
+                  }
+              }
+          }
+          GRADLE
+          ./android/gradlew -p android -I "$RUNNER_TEMP/emulator.init.gradle" :app:assembleDebug
+      - name: Enable emulator acceleration
+        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+      - name: Exercise NanoDet on public photos and the encoder on a synthetic chart
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 29
+          target: default
+          arch: x86_64
+          emulator-boot-timeout: 300
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
+          script: python3 .github/scripts/android-smoke.py

@@ -1,7 +1,9 @@
 package com.qayshp.ambientguardian.node;
 
 import android.app.*;
+import android.Manifest;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
 import android.hardware.camera2.*;
 import android.hardware.camera2.params.StreamConfigurationMap;
@@ -83,6 +85,10 @@ public final class CaptureService extends Service {
     }
     private void open() {
         try {
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                fail("camera permission required");
+                return;
+            }
             CameraManager mgr=(CameraManager)getSystemService(CAMERA_SERVICE);
             String chosen=null;
             CameraCharacteristics c=null;
