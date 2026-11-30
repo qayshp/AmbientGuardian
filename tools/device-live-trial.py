@@ -59,6 +59,8 @@ def main():
                         help="operator is present, consents to capture and trusted computer inference now")
     parser.add_argument("--optical-still-seconds", type=int, default=0, choices=range(11), metavar="0..10",
                         help="with operator agreement, briefly show one image on this computer to check coverage and orientation")
+    parser.add_argument("--keep-source-visible", action="store_true",
+                        help="keep GuardianNode's caregiver activity visible during sampling to isolate camera lifecycle problems")
     args = parser.parse_args()
     if not args.serial or not args.attended_camera_approved:
         parser.error("Requires an explicit private serial and current attended camera approval")
@@ -127,6 +129,15 @@ def main():
     permission_packages = {"com.android.packageinstaller", "com.google.android.packageinstaller",
                            "com.android.permissioncontroller", "com.google.android.permissioncontroller",
                            "com.amazon.packageinstaller"}
+    def allow_control(view):
+        resource = view.get("resource-id", "")
+        if resource.split("/")[-1] in allow_ids:
+            return True
+        return (view.get("package") == "com.android.permissioncontroller"
+                and resource == "com.android.permissioncontroller:id/niu_dialog_button_positive"
+                and view.get("class") == "android.widget.Button"
+                and view.get("text", "").strip().casefold() == "allow")
+
     def approve_camera_prompt(controls):
         # GuardianNode requests only CAMERA on the tested API 28/29 devices.
         message = next((n for n in controls if n.get("package") in permission_packages
@@ -135,7 +146,7 @@ def main():
         if message is None:
             raise RuntimeError("The visible prompt could not be verified as camera access")
         button = next((n for n in controls if n.get("package") == message.get("package")
-                       and n.get("resource-id", "").split("/")[-1] in allow_ids), None)
+                       and allow_control(n)), None)
         if button is None:
             raise RuntimeError("Unrecognized permission UI. Camera approval was not entered.")
         adb("shell", "touch", permission_marker)
@@ -146,7 +157,7 @@ def main():
         adb("shell", "am", "start", "-W", "-n", activity)
         controls = views()
         # Fire OS may present a pending camera permission request immediately on launch.
-        if any(n.get("resource-id", "").split("/")[-1] in allow_ids for n in controls):
+        if any(allow_control(n) for n in controls):
             approve_camera_prompt(controls)
             # Closing a restored system prompt may return Fire OS to the clock.
             adb("shell", "am", "start", "-W", "-n", activity)
@@ -162,9 +173,14 @@ def main():
             controls = views()
             approve_camera_prompt(controls)
         time.sleep(.8)
-        adb("shell", "am", "start", "-W", "-n", CLOCK)
-        if not has_clock():
-            raise RuntimeError("Clock restoration after setup failed")
+        if args.keep_source_visible:
+            focus = adb("shell", "dumpsys activity activities | grep -m1 mResumedActivity")
+            if activity not in focus:
+                raise RuntimeError("GuardianNode did not remain in the foreground")
+        else:
+            adb("shell", "am", "start", "-W", "-n", CLOCK)
+            if not has_clock():
+                raise RuntimeError("Clock restoration after setup failed")
         local_port = adb("forward", "--no-rebind", "tcp:0", "tcp:18774")
         if not local_port.isdigit():
             raise RuntimeError("Expected a dynamically assigned loopback relay")
@@ -212,6 +228,7 @@ def main():
             raise RuntimeError("Clock or shutdown verification failed. Watchdog remains armed.")
         adb("shell", f"rm -f {state} {permission_marker} {temp_xml}")
     print(json.dumps({
+        "requested_foreground": "GuardianNode" if args.keep_source_visible else "Day Clock",
         "clock_resumed_during_sampling": clock_during, "clock_restored": True,
         "capture_process_stopped": True, "health_counts": health, "fresh_person_counts": visible,
         "source_time_basis_counts": time_bases,

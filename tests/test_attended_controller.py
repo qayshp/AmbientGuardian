@@ -1,4 +1,4 @@
-"""Dry-run regressions for the attended controller's two Fire OS setup steps."""
+"""Dry-run regressions for attended camera setup on Fire OS and Portal."""
 import importlib.util
 from itertools import product
 from pathlib import Path
@@ -21,7 +21,7 @@ class ReachedRelay(Exception):
 
 
 class AttendedTests(unittest.TestCase):
-    def run_setup(self, label, calls, fail_touch=False, dumps=None, post_prompt=False):
+    def run_setup(self, label, calls, fail_touch=False, dumps=None, post_prompt=False, portal=False):
         focus = trial.CLOCK
         trees = iter(dumps) if dumps is not None else None
         def fake_run(argv, **kwargs):
@@ -32,7 +32,7 @@ class AttendedTests(unittest.TestCase):
             text = ""
             status = 0
             if command == ("shell", "getprop", "ro.build.version.sdk"):
-                text = "28"
+                text = "29" if portal else "28"
             elif "mResumedActivity" in command[-1]:
                 text = focus
             elif command[:3] == ("shell", "am", "start"):
@@ -45,7 +45,8 @@ class AttendedTests(unittest.TestCase):
             elif command[:3] == ("shell", "input", "tap"):
                 if trees is None:
                     raise ReachedStart
-                focus = "com.amazon.packageinstaller" if command[-2:] == ("40","50") and post_prompt else trial.PACKAGE
+                permission_ui = "com.android.permissioncontroller" if portal else "com.amazon.packageinstaller"
+                focus = permission_ui if command[-2:] == ("40","50") and post_prompt else trial.PACKAGE
             elif command[0] == "forward":
                 raise ReachedRelay
             return SimpleNamespace(stdout=text.encode(), returncode=status)
@@ -131,3 +132,39 @@ class AttendedTests(unittest.TestCase):
             self.run_setup(None, calls, dumps=["", "", ""])
         self.assertEqual(sum("uiautomator dump" in cmd[-1] for cmd in calls),3)
         self.assertFalse(any(cmd[:3] == ("shell","input","tap") for cmd in calls))
+
+    def test_portal_positive_button_before_and_after_start(self):
+        system = "com.android.permissioncontroller"
+        resource = system + ":id/niu_dialog_button_positive"
+        start = (f'<tree><node package="{trial.PACKAGE}" text="Start camera" '
+                 'bounds="[30,40][50,60]"/></tree>')
+        cases = {
+            "valid": ("Allow", system, "android.widget.Button", resource, system),
+            "wrong_label": ("Deny", system, "android.widget.Button", resource, system),
+            "wrong_button_owner": ("Allow", "other", "android.widget.Button", resource, system),
+            "wrong_class": ("Allow", system, "android.widget.TextView", resource, system),
+            "wrong_id_prefix": ("Allow", system, "android.widget.Button",
+                                "other:id/niu_dialog_button_positive", system),
+            "different_message_owner": ("Allow", system, "android.widget.Button", resource,
+                                        "com.android.packageinstaller"),
+        }
+        for order, case in product(("pre", "post"), cases):
+            with self.subTest(order=order, case=case):
+                label, owner, widget, button_id, message_owner = cases[case]
+                dialog = (f'<tree><node package="{message_owner}" '
+                          'text="Allow GuardianNode to take pictures and record video?"/>'
+                          f'<node package="{owner}" resource-id="{button_id}" class="{widget}" '
+                          f'text="{label}" bounds="[60,70][80,90]"/></tree>')
+                calls = []
+                dumps = [dialog, start] if order == "pre" else [start, dialog]
+                with self.assertRaises(ReachedRelay if case == "valid" else RuntimeError):
+                    self.run_setup(None, calls, dumps=dumps, post_prompt=order == "post", portal=True)
+                taps = [cmd[-2:] for cmd in calls if cmd[:3] == ("shell", "input", "tap")]
+                start_tap, allow_tap = ("40", "50"), ("70", "80")
+                if case == "valid":
+                    self.assertEqual(taps, [allow_tap, start_tap] if order == "pre" else [start_tap, allow_tap])
+                else:
+                    self.assertEqual(taps, [] if order == "pre" else [start_tap])
+                armed = any(cmd[:2] == ("shell", "touch") and cmd[-1].endswith("-restore-permission")
+                            for cmd in calls)
+                self.assertEqual(armed, case == "valid")
