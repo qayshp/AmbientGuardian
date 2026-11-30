@@ -6,7 +6,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from hub.detector import jpeg_dimensions
+from hub.detector import configure_cpu, jpeg_dimensions
 
 
 class NanoDetDetector:
@@ -19,8 +19,7 @@ class NanoDetDetector:
     std = np.array([57.375, 57.12, 58.395], dtype=np.float32)
 
     def __init__(self):
-        cv2.setNumThreads(1)
-        cv2.ocl.setUseOpenCL(False)
+        configure_cpu()
         if sha256(self.model_file.read_bytes()).hexdigest() != self.digest:
             raise ValueError("model_digest_mismatch")
         self.net = cv2.dnn.readNetFromONNX(str(self.model_file))

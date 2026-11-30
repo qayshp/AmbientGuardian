@@ -57,3 +57,49 @@ The controller loads the offline model first, enables capture from the visible s
 For an optical check with the operator's agreement, add `--optical-still-seconds 8`. The trusted computer shows one transient image in a local Tk window before the timed inference run. It honors JPEG orientation, closes automatically, and writes no file. The operator can check the chair, floor boundaries and handedness while Day Clock is visible on the device. The default remains metadata only. An unusable or expired check image ends this optional trial and triggers cleanup.
 
 To stop the trial manually use GuardianNode's Stop control or force-stop only `com.qayshp.ambientguardian.node`, then resume the previous clock. The foreground clock probe measures layout content. A separate `python tools/device-sample.py --adb ... --serial ... --seconds 75 --interval 15` probe samples package PSS, aggregate CPU time shares, battery, available temperatures and resumed clock state. The camera-specific sample and physical field of view require the attended run.
+
+The experiment APKs are separate from the clock. To remove this installation after finishing all trials, use the specific confirmed device serial and experiment package names. Uninstalling discards these apps' private lab pairing state.
+
+```powershell
+& $adb -s $serial shell am force-stop com.qayshp.ambientguardian.node
+& $adb -s $serial shell am force-stop com.qayshp.ambientguardian.lab
+& $adb -s $serial shell am start -W -n net.salisburys.dayclock/.MainActivity
+& $adb -s $serial uninstall com.qayshp.ambientguardian.node
+& $adb -s $serial uninstall com.qayshp.ambientguardian.lab
+```
+
+## November 30 — Clock during fixture interruption
+
+A 35-second resource-sampling window overlapped the 20-second two-source run that stopped and restarted the Fire fixture source. Day Clock was the resumed activity in 5/5 samples on each device. The experiment package was present in 3/5 samples on each device, reflecting the active and idle portions of that window. During the interruption run the Portal processed 7/10 requested remote samples, reported the other three unavailable, and continued processing 10/10 local samples. This verifies sampled foreground continuity across the interruption. It does not resolve subsecond interruptions or timekeeping between those polls.
+
+## November 30 — Clocks and resource use during host-assisted Android fixture soak
+
+The Fire published an in-memory public fixture while the Portal analyzed that source and a local fixture. The path used a Tailscale ADB forward/reverse pair through Windows. For part of the run Windows also subscribed to the Fire fixture. Resource probes sampled every approximately 45 seconds over 1,735 seconds of the 1,800-second trial. Separate Accessibility and rendering probes ran on both devices. These results describe the measured shared workload.
+
+| Measurement | Fire fixture source | Portal dual-source GuardianHub |
+|---|---:|---:|
+| Successful resource samples | 39/39 | 39/39 |
+| Day Clock resumed / lab process present | 39/39 each | 39/39 each |
+| Sampled process identity changes, clock / lab | 0 / 0 | 0 / 0 |
+| Lab PSS, median / p95 / max (KiB) | 15,904 / 19,873 / 19,960 | 64,108 / 66,098 / 73,790 |
+| Clock PSS, median / p95 (KiB) | 41,105 / 42,407 | 37,212 / 37,303 |
+| Lab CPU, median / p95 (% of all online CPU ticks) | 0.95 / 1.28 | 3.23 / 3.36 |
+| Clock CPU, median / p95 (% of all online CPU ticks) | 0.65 / 0.91 | 0.09 / 0.10 |
+| Available system RAM, median (KiB) | 290,044 | 865,020 |
+| Battery | 100%, 33–34 °C | 50%, battery-temperature service still reported −6.1 °C |
+| Current CPU sensor temperatures | Unavailable in the system thermal dump | Separate 30-sample HAL window. Hottest CPU sensor median 56.7 °C, p95 68.0 °C, peak 68.3 °C. All status readings 0. |
+| Rendered weekday, full date, time and AM/PM | 18/30 readable and correct, 12 unavailable | 30/30 readable and correct |
+| Verified forward minute changes between successful reads | 17 | 27 |
+
+The Fire's accessibility dump intermittently produced no XML. Follow-up probes reproduced a null root from Android's UiTestAutomationBridge and also returned successful reads while the clock was focused, display power ON and the device awake. Missing trees could not establish what was displayed at those instants. No readable sample on either device showed an incorrect clock. Both devices' first post-run check verified the full date, weekday, current minute and AM/PM, with both physical capture-app processes absent. CPU fractions use differences in per-process ticks divided by deltas in all-CPU ticks. The Android instrumentation's separate one-core CPU metric has a different denominator.
+
+A 1,238-second subinterval had unchanged `dumpsys gfxinfo` counter epochs. The Fire rendered 412 Day Clock frames, with median / p95 duration buckets 17 / 26 ms and 214 platform-flagged janky frames. The Portal rendered 411 frames at 17 / 21 ms and 238 platform-flagged janky frames. These are deltas in the clock process's own histogram and counters, collected while the display ran its ordinary clock and the probes were active. They do not measure caregiver input-to-display response or isolate the effect of inference on renderer timing.
+
+Repeat from a separate shell while the selected fixture benchmark runs:
+
+```powershell
+python tools/device-sample.py --adb $adb --serial $serial --seconds 1735 --interval 45
+.\tools\device-clock-check.ps1 -Adb $adb -Serial $serial -Samples 30 -IntervalSeconds 55
+```
+
+Launch those probes concurrently if their measurement windows should overlap. The sampler computes rendering deltas only between compatible counter epochs and reports the percentiles as platform histogram buckets.

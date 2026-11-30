@@ -1,10 +1,23 @@
 """CPU baseline and a bounded JPEG entry point shared with optional backends."""
 import time
+from threading import Lock
 import cv2
 import numpy as np
 
 MAX_FRAME = 2_097_152
 MAX_PIXELS = 1920 * 1080
+_thread_config_lock = Lock()
+_threads_configured = False
+
+
+def configure_cpu():
+    """Set the process-wide OpenCV pool once, before our first worker can infer."""
+    global _threads_configured
+    with _thread_config_lock:
+        if not _threads_configured:
+            cv2.setNumThreads(1)
+            _threads_configured = True
+    cv2.ocl.setUseOpenCL(False)
 
 
 def jpeg_dimensions(data):
@@ -36,8 +49,7 @@ class HogDetector:
     name = "opencv-hog-default-cpu"
 
     def __init__(self):
-        cv2.setNumThreads(1)
-        cv2.ocl.setUseOpenCL(False)
+        configure_cpu()
         self.model = cv2.HOGDescriptor()
         self.model.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
 

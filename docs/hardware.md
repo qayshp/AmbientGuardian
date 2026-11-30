@@ -11,11 +11,12 @@ Read-only ADB inventory, November 30, 2026. Both devices were awake with the dis
 | RAM total / available snapshot | 1,000,076 / 265,604 KiB | 2,848,748 / 926,000 KiB |
 | Data partition total / available | 11,147,100 / 3,496,376 KiB | 19,717,184 / 13,621,268 KiB |
 | Display physical pixel grid / logical density | 600 × 1024, 160 dpi | 800 × 1280, 160 dpi |
+| Screen rotation during sample | Android SurfaceOrientation 1 (90°), auto-rotate enabled | Android SurfaceOrientation 1 (90°), auto-rotate enabled |
 | Renderer from SurfaceFlinger | Mali-T720, OpenGL ES 3.1 | Adreno 615, OpenGL ES 3.2 |
 | Acceleration / service inventory | Camera provider, system and Amazon thermal services. No neural-network driver in the filtered HAL listing. | Camera provider and thermal service. Qualcomm NNAPI default, DSP and GPU driver names through HAL 1.2. Package manager advertises Vulkan compute. |
 | Clock process snapshot | 42,282 KiB total PSS, 25,788 KiB swap PSS | 35,846 KiB total PSS, 7,469 KiB swap PSS |
 | CPU snapshot | 0.6% Day Clock, 19% system total | 0.5% Day Clock, 17% system total |
-| Battery at baseline | AC powered, 100%, 33.0 °C | AC powered, 50%; battery service returned −6.1 °C, unreliable as a room-temperature or SoC measure |
+| Battery at baseline | AC powered, 100%, 33.0 °C | AC powered, 50%. Battery service returned −6.1 °C, unreliable as a room-temperature or SoC measure |
 
 `dumpsys cpuinfo` uses a recent platform accounting window. Values are point samples with background services present. Neither device was reset or placed in a benchmark mode. HAL enumeration establishes an interface exists. Only a measured delegated inference run would establish effective acceleration.
 
@@ -23,12 +24,12 @@ Read-only ADB inventory, November 30, 2026. Both devices were awake with the dis
 
 | Camera | Android-facing metadata | Advertised output examples |
 |---|---|---|
-| Fire camera 0 | Back, LIMITED, sensor orientation 90° | JPEG/BLOB, private, YUV_420_888; up to 1600 × 1200 |
+| Fire camera 0 | Back, LIMITED, sensor orientation 90° | JPEG/BLOB, private and YUV_420_888 up to 1600 × 1200 |
 | Fire camera 1 | Front, LIMITED, sensor orientation 270° | 320 × 240, 640 × 480 and up to 1600 × 1200 for each of the above formats |
 | Portal camera 0 | Front, LIMITED, sensor orientation 270° | 320 × 240, 640 × 480, 1280 × 720 for JPEG/BLOB, private and YUV_420_888 |
 | Portal camera 1 | Front, hardware level 3, sensor orientation 270° | JPEG/BLOB, private and YUV_420_888 including 4000 × 3000. The stock AI service held this camera at baseline. |
 
-These are Camera HAL declarations. No image need be read to enumerate them. Two Portal camera IDs do not establish two independent physical room views. A source timestamp, actual negotiated output dimensions, delivered rate, mounted rotation, mirror convention and coverage of chair/floor require a capture run. Sensor orientation alone cannot establish those properties.
+These are Camera HAL declarations. No image need be read to enumerate them. Two Portal camera IDs do not establish two independent physical room views. Combining the reported front-sensor 270° and the sampled 90° surface rotation gives a predicted 0° extra rotation under GuardianNode's implemented rule. A source timestamp, actual negotiated output dimensions, delivered rate, mounted orientation, mirror convention and coverage of chair/floor require a capture run.
 
 ## Private network
 
@@ -39,3 +40,31 @@ Independently, both devices reported the same connected Wi-Fi subnet. Windows se
 During the two-device fixture soak, Tailscale reported a current direct endpoint for each device, and Windows routed both endpoint addresses on-link. Two Tailscale probes to each peer returned four replies total, with no relay indicated. The measured architecture still relays the Fire's authenticated JPEG through the computer's ADB forward/reverse pair to the Android GuardianHub. A direct Fire-to-Portal application connection would need a separate measurement.
 
 See [device experiments](device-experiments.md) for the Portal detector, the capture candidate, and clock verification.
+
+## Repeating the inventory
+
+Use the same ADB binary as the already-running server where possible. View `adb devices -l` privately and select one authorized serial explicitly for each invocation. The probe only emits selected properties, package status, HAL summaries and advertised output formats. It performs filtering on the device and writes no raw logs. Camera formats 33, 34 and 35 denote BLOB/JPEG, implementation-defined/private, and flexible YUV 4:2:0 respectively. The script was run against both units.
+
+```powershell
+& $adb devices -l
+$serial = Read-Host 'Existing authorized TCP ADB serial'
+.\tools\device-inventory.ps1 -Adb $adb -Serial $serial
+```
+
+For route verification, inspect `Find-NetRoute -RemoteIPAddress $privateAddress` and the devices' `ip -4 route show dev wlan0` privately. Publish interface classifications, mutual reachability and whether addresses are on-link. Keep serials, hostnames, IPs and Tailscale status JSON outside Git. To check for Portal detector messages use the separate [tag-restricted probe](../tools/device-portal-signal.ps1).
+
+## Development computer and Android build tools
+
+Windows 11 Home ARM64 build 26300, Snapdragon X Plus X1P64100 (10 cores). The Gradle JVM reports amd64 on this ARM64 host. The APK builds used the existing Android SDK and JDK from an earlier local development workspace.
+
+| Tool | Verified locally |
+|---|---|
+| Java / Java compiler | Eclipse Adoptium Temurin OpenJDK 17.0.20+8, `javac 17.0.20` |
+| Gradle / Android Gradle Plugin | Checked-in wrapper 8.10.2 (`gradlew.bat --offline --version`), AGP 8.7.3 |
+| SDK | Platform android-35. Both Android modules compile/target 35 and support API 24+ |
+| Build Tools | 34.0.0 and 35.0.0 installed. Both modules use 35.0.0 |
+| SDK command-line tools | 19.0 |
+| Platform Tools | SDK has 37.0.1. The already-running ADB 1.0.41 server and its matched client were from Platform Tools 34.0.3 |
+| NDK | No side-by-side `ndk` or legacy `ndk-bundle` under the build SDK, no NDK environment hint, and no `ndk-build` on PATH. No native compilation was required. The Android lab consumes the OpenCV 4.12.0 AAR's prebuilt ARM32/ARM64 libraries. |
+
+The checked default Windows SDK locations under LocalAppData and Program Files were absent. This describes the toolchain actually found and used, without claiming the disk contains no other toolchain.

@@ -28,7 +28,7 @@ def pct(hist, q):
 def summary(s):
     sec = s["active_seconds"]
     return dict(active_seconds=round(sec, 2), samples=s["samples"], fresh=s["fresh"],
-                health=s["health"], scheduled_ticks_skipped=s["skipped"],
+                health=s["health"], error_reasons=s.get("errors"), scheduled_ticks_skipped=s["skipped"],
                 fps=round(s["fresh"] / sec, 4) if sec else None,
                 cpu_one_core_pct=round(100 * s["cpu_seconds"] / sec, 2) if sec else None,
                 peak_sampled_rss_mib=round(s["max_rss"] / (1024**2), 2),
@@ -65,6 +65,7 @@ def run(path, seconds, interval, fixture_names, backend="hog", source=None):
     s.setdefault("source_restarts", 0)
     s.setdefault("sequence_gaps", 0)
     s.setdefault("time_bases", {})
+    s.setdefault("errors", {})
     def save():
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -101,6 +102,8 @@ def run(path, seconds, interval, fixture_names, backend="hog", source=None):
                     s["time_bases"][basis] = s["time_bases"].get(basis, 0) + 1
                 s["samples"] += 1
                 s["health"][row["health"]] = s["health"].get(row["health"],0) + 1
+                if row["error"]:
+                    s["errors"][row["error"]] = s["errors"].get(row["error"],0) + 1
                 if row["freshness"] == "fresh" and row["health"] == "ok":
                     s["fresh"] += 1
                     for k, value in dict(**row["timings_ms"],age_upper=row["age_upper_ms"]).items():

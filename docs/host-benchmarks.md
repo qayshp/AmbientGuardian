@@ -18,6 +18,43 @@ The loopback fixture source answers an authenticated request by issuing a new sy
 
 The two 30-minute fixture runs were started independently on the same workstation. They overlapped with each other, Android builds and other experiments. The values describe these concurrent workloads. Source time basis, motion metadata and additional diagnostics were added during the runs. The timed loopback inputs had no sensor or motion stage. Each final reader also received short integration checks.
 
+### Completed single-source runs
+
+All four runs used walk.jpg and one scheduled poll every two seconds. Each run finished in one uninterrupted process segment. Fresh means a usable frame with a completed inference. An attempted pull can return unknown, and an elapsed tick can be skipped without attempting a pull.
+
+| Source and host backend | Duration | Fresh / attempts | Busy ticks skipped | Fresh FPS | CPU, one core | Peak RSS | Model init | JPEG KiB/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Computer loopback, HOG | 30 min | 900 / 900 | 0 | 0.5000 | 3.38% | 53.93 MiB | 3.38 ms | 19.38 |
+| Computer loopback, NanoDet | 30 min | 900 / 900 | 0 | 0.5000 | 2.33% | 83.21 MiB | 100.24 ms | 19.38 |
+| Fire to computer, HOG | 1 min | 30 / 30 | 0 | 0.5000 | 2.73% | 53.06 MiB | 2.68 ms | 19.38 |
+| Fire to computer, NanoDet | 29 min | 866 / 867 | 3 | 0.4977 | 3.35% | 81.93 MiB | 39.53 ms | 19.29 |
+
+All latencies below are p50 / p95 in milliseconds for **successful fresh results**. Latencies from different stages are correlated, so their individual percentiles need not add up to the end-to-end percentile.
+
+| Source and host backend | Request | JPEG decode | Preprocessing | Inference | Request to result | Fixture age bound |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Computer loopback, HOG | 3.8 / 26.1 | 1.1 / 3.2 | 1.2 / 3.1 | 57.5 / 112.8 | 67.9 / 129.8 | 67.9 / 129.8 |
+| Computer loopback, NanoDet | 2.9 / 19.7 | 1.3 / 3.8 | 9.6 / 23.1 | 34.5 / 72.8 | 51.8 / 107.6 | 51.8 / 107.6 |
+| Fire to computer, HOG | 108.6 / 400.8 | 0.8 / 3.0 | 0.9 / 3.6 | 47.8 / 102.5 | 168.2 / 475.3 | 616.2 / 967.3 |
+| Fire to computer, NanoDet | 103.6 / 614.7 | 1.5 / 4.1 | 10.4 / 25.8 | 37.1 / 68.3 | 160.6 / 664.5 | 220.7 / 942.7 |
+
+The Fire and computer shared a LAN and communicated through an authenticated HTTP snapshot and an ADB forward over the verified Tailscale path. The Fire lab published a fresh synthetic sequence at 2 Hz, independent of polling. NanoDet had 870 scheduled slots, one source_unreachable result, zero stale results and zero observed source generation resets. Later pulls succeeded without intervention. This run retained the failure class only; the specific transport cause is unknown. The 2,611 source sequence numbers the consumer passed over (87 on the short HOG run) include normal 2 Hz to 0.5 Hz downsampling. They do not measure lost network packets. The NanoDet run lasted 29 minutes to finish before the Fire publisher's timed teardown. The computer's battery was still at 80% on AC after the loopback soaks.
+
+The host and Android GuardianHub shared the Fire fixture publisher during the real-network tests. Measured latency includes producer/host scheduling, Tailscale and ADB. Neither physical camera captured or compressed new images for these rows. There is no exposure-to-result estimate here. Separate optical and device measurements belong in [device experiments](device-experiments.md).
+
+An independent eight-second overload probe requested 20 polls/s from the local NanoDet fixture. The scheduler completed 110 fresh results (13.75 FPS) and skipped 50 of 160 ticks, with processing p50/p95 43.5/83.6 ms. No backlog drained after the test. The source generated a sample only on request. To reproduce this scheduling test run `python -m hub.bench --backend nanodet --seconds 8 --interval 0.05`.
+
+## Two physical GuardianNode fixture sources
+
+The normal computer GuardianHub CLI polled both Android lab publishers simultaneously with one NanoDet worker per source. Both routes used separate authenticated loopback endpoints over Tailscale-addressed ADB forwards. SHA-256 matched the exact bundled JPEGs before the trial. The Fire presented the walk photo, and the Portal presented the cat photo. The Portal also had its own concurrent local/remote hub workload. Across 38.30 s (20 samples per source at 2 s spacing), the combined host process used 5.92% of one core and reached 104.36 MiB RSS sampled every 200 ms. The denominator starts before model initialization and ends after the final results. The Portal Day Clock activity was foreground before and after this companion trial. Only its temporary host forward was removed.
+
+| Android fixture source | Fresh / requested | Positive | Request ms p50/p95 | Processing ms p50/p95 | Fixture age bound ms p50/p95 | JPEG payload |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fire, person | 20 / 20 | 20 | 118.0 / 1,072.2 | 166.2 / 1,155.1 | 206.2 / 1,321.5 | 793,920 B |
+| Portal, cat | 20 / 20 | 0 | 83.0 / 110.0 | 125.0 / 216.9 | 566.5 / 637.9 | 556,660 B |
+
+This verifies per-source isolation, both physical transports and concurrent host inference with known inputs. The lab publishers produced new fixture timestamps independent of host polling. Reproduce with both public source endpoints in the private config and `python -m hub.guardianhub --config .private/nodes.json --backend nanodet --count 20 --interval 2`. [Private setup and rollback](../hub/README.md), [physical network topology](hardware.md)
+
 ## Functional checks
 
 - Two source workers ran independently. Identical bytes with advancing fixture sequences stayed eligible. Repeated sequence became unknown/stale, including while the other source kept producing positives. The GUI updates elapsed age while waiting for the next observation.

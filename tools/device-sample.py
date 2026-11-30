@@ -16,6 +16,37 @@ def describe(values):
             "p95": sorted(values)[math.ceil(.95 * len(values)) - 1], "max": max(values)}
 
 
+def render_counts(text):
+    epoch = re.search(r"^Stats since:\s+(\d+)ns", text, re.M)
+    frames = re.search(r"^Total frames rendered:\s+(\d+)", text, re.M)
+    jank = re.search(r"^Janky frames:\s+(\d+)", text, re.M)
+    hist = re.search(r"^HISTOGRAM:\s+(.+)$", text, re.M)
+    if not (epoch and frames and jank and hist):
+        return None
+    return (epoch[1], int(frames[1]), int(jank[1]),
+            {int(ms): int(n) for ms, n in re.findall(r"(\d+)ms=(\d+)", hist[1])})
+
+
+def render_delta(start, end):
+    if not start or not end or start[0] != end[0] or start[3].keys() != end[3].keys():
+        return None
+    frames, jank = end[1] - start[1], end[2] - start[2]
+    buckets = {ms: end[3][ms] - n for ms, n in start[3].items()}
+    if min([frames, jank, *buckets.values()]) < 0:
+        return None
+    result = {"rendered": frames, "platform_janky": jank, "histogram_samples": sum(buckets.values())}
+    for pct in [50, 95]:
+        target = math.ceil(result["histogram_samples"] * pct / 100)
+        seen = 0
+        result["p%d_bucket_ms" % pct] = None
+        for ms, count in sorted(buckets.items()):
+            seen += count
+            if target > 0 and seen >= target:
+                result["p%d_bucket_ms" % pct] = ms
+                break
+    return result
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--adb", default="adb")
@@ -54,6 +85,14 @@ dumpsys activity activities | grep -m1 mResumedActivity | grep -o 'net.salisbury
 true
 """
     command = template.replace("PACKAGES", " ".join(packages.values()))
+    gfx_command = ("dumpsys gfxinfo net.salisburys.dayclock | "
+                   "grep -E '^Stats since:|^Total frames rendered:|^Janky frames:|^HISTOGRAM:'")
+    def snapshot_render():
+        try:
+            return render_counts(shell(gfx_command))
+        except (RuntimeError, subprocess.TimeoutExpired):
+            return None
+    render_start = snapshot_render()
     rows = []
     failures = 0
     stop = time.monotonic() + a.seconds
@@ -92,7 +131,8 @@ true
             break
         time.sleep(min(remaining, a.interval))
     out = {"attempts": len(rows), "probe_failures": failures,
-           "clock_resumed_samples": sum(r.get("clock_resumed", False) for r in rows)}
+           "clock_resumed_samples": sum(r.get("clock_resumed", False) for r in rows),
+           "clock_render_delta": render_delta(render_start, snapshot_render())}
     for name in packages:
         cpu = []
         restarts = 0
