@@ -26,7 +26,11 @@ The [private feasibility prerelease](https://github.com/qayshp/AmbientGuardian/r
 
 ## Current evidence
 
-The Fire 7 and Portal Go both ran local NanoDet on CPU. The separate capture APK runs without a native inference dependency. In a 30-minute direct Wi-Fi test, the Portal ran GuardianHub on the Fire fixture and its own independent fixture while Day Clock stayed foreground. Against 900 two-second slots per source, it produced 875 fresh remote results and 899 fresh local results. The computer handled pairing and session control. Public photographs and annotated video show that the detector can find a seated reader, miss a much smaller stationary person, or fire on a screen-like picture. The caregiver deferred physical camera trials, so the real sensor path, camera coexistence and household coverage are still open. [Comparative results and role decisions](docs/benchmarks.md) · [First supervised test](docs/roadmap.md)
+The **Fire 7 front camera ran alongside Day Clock in two brief attended trials**. In the 30-second repeat, the volunteer was asked to remain standing in place. GuardianHub received fresh 640 × 480 frames on all 15 polls, and NanoDet reported a person on every frame, including the first.
+
+The first trial yielded 30 fresh results, with 23 negatives and seven positives. Its first five were negative while the volunteer reported standing in view. The volunteer stepped out during that trial, and the exit time was not aligned to a particular result. No one inspected an image in either trial. The next supervised check will establish the Fire's framing, especially chair and floor coverage. Empty-room behavior, long-duration Fire camera operation, and the Portal Go's physical camera remain untested. [Supervised framing check](docs/roadmap.md) · [Device experiments](docs/device-experiments.md)
+
+Both devices ran local NanoDet on CPU. In a 30-minute direct Wi-Fi test with public photographs, the Portal ran GuardianHub on the Fire fixture and its own independent fixture while Day Clock stayed foreground. Out of 900 two-second slots per source, it produced 875 fresh remote results and 899 fresh local results. The computer handled pairing and session control. Public photos and annotated video also show that NanoDet can find a seated reader, miss a much smaller stationary person, and detect a pictured person on a simulated screen. [Comparative results and role decisions](docs/benchmarks.md)
 
 | Project record | Contents |
 |---|---|

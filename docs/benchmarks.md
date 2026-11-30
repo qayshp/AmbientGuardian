@@ -1,6 +1,6 @@
 # Feasibility measurements and role decisions
 
-All image benchmarks in this investigation used public photographs, public annotated video, or an artificial test signal. The rooms were not imaged. “Go” below means the evidence supports that particular experimental role. The household occupancy application still needs a supervised optical and semantic test.
+The cross-device timing and sustained-load comparisons used public or synthetic inputs. A later, separately authorized Fire-only camera check used transient live frames. “Go” below means the evidence supports that particular experimental role. The household occupancy application still needs a supervised optical and semantic test.
 
 ## Short CPU comparison
 
@@ -43,16 +43,22 @@ The Fire published a JPEG every half second. Each hub targeted one analysis per 
 
 **Computer inference.** The separate Fire-to-computer test had one unavailable pull and three skipped slots. In a further two-node computer trial, the hub returned 20 fresh results each for the Fire walking photograph and the Portal cat photograph. [Host counters and stage timings](host-benchmarks.md)
 
-Day Clock was resumed on each device at all 39 foreground probes during the relayed run. Portal returned the correct displayed weekday, date, minute and AM/PM at all 30 text probes. Fire returned 18 correct reads and 12 unavailable accessibility trees. During a 1,238-second subwindow, the clocks' own rendering histograms had p50/p95 frame times of 17/26 ms on Fire and 17/21 ms on Portal. These measurements cover the existing clock under fixture load. Physical camera-plus-clock performance remains open. [Device measurements](device-experiments.md)
+Day Clock was resumed on each device at all 39 foreground probes during the relayed run. Portal returned the correct displayed weekday, date, minute and AM/PM at all 30 text probes. Fire returned 18 correct reads and 12 unavailable accessibility trees. During a 1,238-second subwindow, the clocks' own rendering histograms had p50/p95 frame times of 17/26 ms on Fire and 17/21 ms on Portal. These measurements cover the existing clock under fixture load. A later short Fire test verified foreground coexistence with its physical front camera. Long-run camera-plus-clock performance remains open. [Device measurements](device-experiments.md)
 
 Under direct Wi-Fi load both clocks were again resumed on every foreground sample (40/40 each), with zero observed clock or lab process-ID changes. The Portal's displayed date/time fields matched on 30/30 reads. A single retry recovered seven Fire accessibility reads, for 29/30 readable and correct. The clocks' render times were 18/26 ms on Fire and 17/20 ms on Portal (p50/p95). The highest measured Portal CPU-sensor temperature was 71.9 °C, with thermal status 0 at all 40 samples. The Fire battery stayed at 33–34 °C. Its CPU temperature was unavailable through ordinary ADB. Actual input response and battery endurance need different measurements.
+
+## Attended Fire camera to computer
+
+Two short sessions used the physical 640 × 480 front camera alongside Day Clock. The private tunnel carried authenticated snapshots to the computer, which ran NanoDet. In the first session all 30 scheduled snapshots were fresh and seven yielded a positive result. The volunteer moved out of view at an unmarked moment. Those counts alone cannot establish entry or exit accuracy.
+
+In the repeat, the volunteer reported standing in front of the device and was asked to remain there for all 30 seconds. All 15 distinct, fresh captures produced a positive, beginning with the first. The node reported 14.7 YUV callbacks/s and 0.98 encoded JPEGs/s. The hub sampled at 0.5 Hz. Request-to-result processing was 137/166 ms p50/p95, inference alone 37/80 ms, and the age upper bound from image delivery was 814/1,200 ms. This timing basis excludes sensor buffering. No image was stored or displayed for inspection. Physical framing, optical mirroring, seated coverage and an independently confirmed empty-room interval remain open.
 
 ## Role decisions
 
 | Device / role | Decision and boundary |
 |---|---|
 | Fire, local GuardianNode CPU inference | **Go for slow local inference on public-frame input.** The short run met the 0.5 FPS target. The CPU cost and limited RAM favor trying offload first when the Fire also captures and runs the clock. That combined physical workload is untested. |
-| Fire, capture-only GuardianNode | **Go for an attended camera trial.** The separate ARM32-compatible node has no native model dependency. Real sensor capture, 30-minute camera stability, mount rotation, chair/floor coverage and clock coexistence with the open camera remain untested. |
+| Fire, capture-only GuardianNode | **Go for brief supervised capture alongside Day Clock.** The ARM32 node delivered fresh physical front-camera frames to the computer hub. A 30-minute live run, mounted orientation, chair/floor coverage and reliable person detection need further testing. |
 | Portal, local GuardianNode inference | **Go for local computation.** Short CPU inference had appreciable headroom. Its stock presence logs are a separate experimental signal. No controlled occupancy transition establishes their meaning or freshness in this installation. |
 | Portal, GuardianHub for Fire | **Go for the measured distributed workload.** With a single direct Fire fixture source, the Portal processed 12/12 in 24 seconds (processing p50/p95 487/627 ms). The sustained two-input run carried Fire frames directly over Wi-Fi. A conventional computer is optional for inference and frame transit, and currently required for pairing and session control. |
 | Portal, own camera plus Fire | **Go for two-input computation at 0.5 FPS per source.** A 30-minute run exercised separate local and remote sources. Actual two-camera monitoring is unverified. The Portal's stock AI already holds camera ID 1, and access to advertised front camera ID 0 alongside that service has not been tried. |

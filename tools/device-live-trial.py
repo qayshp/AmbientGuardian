@@ -80,8 +80,14 @@ def main():
     temp_xml = "/data/local/tmp/guardian-ui-" + key + ".xml"
     def views():
         # Only run on the known experiment activity or the permission dialog.
-        doc = adb("shell", f"uiautomator dump {temp_xml} >/dev/null && cat {temp_xml}; rm -f {temp_xml}")
-        return list(ET.fromstring(doc).iter("node"))
+        for attempt in range(3):
+            doc = adb("shell", f"uiautomator dump {temp_xml} >/dev/null && cat {temp_xml}; rm -f {temp_xml}")
+            try:
+                return list(ET.fromstring(doc).iter("node"))
+            except ET.ParseError:
+                if attempt == 2:
+                    raise RuntimeError("The Fire/Portal accessibility tree was unavailable") from None
+                time.sleep(.25)
 
     def tap(view):
         match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", view.get("bounds", ""))
@@ -105,7 +111,8 @@ def main():
     restore_permission = (f"if [ -f {permission_marker} ]; then "
                           f"pm revoke {PACKAGE} android.permission.CAMERA >/dev/null 2>&1; fi")
     cleanup = f"am force-stop {PACKAGE}; {restore_permission}; am start -n {CLOCK} >/dev/null"
-    adb("shell", f"touch {state} && setsid sh -c 'sleep {deadline}; "
+    adb("shell", "touch", state)
+    adb("shell", f"setsid sh -c 'sleep {deadline}; "
         f"if [ -f {state} ]; then {cleanup}; rm -f {state} {permission_marker} {temp_xml}; fi' "
         "</dev/null >/dev/null 2>&1 &")
     adb("shell", f"test -f {state}")
@@ -116,12 +123,36 @@ def main():
     metrics = collections.defaultdict(list)
     diagnostics = None
     source_sequences = []
+    allow_ids = {"permission_allow_button", "permission_allow_foreground_only_button"}
+    permission_packages = {"com.android.packageinstaller", "com.google.android.packageinstaller",
+                           "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+                           "com.amazon.packageinstaller"}
+    def approve_camera_prompt(controls):
+        # GuardianNode requests only CAMERA on the tested API 28/29 devices.
+        message = next((n for n in controls if n.get("package") in permission_packages
+                        and n.get("text", "").strip().casefold() ==
+                        "allow guardiannode to take pictures and record video?"), None)
+        if message is None:
+            raise RuntimeError("The visible prompt could not be verified as camera access")
+        button = next((n for n in controls if n.get("package") == message.get("package")
+                       and n.get("resource-id", "").split("/")[-1] in allow_ids), None)
+        if button is None:
+            raise RuntimeError("Unrecognized permission UI. Camera approval was not entered.")
+        adb("shell", "touch", permission_marker)
+        tap(button)
+
     try:
         activity = PACKAGE + "/.SettingsActivity"
         adb("shell", "am", "start", "-W", "-n", activity)
         controls = views()
+        # Fire OS may present a pending camera permission request immediately on launch.
+        if any(n.get("resource-id", "").split("/")[-1] in allow_ids for n in controls):
+            approve_camera_prompt(controls)
+            # Closing a restored system prompt may return Fire OS to the clock.
+            adb("shell", "am", "start", "-W", "-n", activity)
+            controls = views()
         start = next((n for n in controls if n.get("package") == PACKAGE and
-                      n.get("text") == "Start camera"), None)
+                      n.get("text", "").strip().casefold() == "start camera"), None)
         if start is None:
             raise RuntimeError("No visible GuardianNode Start button")
         tap(start)
@@ -129,19 +160,7 @@ def main():
         focus = adb("shell", "dumpsys activity activities | grep -m1 mResumedActivity")
         if re.search(r"packageinstaller|permissioncontroller", focus):
             controls = views()
-            # GuardianNode requests only CAMERA on the tested API 28/29 devices.
-            dialog_words = " ".join(n.get("text", "") for n in controls).lower()
-            if "camera" not in dialog_words and "pictures" not in dialog_words:
-                raise RuntimeError("The visible prompt could not be verified as camera access")
-            button = next((n for n in controls if n.get("package") in (
-                "com.android.packageinstaller", "com.google.android.packageinstaller",
-                "com.android.permissioncontroller", "com.google.android.permissioncontroller",
-                "com.amazon.packageinstaller") and n.get("resource-id", "").split("/")[-1]
-                in ("permission_allow_button", "permission_allow_foreground_only_button")), None)
-            if button is None:
-                raise RuntimeError("Unrecognized permission UI. Camera approval was not entered.")
-            adb("shell", "touch", permission_marker)
-            tap(button)
+            approve_camera_prompt(controls)
         time.sleep(.8)
         adb("shell", "am", "start", "-W", "-n", CLOCK)
         if not has_clock():
