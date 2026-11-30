@@ -1,0 +1,9 @@
+# Working on AmbientGuardian
+
+Keep original investigation notes, reproducible measurements and changes in this private repository. Keep field notes, addresses, ADB serials, credentials and identifiable observations outside the worktree. Only deliberately selected public or synthetic fixtures with recorded provenance belong in Git.
+
+Use explicit ADB serials held in local variables. Inspect current state before a device test and restore the original clock surface afterward. Preserve Day Clock data, launcher, boot configuration, connectivity and package verification. Use ordinary permissions from a visible setup flow. Obtain explicit approval for special access or security changes.
+
+Start each configuration with a short check. Report capture versus sampling rate, true source freshness, clock domain, scheduling, latency, resource use, versions and test inputs. Attribute third-party claims. State what remains unmeasured. Use per-camera state and bounded work. Keep the clock independent of sensor and hub failures.
+
+Use consented private-device testing or public fixtures. No cloud inference, audio, biometric identification, automatic external alerts, recording or public camera endpoints. Leave monitoring stopped after unattended experiments unless the operator requests otherwise.
