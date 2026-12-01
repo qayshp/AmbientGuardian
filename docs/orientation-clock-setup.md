@@ -16,18 +16,20 @@ The lock screen was disabled on all three devices. Both Fire tablets recorded th
 
 All three run [Day Clock 5.02](https://play.google.com/store/apps/details?id=net.salisburys.dayclock), package `net.salisburys.dayclock`, activity `.MainActivity`. The Fire tablets were installed through Google Play. The Portal copy was sideloaded during setup. Use the existing app and its settings if rebuilding only startup behavior.
 
-Keep **Keep screen on always** enabled. The current English landscape layout is pale text on black with “It is now”, weekday, the day-period label, and full date with year and 12-hour time. The optional last line is hidden. The Fire backups contain the custom timestamp format `MMMM d, yyyy - h:mm a`. On the Fire tablets, auto-rotate permits either landscape direction and may rotate to portrait out of the stand.
+Keep **Keep screen on always** enabled. The English landscape layout shows “It is now”, weekday, the day-period label, and full date with year and 12-hour time. On the Fire tablets the assigned background and text colors can vary by day period. The optional last line is hidden. The Fire backups contain the custom timestamp format `MMMM d, yyyy - h:mm a`. On the Fire tablets, auto-rotate permits either landscape direction and may rotate to portrait out of the stand.
 
 | Device | Intro | Weekday | Day period | Date and time |
 |---|---:|---:|---:|---:|
 | Both Fire tablets | 32 | 136 | 104 | 52 |
 | Portal Go | 65 | 200 | 187 | 72 |
 
+The two Fire backups also match on period starts. Early hours starts at 00:00, Morning at 08:00, Afternoon at 12:00, Tea time at 16:15, Evening at 18:00, and Night at 22:00. Each runs every day until the next period.
+
 The Portal weekday fit is intentional. Size 235 made Wednesday wrap. Size 200 with the date/time at 72 was verified on-screen, with all English weekday names checked for width. [Before-and-after comparison](https://github.com/peterthevicar/dementiadayclock/issues/4#issuecomment-7176877396)
 
 ### Settings backup and restore
 
-In Day Clock, open **More options → Save/Restore settings → Save Settings**. The file is `DayClock/DayClockPrefs.dat` in shared storage. If prompted, allow file access for the save, then repeat **Save Settings**. Keep a separate copy for each device. The local snapshot folder is `Documents/Codex/2026-12-01/orientation-clock-setup/backups/` on the Windows computer. The nearby local inventory maps device labels to hardware IDs and current connections. Both Fire files were copied, checked against their device hashes, and confirmed byte-for-byte identical. The Portal’s Save Settings dialog reported a write failure. Its display settings above provide the manual recovery reference.
+In Day Clock, open **More options → Save/Restore settings → Save Settings**. The file is `DayClock/DayClockPrefs.dat` in shared storage. If prompted, allow file access for the save, then repeat **Save Settings**. Keep a separate copy for each device. The local snapshot folder is `Documents/Codex/2026-12-01/orientation-clock-setup/backups/` on the Windows computer. The nearby local inventory maps device labels to hardware IDs and current connections. Both Fire files were copied, checked against their device hashes, and confirmed byte-for-byte identical. The Portal’s Save Settings dialog reported a write failure at `/storage/emulated/0/DayClock/DayClockPrefs.dat` even with temporary file permissions granted. Its display settings above provide the manual recovery reference. The OS-level permissions were returned to their original access state after exporting or testing export.
 
 To roll back Day Clock settings, first save the settings that are on the device now. Copy the chosen device’s `DayClockPrefs.dat` into the same shared-storage folder, then tap **Restore Settings** in Day Clock. Restore replaces the current settings. Recheck the weekday, period, full date/time, and Keep screen on always. Recheck any day periods limited to particular weekdays, since the restore code may skip saved weekday selections. [Settings-transfer notes](https://github.com/peterthevicar/dementiadayclock/pull/6) · [Weekday restore issue](https://github.com/peterthevicar/dementiadayclock/issues/3)
 
@@ -35,7 +37,9 @@ To roll back Day Clock settings, first save the settings that are on the device 
 
 Each Fire originally used MacroDroid 6.1.5 (`com.arlosoft.macrodroid`) with one enabled rule, **Device Boot → Launch Application → Day Clock**, with no constraints. Earlier physical reboot checks confirmed it launched Day Clock on both. The launch took about 26 seconds on tablet 2. MacroDroid free days can expire even with one rule, so verify active free days or a Pro entitlement if restoring this setup.
 
-The plan is to replace the startup rule with the free, MIT-licensed [Launch on Boot 1.1.3 from F-Droid](https://f-droid.org/en/packages/news.androidtv.launchonboot/) (`news.androidtv.launchonboot`, version code 12). Set **Enabled** on, select **Day Clock**, and leave **Launch when device wakes up?** off. The app’s **Test** button can check the selected app without rebooting. A physical reboot separately tests whether Fire OS delivers the startup event.
+On December 1, both Fire tablets switched to the free, MIT-licensed [Launch on Boot 1.1.3 from F-Droid](https://f-droid.org/en/packages/news.androidtv.launchonboot/) (`news.androidtv.launchonboot`, version code 12). Set **Enabled** on, select **Day Clock**, and leave **Launch when device wakes up?** off. The app’s **Test** button opened Day Clock on each tablet from the helper’s foreground screen. MacroDroid was then disabled for the existing Android user, with its package and data retained. A full reboot remains pending on both tablets. That separately tests whether Fire OS delivers the startup event.
+
+The installer came from F-Droid’s signed release. The local package is in `packages/launch-on-boot-1.1.3-fdroid.apk` alongside the local inventory. Its SHA-256 is `13c4be477f63d1507fa77622e7c65ea3688d2141db85fd1e069c59ec9ea2790a`.
 
 For rollback, turn off **Enabled** in Launch on Boot and re-enable the existing MacroDroid package. This brings back its preserved rule and settings. If the tablet app settings do not expose an enable control, select the verified ADB transport and use the Android package manager.
 
@@ -49,8 +53,8 @@ Open MacroDroid and check that its global switch and boot rule are enabled. If r
 
 - [Immortal 1.74](https://github.com/starbrightlab/immortal/releases/tag/v1.74), package `com.immortal.launcher`, is Home (`.HomeActivity`). Its `.DigitalClockDreamService` is both the selected and default Android screensaver. Activation on sleep and dock is on. The previously verified Immortal clock face was **Bold / Large** with date enabled. The 30-second timeout lets it appear when the foreground app releases its keep-awake setting.
 - The earlier verified **Start on boot** list included Day Clock and retained the Music Assistant entry. Immortal opens boot apps and returns to Home roughly nine seconds later. Expect the Immortal clock to provide the automatic idle display. Opening Day Clock gives the detailed orientation view. [Immortal provisioning guide](https://starbrightlab.github.io/immortal/provisioning/) · [Boot behavior](https://github.com/starbrightlab/immortal/issues/275)
-- Fleet was opted in and tested previously. Keep its device enrollment and tokens in the existing private configuration. Fleet manages Immortal and can transfer shared files. Day Clock settings still require its own import or a local UI interaction.
-- The observed Android grants include storage, camera, microphone, calendar, log access, and secure settings. Immortal is an active device admin for screen-off controls. Overlay and install access were part of initial setup. Keep the existing enrollment and provisioning decisions if restoring an individual setting.
+- Fleet was opted in and tested previously. Its TCP listener was reachable again at the December 1 snapshot. Keep its device enrollment and tokens in the existing private configuration. Fleet manages Immortal and can transfer shared files. Day Clock settings still require its own import or a local UI interaction.
+- The observed Android grants include storage, camera, microphone, calendar, log access, and secure settings. Immortal is an active device admin for screen-off controls. The current app operations also allow overlays, installs from Immortal, usage access, and system settings changes. Keep the existing enrollment and provisioning decisions if restoring an individual setting.
 - [Shizuku 13.6.0](https://github.com/RikkaApps/Shizuku/releases/tag/v13.6.0) is installed. Its automatic startup was never verified.
 - The Portal’s existing TCP ADB setup has previously survived a reboot without USB. The observed firmware has two OTA components disabled. The firmware and Immortal configuration should be treated as one tested baseline. If rebuilding, confirm that Home, the screensaver, and network access work on the installed firmware.
 
@@ -68,6 +72,8 @@ On Android 9 Fire tablets, authorized USB debugging is the recovery path when TC
 
 ## Next controlled Fire reboot test
 
+The December 1 migration used the helper’s in-app Test on both tablets. The reboot test is ready for the next approved test window. No automatic restart is scheduled.
+
 1. Start with one Fire tablet. Match its identity and make sure it is plugged into stable power. Have USB access available if the TCP connection drops.
 2. Reboot the Fire once after the approved test window starts. Leave Home and Day Clock untouched during boot. Wait up to 60 seconds after the Fire Home screen appears.
 3. Confirm Day Clock opens on its own, the weekday, period, date and time fit, and the screen remains awake. Record the Fire build, whether any taps were necessary, and the elapsed time.
@@ -79,3 +85,5 @@ On Android 9 Fire tablets, authorized USB debugging is the recovery path when TC
 - [Day Clock fitting and screenshots](https://github.com/peterthevicar/dementiadayclock/issues/4) and [settings-transfer documentation](https://github.com/peterthevicar/dementiadayclock/pull/6)
 - [Immortal foreground app after boot](https://github.com/starbrightlab/immortal/issues/275) and [orientation clock layout](https://github.com/starbrightlab/immortal/issues/276)
 - [Kiosk Satellite Portal permission correction](https://github.com/jxlarrea/kiosk-satellite/issues/1607) and [Fire Toolbox reports](https://xdaforums.com/t/windows-linux-tool-fire-toolbox-v46-0.3889604/post-90833314)
+- Candidate follow-up for Day Clock. Report the Portal export failure and propose Android’s file picker for save and restore, with existing `DayClockPrefs.dat` files still importable. Android 10 scoped storage is a plausible explanation. [Day Clock backup code](https://github.com/peterthevicar/dementiadayclock/blob/master/app/src/main/java/net/salisburys/dayclock/MainActivity.java#L431-L472) · [Android document picker](https://developer.android.com/training/data-storage/shared/documents-files)
+- Candidate follow-up for MacroDroid. Disclose that expiring free days can interrupt existing scheduled or boot rules. Request a warning before the rules pause. [MacroDroid listing and support](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)
