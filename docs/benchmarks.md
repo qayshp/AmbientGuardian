@@ -64,7 +64,7 @@ Two short trials used the same Portal Go, capture APK, ordinary camera permissio
 
 With GuardianNode visible, its physical front camera 0 delivered 640 × 480 output. The app reported 28.7 YUV callbacks/s and 0.99 JPEGs/s. At 0.5 hub polls/s, request-to-result processing was 96/136 ms, inference alone was 31/35 ms, and the sensor-to-result age upper bound was 440/1,230 ms (p50/p95). For ten results the nearest-rank p95 is the largest sample. The Portal reported a real-time sensor timebase. Earlier Fire live timings started at image delivery, so their age bounds are not directly comparable.
 
-Device metadata confirmed that the stock AI service could hold camera 1 concurrently with GuardianNode holding camera 0. These trials support supervised camera use with the caregiver activity visible. A dedicated foreground clock view could preserve both functions, but the installed separate Day Clock configuration did not sustain live capture in its trial. Background operation with a different firmware or app configuration and empty-room performance remain unverified. [Device evidence](device-experiments.md#attended-portal-go-camera-check)
+Device metadata confirmed that the stock AI service could hold camera 1 concurrently with GuardianNode holding camera 0. These trials support supervised camera use with the caregiver activity visible. A subsequent GuardianClock prototype combined an orientation clock and the capture service in one app and sustained fresh frames through a real minute change. [Integrated Portal trial](experiments.md#december-1-2026) Background operation with a different firmware or app configuration and empty-room performance remain unverified. [Device evidence](device-experiments.md#attended-portal-go-camera-check)
 
 ## Role decisions
 
