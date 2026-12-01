@@ -5,6 +5,7 @@ import android.Manifest;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.ImageFormat;
+import android.graphics.Rect;
 import android.hardware.camera2.*;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.*;
@@ -14,13 +15,51 @@ import android.view.WindowManager;
 import com.qayshp.ambientguardian.transport.FrameSource;
 import com.qayshp.ambientguardian.transport.DirectLink;
 import java.util.*;
+import java.util.function.BooleanSupplier;
 
 /** Visible opt-in only. Never opens a camera at boot, on install or from instrumentation. */
 public final class CaptureService extends Service {
     private static final String CHANNEL="guardian_camera";
-    private static volatile String state="Stopped";
-    private static volatile long lastFrame;
-    private static volatile boolean active;
+    public static final String EXTRA_PORTAL_WIDE="portal_fixed_wide";
+    private static volatile CaptureService current;
+    private static volatile String stoppedState="Stopped";
+    private volatile String state="Opening front camera";
+    private volatile String framingState="";
+    private volatile long lastFrame;
+    private volatile PreviewFrame preview;
+    private volatile boolean cameraClosed, framingClosed=true;
+    private volatile boolean failed;
+    private boolean wide;
+    private Rect activeArray;
+    private final CaptureResultMatch<Rect> matches=new CaptureResultMatch<>();
+    private static volatile WideFraming framing;
+    private volatile long wideSince=-1, wideSample=-1;
+    private long lastWideMatch;
+
+    public interface FramingListener {
+        void reading(String prior, boolean fixed, float width, float aspect, boolean confirmed);
+        void restored(String prior, boolean verified);
+    }
+    public interface WideFraming {
+        void hold(Context context, BooleanSupplier stop, FramingListener listener) throws Exception;
+    }
+    public static void setFramingFactory(WideFraming implementation) { framing=implementation; }
+    public static final class PreviewFrame {
+        public final long sequence, captureMs;
+        public final int rotationDegrees;
+        public final byte[] jpeg;
+        private PreviewFrame(long seq,long capture,int degrees,byte[] bytes) {
+            sequence=seq; captureMs=capture; rotationDegrees=degrees; jpeg=bytes;
+        }
+    }
+    /** Read-only JPEG shared with the authenticated endpoint; callers must never mutate it. */
+    public static PreviewFrame previewFrame() {
+        CaptureService service=current;
+        if(service==null || service.stopping) return null;
+        PreviewFrame frame=service.preview;
+        return frame!=null && SystemClock.elapsedRealtime()-frame.captureMs <= 2000 ? frame : null;
+    }
+    public static boolean isActive() { return current!=null; }
     private HandlerThread thread;
     private Handler work;
     private CameraDevice device;
@@ -36,11 +75,14 @@ public final class CaptureService extends Service {
     private boolean sensorRealtime;
     private Size size;
 
-    static String status() {
-        long frame = lastFrame;
-        if (!active || frame == 0) return state;
+    public static String status() {
+        CaptureService service=current;
+        if(service==null) return stoppedState;
+        String text=service.state+service.framingState;
+        long frame = service.lastFrame;
+        if (service.stopping || frame == 0) return text;
         long age=SystemClock.elapsedRealtime()-frame;
-        return state+"\nLatest delivery "+age+" ms ago"+(age>5000 ? " (stale)" : "");
+        return text+"\nLatest delivery "+age+" ms ago"+(age>5000 ? " (stale)" : "");
     }
     @Override public void onCreate() {
         super.onCreate(); thread=new HandlerThread("GuardianNode capture"); thread.start();
@@ -54,7 +96,9 @@ public final class CaptureService extends Service {
             b=new Notification.Builder(this,CHANNEL);
         } else b=new Notification.Builder(this);
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,SettingsActivity.class),flags);
+        Intent launcher=getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if(launcher!=null) launcher.putExtra("show_camera_controls", true);
+        PendingIntent open=launcher==null?null:PendingIntent.getActivity(this,0,launcher,flags);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,CaptureService.class).setAction("STOP"),flags);
         return b.setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("GuardianNode camera is enabled")
                 .setContentText("Open for status or stop camera access.").setContentIntent(open)
@@ -63,12 +107,18 @@ public final class CaptureService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         if (intent != null && "STOP".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
         startForeground(31,notification());
+        synchronized(CaptureService.class) {
+            if(current!=null && current!=this) { stopSelf(); return START_NOT_STICKY; }
+            current=this;
+        }
         boolean hybrid = intent != null && intent.getBooleanExtra("hybrid", false);
+        boolean requestWide=intent!=null && intent.getBooleanExtra(EXTRA_PORTAL_WIDE,false);
         String bind = intent == null ? null : intent.getStringExtra("wifi_bind");
         String allow = intent == null ? null : intent.getStringExtra("wifi_allow");
         work.post(() -> {
             if (!opening && !stopping) {
                 opening=true;
+                wide=requestWide;
                 motion=hybrid ? new MotionSampler() : null;
                 wifiBind=bind;
                 wifiAllow=allow;
@@ -79,7 +129,7 @@ public final class CaptureService extends Service {
     }
     private void fail(String reason) {
         if (stopping) return;
-        stopping=true; active=false; state="Camera unavailable ("+reason+"). Open GuardianNode and tap Start to retry.";
+        stopping=true; failed=true; preview=null; state="Camera unavailable ("+reason+"). Tap Start to retry.";
         if(source!=null) source.invalidate();
         stopSelf();
     }
@@ -102,13 +152,16 @@ public final class CaptureService extends Service {
             StreamConfigurationMap config=c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Size[] sizes=config.getOutputSizes(ImageFormat.YUV_420_888);
             if (sizes!=null) for(Size s:sizes) {
-                if(s.getWidth()<=640 && s.getHeight()<=480 &&
+                if((wide ? s.getWidth()==1280 && s.getHeight()==720 : s.getWidth()<=640 && s.getHeight()<=480) &&
                     (size==null || (long)s.getWidth()*s.getHeight()>(long)size.getWidth()*size.getHeight())) size=s;
             }
-            if(size==null) { fail("no supported YUV size at VGA or smaller");return; }
+            if(size==null) { fail(wide?"1280 × 720 YUV unavailable":"no supported YUV size at VGA or smaller");return; }
+            activeArray=c.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+            if(wide && (framing==null || activeArray==null)) { fail("Portal fixed framing unavailable");return; }
             sensorDegrees=c.get(CameraCharacteristics.SENSOR_ORIENTATION);
             sensorRealtime=Objects.equals(c.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE),
                     CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME);
+            if(wide && !sensorRealtime) { fail("Portal sensor timestamp cannot verify fixed framing");return; }
             Range<Integer>[] ranges=c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
             Range<Integer> requested=null;
             if(ranges!=null) for(Range<Integer> r:ranges) {
@@ -125,7 +178,7 @@ public final class CaptureService extends Service {
             }
             reader=ImageReader.newInstance(size.getWidth(),size.getHeight(),ImageFormat.YUV_420_888,3);
             reader.setOnImageAvailableListener(this::arrived,work);
-            state="Opening front camera"; lastFrame=0; active=true; begin=SystemClock.elapsedRealtime();
+            state="Opening front camera"; lastFrame=0; begin=SystemClock.elapsedRealtime();
             mgr.openCamera(chosen,new CameraDevice.StateCallback(){
                 @Override public void onOpened(CameraDevice camera) {
                     if(stopping){ camera.close();return; }
@@ -133,12 +186,16 @@ public final class CaptureService extends Service {
                     try {
                         CaptureRequest.Builder req=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                         req.addTarget(reader.getSurface());
+                        if(wide) req.set(CaptureRequest.SCALER_CROP_REGION,activeArray);
                         if(fps!=null) req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,fps);
                         camera.createCaptureSession(Collections.singletonList(reader.getSurface()),new CameraCaptureSession.StateCallback(){
                             @Override public void onConfigured(CameraCaptureSession s){
                                 if(stopping){s.close();return;}
                                 session=s;
-                                try { s.setRepeatingRequest(req.build(),null,work); }
+                                try {
+                                    s.setRepeatingRequest(req.build(),wide?wideCaptureResults():null,work);
+                                    if(wide) startFraming();
+                                }
                                 catch(CameraAccessException|RuntimeException e){ fail("capture request"); }
                             }
                             @Override public void onConfigureFailed(CameraCaptureSession s){fail("configuration");}
@@ -150,14 +207,79 @@ public final class CaptureService extends Service {
             },work);
         } catch (Exception e) { fail(e.getClass().getSimpleName()); }
     }
+    private CameraCaptureSession.CaptureCallback wideCaptureResults() {
+        return new CameraCaptureSession.CaptureCallback() {
+            @Override public void onCaptureCompleted(CameraCaptureSession session,CaptureRequest request,TotalCaptureResult result) {
+                if(stopping) return;
+                Long timestamp=result.get(CaptureResult.SENSOR_TIMESTAMP);
+                Rect actual=result.get(CaptureResult.SCALER_CROP_REGION);
+                long since=wideSince;
+                if(since<0 || (timestamp!=null && timestamp/1000000L<=since)) return;
+                if(timestamp==null || actual==null) { waitForGeometry("Camera2 crop metadata unavailable"); return; }
+                if(!activeArray.equals(actual)) {
+                    waitForGeometry("Camera2 crop "+actual.toShortString()+" differs from active array "+activeArray.toShortString());
+                    return;
+                }
+                matches.result(timestamp,new Rect(actual));
+            }
+        };
+    }
+    private void waitForGeometry(String detail) {
+        preview=null;
+        source.invalidate();
+        if(wideSince<0) return;
+        state="Waiting for full camera geometry ("+detail+")";
+        if(SystemClock.elapsedRealtime()-Math.max(wideSince,lastWideMatch)>6000) fail(detail);
+    }
+    private void startFraming() {
+        framingClosed=false;
+        framingState="\nPortal framing: waiting for confirmed full width";
+        new Thread(() -> {
+            try {
+                framing.hold(this, () -> stopping, new FramingListener() {
+                    public void reading(String prior,boolean fixed,float width,float aspect,boolean confirmed) {
+                        synchronized(CaptureService.this) {
+                            long now=SystemClock.elapsedRealtime();
+                            if(confirmed && wideSince<0) wideSince=now;
+                            if(!confirmed) { wideSince=-1; preview=null; source.invalidate(); }
+                            wideSample=now;
+                        }
+                        framingState=String.format(Locale.US,"\nPortal framing: prior=%s, fixed=%s, width=%.3f, aspect=%.3f, confirmed=%s",
+                                prior,fixed,width,aspect,confirmed);
+                    }
+                    public void restored(String prior,boolean verified) {
+                        framingState="\nPortal framing "+(verified?"restored: ":"restoration unverified: ")+prior;
+                    }
+                });
+            } catch(Exception | LinkageError e) {
+                work.post(() -> fail("Portal framing: "+e.getClass().getSimpleName()));
+            } finally {
+                wideSince=-1;
+                framingClosed=true;
+                finishClose();
+            }
+        },"GuardianNode Portal framing").start();
+    }
     private void arrived(ImageReader r) {
         if(stopping) return;
         try(Image image=r.acquireLatestImage()){
             if(image==null) return;
             inputCount++;
             long now=SystemClock.elapsedRealtime();
-            if (image.getTimestamp() <= lastSensorTimestamp) { source.invalidate(); return; }
-            lastSensorTimestamp=image.getTimestamp();
+            final long imageTimestamp=image.getTimestamp();
+            if (imageTimestamp <= lastSensorTimestamp) { matches.clear(); preview=null; source.invalidate(); return; }
+            lastSensorTimestamp=imageTimestamp;
+            long captured=sensorRealtime ? image.getTimestamp()/1000000L : now;
+            if(wide && (wideSince<0 || captured<=wideSince || now-wideSample>2000)) {
+                preview=null; source.invalidate(); return;
+            }
+            if(wide && (image.getWidth()!=1280 || image.getHeight()!=720 ||
+                    !image.getCropRect().equals(new Rect(0,0,1280,720)))) {
+                waitForGeometry("Image buffer or crop differs from full 1280 × 720"); return;
+            }
+            if(wide && now-Math.max(wideSince,lastWideMatch)>6000) {
+                fail("No fresh Image matched a full Camera2 crop within six seconds"); return;
+            }
             Boolean moving = null;
             if (motion != null) {
                 android.graphics.Rect crop = image.getCropRect();
@@ -167,9 +289,8 @@ public final class CaptureService extends Service {
                 moving = motion.moving(now);
             } else {
                 if (now < nextEncode) return;
-                nextEncode = now + 1000;
+                nextEncode = now + (wide?250:1000);
             }
-            long captured=sensorRealtime ? image.getTimestamp()/1000000L : now;
             if(captured<=0 || captured>now+50){fail("invalid timestamp");return;}
             int rot=((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRotation()*90;
             int degrees=(sensorDegrees+rot)%360;
@@ -178,28 +299,53 @@ public final class CaptureService extends Service {
             double encode=SystemClock.elapsedRealtimeNanos()/1e6;
             byte[] jpeg=ImageEncoder.jpeg(nv21,image.getCropRect().width(),image.getCropRect().height(),degrees);
             double done=SystemClock.elapsedRealtimeNanos()/1e6;
-            source.update(++encodedCount,captured,jpeg,moving); lastFrame=now;
-            double sec=Math.max(.001,(now-begin)/1000.0);
-            state=String.format(Locale.US,"Active, front camera %s; rotation %d°\n"+
-                    "YUV callbacks %.1f/s; JPEG %.2f/s; %d bytes\n"+
-                    "Delivery lag %d ms (%s); conversion %.1f ms; JPEG %.1f ms",size,degrees,
-                    inputCount/sec,encodedCount/sec,jpeg.length,now-captured,
-                    sensorRealtime?"sensor-realtime":"delivery clock",encode-convert,done-encode);
+            final Boolean motionHint=moving;
+            java.util.function.Consumer<Rect> publish=cameraCrop -> {
+                synchronized(this) {
+                    long currentTime=SystemClock.elapsedRealtime();
+                    if(stopping || (wide && (wideSince<0 || captured<=wideSince || currentTime-wideSample>2000 ||
+                            currentTime-captured>2000))) return;
+                    source.update(++encodedCount,captured,jpeg,motionHint); lastFrame=now;
+                    if(wide) lastWideMatch=currentTime;
+                    preview=new PreviewFrame(encodedCount,captured,degrees,jpeg);
+                }
+                double sec=Math.max(.001,(now-begin)/1000.0);
+                state=String.format(Locale.US,"Active, front camera %s; rotation %d°\n"+
+                        "YUV callbacks %.1f/s; JPEG %.2f/s; %d bytes\n"+
+                        "Delivery lag %d ms (%s); conversion %.1f ms; JPEG %.1f ms",size,degrees,
+                        inputCount/sec,encodedCount/sec,jpeg.length,now-captured,
+                        sensorRealtime?"sensor-realtime":"delivery clock",encode-convert,done-encode);
+                if(cameraCrop!=null) state+="\nCamera2 crop="+cameraCrop.toShortString()+" active="+activeArray.toShortString()
+                        +" sensor_ns="+imageTimestamp+" · Image crop=[0,0][1280,720]";
+            };
+            if(wide) matches.image(imageTimestamp,publish);
+            else publish.accept(null);
         } catch (RuntimeException e) { fail("frame conversion"); }
     }
     @Override public void onDestroy(){
-        stopping=true; active=false; lastFrame=0;
-        if(!state.startsWith("Camera unavailable")) state="Stopped";
+        stopping=true; preview=null; lastFrame=0;
+        if(!failed) state="Stopping camera";
         work.post(() -> {
             if(closed) return; closed=true;
+            matches.clear();
             if(session!=null) session.close();
             if(device!=null) device.close();
             if(reader!=null) reader.close();
             if(source!=null) source.close();
+            cameraClosed=true;
+            finishClose();
             thread.quitSafely();
         });
         stopForeground(true);
         super.onDestroy();
+    }
+    private void finishClose() {
+        synchronized(CaptureService.class) {
+            if(current==this && cameraClosed && framingClosed) {
+                stoppedState=(failed?state:"Stopped")+framingState;
+                current=null;
+            }
+        }
     }
     @Override public IBinder onBind(Intent intent){return null;}
 }

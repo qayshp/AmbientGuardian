@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.qayshp.ambientguardian.clock'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.qayshp.ambientguardian.clock'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '0.1'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    sourceSets.main.java {
+        srcDirs 'src/main/java', '../node/src/main/java', '../node/src/portal/java', '../shared/java'
+        exclude '**/SettingsActivity.java'
+    }
+    testOptions.unitTests.all {
+        systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        maxHeapSize = '768m'
+    }
+}
+
+dependencies {
+    implementation 'com.facebook.portal:smartcamera:1.4.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

@@ -1,0 +1,46 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#0A1019" android:fitsSystemWindows="true">
+    <LinearLayout android:id="@+id/clock_pane" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:paddingStart="16dp" android:paddingEnd="16dp">
+        <TextView android:id="@+id/clock_daypart" style="@style/ClockLine"
+            android:layout_weight="0.85" android:autoSizeMaxTextSize="72sp"
+            android:textColor="#B2DBD5" />
+        <TextView android:id="@+id/clock_time" style="@style/ClockLine"
+            android:layout_weight="2.3" android:autoSizeMaxTextSize="260sp"
+            android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/clock_weekday" style="@style/ClockLine"
+            android:layout_weight="1.15" android:autoSizeMaxTextSize="112sp" />
+        <TextView android:id="@+id/clock_date" style="@style/ClockLine"
+            android:layout_weight="1" android:autoSizeMaxTextSize="88sp" />
+        <Button android:id="@+id/camera_entry" style="@style/ClockControl"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="end" android:text="@string/camera_controls" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/camera_pane" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:visibility="gone">
+        <TextView android:id="@+id/camera_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:gravity="center" android:textSize="17sp"
+            android:padding="4dp" android:text="@string/camera_stopped" />
+        <ImageView android:id="@+id/preview_image" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1"
+            android:background="#000000" android:scaleType="fitCenter"
+            android:contentDescription="@string/preview_description" />
+        <TextView android:id="@+id/preview_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:gravity="center" android:textSize="14sp" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:orientation="horizontal">
+            <Button android:id="@+id/camera_start" style="@style/ClockControl"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/camera_start" />
+            <Button android:id="@+id/camera_stop" style="@style/ClockControl"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/camera_stop" />
+            <Button android:id="@+id/back_to_clock" style="@style/ClockControl"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                android:text="@string/back_to_clock" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

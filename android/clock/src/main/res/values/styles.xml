@@ -1,0 +1,23 @@
+<resources>
+    <style name="ClockTheme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#0A1019</item>
+        <item name="android:colorAccent">#B2DBD5</item>
+        <item name="android:navigationBarColor">#0A1019</item>
+    </style>
+    <style name="ClockLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:textColor">#F7F8F8</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">true</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">12sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
+    <style name="ClockControl" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">#B2DBD5</item>
+    </style>
+</resources>

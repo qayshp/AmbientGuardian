@@ -3,6 +3,51 @@ import json
 import os
 import re
 import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+
+def check_clock(adb):
+    package = "com.qayshp.ambientguardian.clock"
+    def command(*args):
+        return subprocess.run([*adb, *args], check=True, capture_output=True,
+                              text=True, timeout=30).stdout
+
+    def screen_with(view):
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            path = "/data/local/tmp/guardian-clock-ui.xml"
+            result = command("shell", "uiautomator", "dump", path)
+            if path in result:
+                tree = ET.fromstring(command("exec-out", "cat", path))
+                nodes = {node.get("resource-id").split("/")[-1]: node
+                         for node in tree.iter("node")
+                         if node.get("resource-id", "").startswith(package + ":id/")}
+                if view in nodes:
+                    return nodes
+            time.sleep(0.3)
+        raise RuntimeError(f"GuardianClock did not show {view}")
+
+    command("install", "android/clock/build/outputs/apk/debug/clock-debug.apk")
+    command("shell", "am", "start", "-W", "-n", package + "/.ClockActivity")
+    clock = screen_with("camera_entry")
+    for field in ("clock_time", "clock_date", "clock_weekday", "clock_daypart"):
+        if not clock[field].get("text", "").strip():
+            raise RuntimeError(f"GuardianClock field is blank: {field}")
+    current_year = command("shell", "date", "+%Y").strip()
+    if current_year not in clock["clock_date"].get("text"):
+        raise RuntimeError("Clock date does not contain the emulator's current year")
+    left, top, right, bottom = map(int, re.findall(r"\d+", clock["camera_entry"].get("bounds")))
+    command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    screen_with("camera_start")
+    command("shell", "input", "keyevent", "BACK")
+    screen_with("clock_time")
+    permissions = command("shell", "dumpsys", "package", package)
+    if "android.permission.CAMERA: granted=false" not in permissions:
+        raise RuntimeError("Opening camera controls should leave camera permission ungranted")
+    command("shell", "am", "force-stop", package)
+    print("GuardianClock showed the current year, time, weekday and daypart, "
+          "and returned from camera controls with camera permission ungranted.", flush=True)
 
 
 def summary(adb, runner, *options):
@@ -27,6 +72,7 @@ def main():
     if not re.fullmatch(r"emulator-\d+", serial):
         raise RuntimeError("Expected the CI emulator serial")
     adb = ["adb", "-s", serial]
+    check_clock(adb)
     subprocess.run([*adb, "install", "android/app/build/outputs/apk/debug/app-debug.apk"],
                    check=True, timeout=90)
     rows = []

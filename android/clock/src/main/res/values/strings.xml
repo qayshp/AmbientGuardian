@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">GuardianClock</string>
+    <string name="camera_controls">Camera</string>
+    <string name="camera_enabled">Camera · on</string>
+    <string name="camera_start">Start camera</string>
+    <string name="camera_stop">Stop camera</string>
+    <string name="back_to_clock">Back to clock</string>
+    <string name="preview_description">Whole camera frame</string>
+    <string name="camera_stopped">Camera stopped</string>
+    <string name="camera_on">Camera on</string>
+    <string name="camera_on_wide">Camera on · fixed wide</string>
+    <string name="waiting_for_wide">Waiting for full-width framing</string>
+    <string name="waiting_for_geometry">Waiting for the full camera frame</string>
+    <string name="restore_verified">" · previous framing restored"</string>
+    <string name="restore_unconfirmed">" · framing restoration unconfirmed"</string>
+    <string name="starting_camera">Starting camera…</string>
+    <string name="stopping_camera">Stopping camera…</string>
+    <string name="waiting_for_frame">Waiting for a fresh frame</string>
+    <string name="preview_age">Preview · %1$.1f s since capture or delivery</string>
+    <string name="unreadable_frame">The current frame could not be displayed</string>
+    <string name="permission_required">Allow the camera and its notification to start capture.</string>
+    <string name="camera_start_failed">Camera access is unavailable. Start it again from this screen.</string>
+</resources>

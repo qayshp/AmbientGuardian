@@ -51,15 +51,15 @@ jobs:
             tools/portal-framing/*.gradle
       - name: Install the compile SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
-      - name: Build ARM lab and capture APKs, run unit tests and lint
-        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :node:testDebugUnitTest :app:lintDebug :node:lintDebug
+      - name: Build and test the lab, camera node and integrated clock
+        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :clock:assembleDebug :node:testDebugUnitTest :clock:testDebugUnitTest :app:lintDebug :node:lintDebug :clock:lintDebug
       - name: Build the Portal framing helper and test Day Clock
         run: |
           ./android/gradlew -p tools/portal-framing assembleDebug
           ./android/gradlew -p tools/clock-check "-PdayClockSource=$GITHUB_WORKSPACE/.ci/day-clock" testDebugUnitTest
-      - name: Verify the three debug APKs and the shipped native ABIs
+      - name: Verify the debug APKs and the shipped native ABIs
         run: |
-          for apk in android/app/build/outputs/apk/debug/app-debug.apk android/node/build/outputs/apk/debug/node-debug.apk tools/portal-framing/build/outputs/apk/debug/PortalWideProbe-debug.apk; do
+          for apk in android/app/build/outputs/apk/debug/app-debug.apk android/node/build/outputs/apk/debug/node-debug.apk android/clock/build/outputs/apk/debug/clock-debug.apk tools/portal-framing/build/outputs/apk/debug/PortalWideProbe-debug.apk; do
             "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           done
           python3 - <<'PY'
@@ -78,6 +78,7 @@ jobs:
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
             android/node/build/outputs/apk/debug/node-debug.apk
+            android/clock/build/outputs/apk/debug/clock-debug.apk
             tools/portal-framing/build/outputs/apk/debug/PortalWideProbe-debug.apk
       - name: Build a lab APK using OpenCV's x86_64 native library for the emulator
         run: |

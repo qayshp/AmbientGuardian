@@ -27,6 +27,10 @@ An abrupt Portal power loss during alignment previously left the temporary sessi
 
 The first Portal trial yielded 15 unavailable polls after returning to Day Clock. In the 20-second repeat, the volunteer confirmed readiness and GuardianNode's ordinary caregiver activity stayed in the foreground. GuardianNode used camera 0 while the stock AI service used camera 1. The private computer returned a fresh person detection on all 10 polls, beginning with the first. The node saw 28.7 YUV frames/s at 640 × 480 and produced 0.99 JPEG/s. Both camera clients could coexist in this arrangement. The cause of the first trial's failure is unresolved.
 
-An optional next Portal experiment is a separate GuardianClock prototype that displays the orientation clock in its foreground activity while GuardianNode acquires frames off the UI thread. Keep the installed Day Clock available for immediate rollback. Compare the displayed clock's minute advance, readability and frame freshness with capture on and off. End the trial by stopping capture and returning to Day Clock. This checks whether the working foreground arrangement can also provide a usable clock.
+The integrated [GuardianClock prototype](../android/#guardianclock-prototype) keeps its own clock activity visible as the shared capture service acquires frames. A longer trial can measure clock updates, frame freshness, recovery from interruption and readability from the usual chair. Day Clock remains available as the fallback.
 
 The Portal's stock presence marker is worth testing during a separately agreed entry/exit interval using only the narrow ADB observer. A repeatable stock signal with measured expiry could remove the need for a second Portal camera client. Changes in the deployed clock, special log permissions, native pose estimation and notification delivery can wait for the result of this test.
+
+## Future clock prompts
+
+A later version could display one short caregiver-authored message beneath the clock, such as a calendar heads-up or a bedtime reminder. Scheduling, delivery and dismissal need a separate design. The prototype currently derives the daypart directly from local time.

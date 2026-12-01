@@ -1,6 +1,20 @@
-# GuardianNode and GuardianHub on Android
+# GuardianClock, GuardianNode and GuardianHub on Android
 
 The dedicated GuardianNode capture APK (`com.qayshp.ambientguardian.node`) contains no model or native library. The larger developer lab (`com.qayshp.ambientguardian.lab`) supplies the on-device GuardianHub, fixture GuardianNode and inference benchmarks. Both preserve the installed orientation clock as GuardianClock. The lab has no camera permission or launcher activity. The capture APK only opens its front camera after a caregiver presses **Start camera** and accepts the ordinary runtime permission. Its notification and settings screen both offer Stop. No boot receiver or automatic restart is configured.
+
+## GuardianClock prototype
+
+The GuardianClock prototype requires Android 9 (API 28) or newer. From the `android` directory, build with JDK 17 and Android SDK Platform 35. Set `$adbTool` to your Android platform-tools ADB executable and `$portalSerial` to the Portal's authorized ADB serial. On a device with the earlier Day Clock installed, these commands add a distinct launcher entry named **GuardianClock**.
+
+~~~powershell
+.\gradlew.bat :clock:assembleDebug
+& $adbTool -s $portalSerial install clock\build\outputs\apk\debug\clock-debug.apk
+& $adbTool -s $portalSerial shell am start -n com.qayshp.ambientguardian.clock/.ClockActivity
+~~~
+
+The initial screen shows the device's local time and date. Open the camera controls and press Start to begin a session. On the Portal the clock requests fixed-wide framing at 1280 × 720. The preview fits the delivered image inside the available area with its aspect ratio preserved. Return to the clock to keep capture running, or use Stop to release the camera. Open the **Day Clock** launcher entry to resume the original clock after stopping.
+
+The integrated clock and the standalone node use the same authenticated snapshot protocol and default loopback port 18774. Start only one of them on a device. For developer pairing with the integrated clock, the per-install bearer token belongs to `com.qayshp.ambientguardian.clock` in its private `files/node-token`. A computer hub can use the established private tunnel. [Hub configuration](../hub/)
 
 ## Build
 
