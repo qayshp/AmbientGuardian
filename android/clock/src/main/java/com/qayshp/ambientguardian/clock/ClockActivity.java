@@ -64,19 +64,14 @@ public final class ClockActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.clock_activity);
-        View root = findViewById(R.id.clock_root);
-        // Portal Go's unreported Control Center intercepts the bottom 25 px at 160 dpi.
-        int portalClearance = PortalFraming.isSupportedDevice()
-                ? Math.round(32 * getResources().getDisplayMetrics().density) : 0;
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            int bottom = Math.max(portalClearance, insets.getSystemWindowInsetBottom());
-            if (Build.VERSION.SDK_INT >= 29) bottom = Math.max(bottom, insets.getSystemGestureInsets().bottom);
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                    insets.getSystemWindowInsetRight(), bottom);
-            return insets.consumeSystemWindowInsets();
-        });
         clockPane = findViewById(R.id.clock_pane);
         cameraPane = findViewById(R.id.camera_pane);
+        if (PortalFraming.isSupportedDevice()) {
+            // Portal Go intercepts the bottom 25 px at 160 dpi even when its window insets are zero.
+            int clearance = Math.round(32 * getResources().getDisplayMetrics().density);
+            for (View pane : new View[]{clockPane, cameraPane})
+                pane.setPaddingRelative(pane.getPaddingStart(), pane.getPaddingTop(), pane.getPaddingEnd(), clearance);
+        }
         time = findViewById(R.id.clock_time);
         weekday = findViewById(R.id.clock_weekday);
         date = findViewById(R.id.clock_date);
@@ -144,7 +139,7 @@ public final class ClockActivity extends Activity {
                 setTextIfChanged(time, face.time.format(now));
                 setTextIfChanged(weekday, face.weekday.format(now));
                 setTextIfChanged(date, face.date.format(now));
-                setTextIfChanged(daypart, face.daypart.format(now));
+                setTextIfChanged(daypart, face.daypart(now));
                 renderedMinute = minute;
             }
             return;

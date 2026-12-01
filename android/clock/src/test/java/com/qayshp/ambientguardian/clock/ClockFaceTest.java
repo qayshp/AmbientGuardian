@@ -22,7 +22,7 @@ public class ClockFaceTest {
         assertEquals("Friday", face.weekday.format(after));
         assertEquals("December 31, 2026", face.date.format(before));
         assertEquals("January 1, 2027", face.date.format(after));
-        assertTrue(face.daypart.format(after).toLowerCase(Locale.US).contains("night"));
+        assertTrue(face.daypart(after).toLowerCase(Locale.US).contains("night"));
     }
 
     @Test public void noonAndLocalizedDateUseTheActiveLocale() {
@@ -31,12 +31,23 @@ public class ClockFaceTest {
         ClockFace us = new ClockFace(Locale.US, "UTC");
         assertEquals("11:59AM", compact(us.time.format(morning)));
         assertEquals("12:00PM", compact(us.time.format(noon)));
-        assertTrue(us.daypart.format(morning).toLowerCase(Locale.US).contains("morning"));
-        assertNotEquals(us.daypart.format(morning), us.daypart.format(noon));
+        assertTrue(us.daypart(morning).toLowerCase(Locale.US).contains("morning"));
+        assertNotEquals(us.daypart(morning), us.daypart(noon));
         ClockFace french = new ClockFace(Locale.FRANCE, "Europe/Paris");
         assertEquals("mardi", french.weekday.format(noon).toLowerCase(Locale.FRANCE));
         assertTrue(french.date.format(noon).contains("décembre"));
-        assertFalse(french.daypart.format(noon).isEmpty());
+        assertFalse(french.daypart(noon).isEmpty());
+    }
+
+    @Test public void noonAndMidnightDoNotLabelTheRestOfTheirHours() {
+        ClockFace face = new ClockFace(Locale.US, "UTC");
+        for (String minute : new String[]{"01", "50"}) {
+            Date afternoon = Date.from(Instant.parse("2026-12-01T12:" + minute + ":00Z"));
+            Date night = Date.from(Instant.parse("2026-12-01T00:" + minute + ":00Z"));
+            assertTrue(face.daypart(afternoon), face.daypart(afternoon).toLowerCase(Locale.US).contains("afternoon"));
+            String period = face.daypart(night).toLowerCase(Locale.US);
+            assertTrue(period, period.contains("night") && !period.contains("midnight"));
+        }
     }
 
     private static String compact(String time) { return time.replaceAll("[\\s\\p{Z}]", ""); }
