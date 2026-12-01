@@ -83,3 +83,30 @@ Device metadata confirmed that the stock AI service could hold camera 1 concurre
 ## Reproduce
 
 Use the [Android build and measurement commands](../android/), [computer setup/soak commands](../hub/), and [device clock and Portal signal procedures](device-experiments.md). For the 12-second hybrid comparison, run `python tools/hybrid-fixture.py` in the host environment. For a longer offline run, use `python -m hub.bench --backend nanodet --seconds 28800 --checkpoint runs/overnight-nanodet.json`. Reuse that command to resume cumulative active time. Only an uninterrupted segment establishes continuous uptime. [CPU and throughput methodology](host-benchmarks.md)
+
+## Person detection with GuardianClock visible
+
+Each of the three devices ran the same GuardianHub Lab APK (SHA-256 `35944474bf3c4445d05267d4693195b6684d09a97a6780c791dbdc2d98ca4b29`) with one OpenCV CPU thread and the same bundled NanoDet-Plus 416 model. GuardianClock showed its clock face throughout. This public-input run kept the cameras off. Each inference decoded and analyzed the bundled 512 × 341 walking-person JPEG. The lab used a two-second result age bound.
+
+| Device | Usable results at one check every 2 seconds | Processing p50 / p95 | Usable results at one check every second | Processing p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| First Fire | 38 / 38 | 1,138 / 1,189 ms | 30 / 60 | 1,139 / 1,182 ms |
+| Second Fire | 38 / 38 | 1,143 / 1,173 ms | 30 / 60 | 1,137 / 1,173 ms |
+| Portal Go | 38 / 38 | 242 / 247 ms | 60 / 60 | 237 / 240 ms |
+
+The two-second runs lasted 75 seconds. The one-second runs lasted 60 seconds. Each Fire spent about 58% of one CPU core at both settings and skipped 30 scheduled checks at the faster setting. The Portal spent 12.5% of one core at the two-second cadence and 24.7% at one second. All three detected the person in 6/6 separate evaluations of the public upright control and correctly returned no person in 6/6 evaluations of the cat control. These are repeated runs on three images. [Fixture provenance](../tests/fixtures/)
+
+In a separate 60-second check at a 1.5-second cadence, each Fire completed 40/40 checks. Processing p50/p95 was 1,132/1,160 ms on the first Fire and 1,128/1,143 ms on the second. The lab used 76.4% and 76.3% of one core respectively. This leaves less headroom than the two-second cadence for JPEG capture and other work.
+
+### Portal processing both Fire inputs
+
+Both Fire tablets served the same walking-person JPEG every 500 ms over separate authenticated snapshot streams. The existing encrypted ADB relay forwarded both streams through the computer. The Portal did all decoding and inference sequentially in its Android lab while its clock face was visible.
+
+| Target cadence per Fire | Fresh results per Fire | End-to-end age p50 / p95, first Fire | End-to-end age p50 / p95, second Fire | Portal lab CPU, percent of one core |
+| --- | ---: | ---: | ---: | ---: |
+| Every 2 seconds for 75 seconds | 34 / 38 | 802 / 1,502 ms | 846 / 1,949 ms | 25.7% |
+| Every second for 60 seconds | 38 / 60 nominal slots | 840 / 1,524 ms | 637 / 1,801 ms | 35.0% |
+
+All accepted results detected the walking person. The two-second test skipped four nominal slots per source and recorded no failed or stale pulls. At one second, each stream had one failed pull. The lab's skip counter also counts overdue slots after its final iteration, so the counter and failed pulls need not sum to the nominal denominator. The age includes fixture publication, transport, decoding and inference. At the two-second cadence, p95 request time alone was 1,063 ms on the first leg and 1,457 ms on the second. Sequential requests let delays on one leg postpone the other.
+
+Local inference on each Fire made more scheduled two-second checks than this two-stream relay. The Portal had the lower model processing latency. The next routing experiment should use a deadline and a one-frame limit per source, then measure whether independent requests or the direct Wi-Fi transport improve offload reliability. Automatic selection should consider usable results on deadline and clock responsiveness. Model load is one input. A paired Portal should also have capacity at the chosen cadence before the Fire offloads. Report unknown if the local and paired paths are unavailable.

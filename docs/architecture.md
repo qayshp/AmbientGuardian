@@ -8,6 +8,13 @@
 
 **Android packaging.** GuardianClock and the standalone GuardianNode are two ways to run the capture service. Start one camera source per device. Each package has its own permission grant, app data and pairing token. Both omit OpenCV. The separate GuardianHub Lab APK contains the native inference runtime and can analyze a source on the same device or a private peer.
 
+| Detection | Where it runs today |
+|---|---|
+| Visible person | NanoDet in desktop GuardianHub or the Android GuardianHub Lab. The lab can run beside GuardianClock on a Fire or Portal, and can process another device's snapshots. HOG is also available as a reference backend. |
+| Person location in the image | The desktop fixture audit decodes NanoDet bounding boxes. The still-image pose experiment uses a separate person-region model before estimating joints. Standard NanoDet observations report presence and a score. |
+| Sitting or standing | The optional desktop Python pose experiment estimates joints from a still image and reports sitting-compatible, standing-compatible or inconclusive. The Android lab's person observations leave posture unset. [Pose experiment and control images](../experiments/pose/) |
+| Scene motion | GuardianNode's optional luminance sampler checks changes across the image. GuardianHub can use the hint to change its sampling cadence. |
+
 | Configuration | Data path and tradeoff |
 |---|---|
 | Local | An on-device detector consumes the camera node's loopback snapshot or a public fixture. No network image transfer is needed. Native model/clock/camera memory pressure must be measured together. |
