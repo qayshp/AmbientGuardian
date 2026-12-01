@@ -1,5 +1,7 @@
 # Android device inventory
 
+See the [orientation clock setup and recovery runbook](orientation-clock-setup.md) for the three-device clock baseline.
+
 The initial ADB inventory on November 30, 2026 covered the first Fire and the Portal. Both devices were awake with the display on and `net.salisburys.dayclock/.MainActivity` resumed. Both have Day Clock 5.02 (code 16), independent of AmbientGuardian. The Portal also has Immortal installed. Actual foreground state matters when restoring an experiment.
 
 A **second physical Fire 7** subsequently joined the test set. Its LAN and Tailscale ADB connections were checked against the same hardware identifier, distinct from the first tablet. It also reports KFMUWI / mustang, Android API 28, 32-bit ARM app ABIs, and Day Clock 5.02. One fresh 640 × 480 front-camera still reached the private computer via Tailscale and was displayed in full at native size. The freshness bound at receipt was 1.14 seconds from Android image delivery; sensor exposure time was unavailable. As on the first Fire, `--force-uuid internal` was needed for debug pairing on this tablet with adopted storage. Shutdown, camera grant restoration, removal of the temporary test app and return to Day Clock were verified. This was a framing check; detection accuracy, clock ticks under sustained capture and joint operation with the first Fire remain to be measured.
