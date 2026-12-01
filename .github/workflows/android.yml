@@ -52,7 +52,7 @@ jobs:
       - name: Install the compile SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
       - name: Build and test the lab, camera node and integrated clock
-        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :clock:assembleDebug :node:testDebugUnitTest :clock:testDebugUnitTest :app:lintDebug :node:lintDebug :clock:lintDebug
+        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :clock:assembleDebug :clock:assembleDebugAndroidTest :node:testDebugUnitTest :clock:testDebugUnitTest :app:lintDebug :node:lintDebug :clock:lintDebug
       - name: Build the Portal framing helper and test Day Clock
         run: |
           ./android/gradlew -p tools/portal-framing assembleDebug

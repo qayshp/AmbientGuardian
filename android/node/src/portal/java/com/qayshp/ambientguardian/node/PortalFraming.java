@@ -75,6 +75,63 @@ public final class PortalFraming {
                 && f.getRelativeCameraCropScale()==1f;
     }
 
+    private static String modeName(ModeSpec mode) {
+        if(mode==null) return "unknown";
+        if(mode instanceof ModeSpec.Fixed) {
+            ModeSpec.Fixed fixed=(ModeSpec.Fixed)mode;
+            return "Fixed("+fixed.getRelativeCameraCropCenterX()+","+
+                    fixed.getRelativeCameraCropCenterY()+","+fixed.getRelativeCameraCropScale()+")";
+        }
+        return mode.getClass().getSimpleName();
+    }
+
+    private static void restoreAndRelease(ControlConnection control, ControlConnection.ControlSession session,
+            MetadataConnection metadata, ModeSpec baseline, boolean changed, CaptureService.FramingListener listener) {
+        String prior=modeName(baseline);
+        boolean verified=false;
+        String observed="unavailable";
+        long deadline=SystemClock.elapsedRealtime()+4500;
+        try {
+            try {
+                if(changed) {
+                    listener.reading(prior,false,Float.NaN,Float.NaN,false);
+                    session.setMode(baseline);
+                    // Let the OEM apply the request while this session still holds control.
+                    long applyDeadline=deadline-2300;
+                    while(!baseline.equals(metadata.getMode()) && SystemClock.elapsedRealtime()<applyDeadline)
+                        SystemClock.sleep(100);
+                }
+            } catch(Exception e) {
+                observed=e.getClass().getSimpleName();
+            } finally {
+                try { if(session!=null) session.close(); }
+                finally { if(control!=null) control.close(); }
+            }
+            if(changed) {
+                // Authority now belongs to the OEM again. Its metadata must report the exact
+                // saved mode on two separate reads before we allow the camera to shut down.
+                int matching=0;
+                do {
+                    try {
+                        ModeSpec actual=metadata.getMode();
+                        observed=modeName(actual);
+                        matching=baseline.equals(actual)?matching+1:0;
+                        if(matching==2) { verified=true; break; }
+                    } catch(Exception e) {
+                        matching=0;
+                        observed=e.getClass().getSimpleName();
+                    }
+                    SystemClock.sleep(100);
+                } while(SystemClock.elapsedRealtime()<deadline);
+            }
+        } finally {
+            try {
+                if(changed) listener.restored(prior,verified,observed);
+                else listener.restored("prior mode unchanged",true,"unchanged");
+            } finally { if(metadata!=null) metadata.close(); }
+        }
+    }
+
     private static void hold(Context context, BooleanSupplier stop, CaptureService.FramingListener listener)
             throws Exception {
         if(!isSupportedDevice()) throw new IllegalStateException("Unsupported Portal hardware");
@@ -103,7 +160,7 @@ public final class PortalFraming {
             session.setMode(target);
             int consecutive=0;
             long lastGood=SystemClock.elapsedRealtime();
-            String prior=baseline.getClass().getSimpleName();
+            String prior=modeName(baseline);
             while(!stop.getAsBoolean()) {
                 if(session.isRevoked() || session.getCloseFuture().isDone()) throw new IllegalStateException("Control lost");
                 boolean fixed=centeredWide(metadata.getMode());
@@ -123,26 +180,7 @@ public final class PortalFraming {
         } catch(CancellationException e) {
             if(!stop.getAsBoolean()) throw e;
         } finally {
-            try {
-                if(changed) {
-                    boolean restored=false;
-                    try {
-                        listener.reading(baseline.getClass().getSimpleName(),false,Float.NaN,Float.NaN,false);
-                        session.setMode(baseline);
-                        long deadline=SystemClock.elapsedRealtime()+1800;
-                        do {
-                            if(baseline.equals(metadata.getMode())) { restored=true; break; }
-                            SystemClock.sleep(100);
-                        } while(SystemClock.elapsedRealtime()<deadline);
-                    } finally { listener.restored(baseline.getClass().getSimpleName(),restored); }
-                } else if(stop.getAsBoolean()) listener.restored("prior mode unchanged",true);
-            } finally {
-                try { if(session!=null) session.close(); }
-                finally {
-                    try { if(control!=null) control.close(); }
-                    finally { if(metadata!=null) metadata.close(); }
-                }
-            }
+            restoreAndRelease(control,session,metadata,baseline,changed,listener);
         }
     }
 }

@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
-import android.media.ExifInterface;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.view.View;
@@ -13,7 +12,6 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.TextView;
 import com.qayshp.ambientguardian.node.CaptureService;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -65,7 +63,7 @@ final class CameraPreview {
         int generationAtStart = generation;
         decoder.execute(() -> {
             Decoded result;
-            try { result = decode(frame.jpeg); }
+            try { result = decode(frame.jpeg, frame.rotationDegrees); }
             catch (IOException | RuntimeException e) { result = null; }
             Decoded completed = result;
             ui.post(() -> {
@@ -105,8 +103,8 @@ final class CameraPreview {
                 view.getWidth(), view.getHeight(), bounds.left, bounds.top, bounds.right, bounds.bottom);
     }
 
-    // This producer emits upright or quarter-turned, unmirrored JPEGs. Read the file tag
-    // that a remote consumer also sees; BitmapFactory itself does not apply EXIF.
+    // BitmapFactory returns the unrotated pixels. The capture service supplies the same
+    // rotation it passed to ImageEncoder; a zero-degree JPEG needs no orientation tag.
     static final class Decoded {
         final Bitmap bitmap;
         final int width, height, degrees;
@@ -119,16 +117,9 @@ final class CameraPreview {
         }
     }
 
-    static Decoded decode(byte[] jpeg) throws IOException {
-        ExifInterface exif = new ExifInterface(new ByteArrayInputStream(jpeg));
-        int degrees;
-        switch (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-            case ExifInterface.ORIENTATION_NORMAL: degrees = 0; break;
-            case ExifInterface.ORIENTATION_ROTATE_90: degrees = 90; break;
-            case ExifInterface.ORIENTATION_ROTATE_180: degrees = 180; break;
-            case ExifInterface.ORIENTATION_ROTATE_270: degrees = 270; break;
-            default: throw new IOException("Unexpected camera orientation");
-        }
+    static Decoded decode(byte[] jpeg, int degrees) throws IOException {
+        if (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270)
+            throw new IOException("Unexpected camera rotation");
         Bitmap image = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
         if (image == null) throw new IOException("Invalid camera JPEG");
         int width = image.getWidth(), height = image.getHeight();

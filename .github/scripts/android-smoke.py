@@ -46,6 +46,13 @@ def check_clock(adb):
     if "android.permission.CAMERA: granted=false" not in permissions:
         raise RuntimeError("Opening camera controls should leave camera permission ungranted")
     command("shell", "am", "force-stop", package)
+    command("install", "android/clock/build/outputs/apk/androidTest/debug/clock-debug-androidTest.apk")
+    preview_result = command("shell", "am", "instrument", "-w", "-r",
+                             package + ".test/" + package + ".PreviewRotationRunner")
+    print(preview_result, flush=True)
+    if ("INSTRUMENTATION_RESULT: preview_rotations=0,90,180,270" not in preview_result.splitlines()
+            or "INSTRUMENTATION_CODE: -1" not in preview_result.splitlines()):
+        raise RuntimeError("Full-frame preview did not pass the synthetic rotation checks")
     print("GuardianClock showed the current year, time, weekday and daypart, "
           "and returned from camera controls with camera permission ungranted.", flush=True)
 

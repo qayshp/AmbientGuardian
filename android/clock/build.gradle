@@ -8,6 +8,7 @@ android {
         applicationId 'com.qayshp.ambientguardian.clock'
         minSdk 28
         targetSdk 35
+        testInstrumentationRunner 'com.qayshp.ambientguardian.clock.PreviewRotationRunner'
         versionCode 1
         versionName '0.1'
     }

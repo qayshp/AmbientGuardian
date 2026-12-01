@@ -21,6 +21,7 @@ import java.util.function.BooleanSupplier;
 public final class CaptureService extends Service {
     private static final String CHANNEL="guardian_camera";
     public static final String EXTRA_PORTAL_WIDE="portal_fixed_wide";
+    public static final String ACTION_STOP="STOP";
     private static volatile CaptureService current;
     private static volatile String stoppedState="Stopped";
     private volatile String state="Opening front camera";
@@ -38,7 +39,7 @@ public final class CaptureService extends Service {
 
     public interface FramingListener {
         void reading(String prior, boolean fixed, float width, float aspect, boolean confirmed);
-        void restored(String prior, boolean verified);
+        void restored(String prior, boolean verified, String observed);
     }
     public interface WideFraming {
         void hold(Context context, BooleanSupplier stop, FramingListener listener) throws Exception;
@@ -65,9 +66,9 @@ public final class CaptureService extends Service {
     private CameraDevice device;
     private CameraCaptureSession session;
     private ImageReader reader;
-    private FrameSource source;
+    private volatile FrameSource source;
     private boolean opening, closed;
-    private volatile boolean stopping;
+    private volatile boolean stopping, destroyed;
     private long begin, inputCount, encodedCount, nextEncode, lastSensorTimestamp;
     private int sensorDegrees;
     private MotionSampler motion;
@@ -99,13 +100,13 @@ public final class CaptureService extends Service {
         Intent launcher=getPackageManager().getLaunchIntentForPackage(getPackageName());
         if(launcher!=null) launcher.putExtra("show_camera_controls", true);
         PendingIntent open=launcher==null?null:PendingIntent.getActivity(this,0,launcher,flags);
-        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,CaptureService.class).setAction("STOP"),flags);
+        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,CaptureService.class).setAction(ACTION_STOP),flags);
         return b.setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("GuardianNode camera is enabled")
                 .setContentText("Open for status or stop camera access.").setContentIntent(open)
                 .addAction(android.R.drawable.ic_delete,"Stop",stop).setOngoing(true).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
-        if (intent != null && "STOP".equals(intent.getAction())) { stopSelf(); return START_NOT_STICKY; }
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) { beginStop(null); return START_NOT_STICKY; }
         startForeground(31,notification());
         synchronized(CaptureService.class) {
             if(current!=null && current!=this) { stopSelf(); return START_NOT_STICKY; }
@@ -128,10 +129,7 @@ public final class CaptureService extends Service {
         return START_NOT_STICKY;
     }
     private void fail(String reason) {
-        if (stopping) return;
-        stopping=true; failed=true; preview=null; state="Camera unavailable ("+reason+"). Tap Start to retry.";
-        if(source!=null) source.invalidate();
-        stopSelf();
+        beginStop(reason);
     }
     private void open() {
         try {
@@ -247,8 +245,9 @@ public final class CaptureService extends Service {
                         framingState=String.format(Locale.US,"\nPortal framing: prior=%s, fixed=%s, width=%.3f, aspect=%.3f, confirmed=%s",
                                 prior,fixed,width,aspect,confirmed);
                     }
-                    public void restored(String prior,boolean verified) {
-                        framingState="\nPortal framing "+(verified?"restored: ":"restoration unverified: ")+prior;
+                    public void restored(String prior,boolean verified,String observed) {
+                        framingState="\nPortal framing "+(verified?"restored: ":"restoration unverified: ")+prior
+                                +(verified?"":"; readback="+observed);
                     }
                 });
             } catch(Exception | LinkageError e) {
@@ -256,14 +255,15 @@ public final class CaptureService extends Service {
             } finally {
                 wideSince=-1;
                 framingClosed=true;
-                finishClose();
+                work.post(() -> { if(stopping) closeCamera(); });
             }
         },"GuardianNode Portal framing").start();
     }
     private void arrived(ImageReader r) {
-        if(stopping) return;
         try(Image image=r.acquireLatestImage()){
-            if(image==null) return;
+            // Keep the camera producer draining during OEM restoration. No pixels are
+            // inspected, encoded or published after Stop.
+            if(image==null || stopping) return;
             inputCount++;
             long now=SystemClock.elapsedRealtime();
             final long imageTimestamp=image.getTimestamp();
@@ -322,30 +322,47 @@ public final class CaptureService extends Service {
             else publish.accept(null);
         } catch (RuntimeException e) { fail("frame conversion"); }
     }
-    @Override public void onDestroy(){
-        stopping=true; preview=null; lastFrame=0;
-        if(!failed) state="Stopping camera";
+    private synchronized void beginStop(String reason) {
+        if(stopping) return;
+        stopping=true;
+        preview=null;
+        lastFrame=0;
+        failed=reason!=null;
+        state=failed?"Camera unavailable ("+reason+"). Tap Start to retry.":"Stopping camera";
+        FrameSource publisher=source;
+        if(publisher!=null) publisher.close();
         work.post(() -> {
-            if(closed) return; closed=true;
             matches.clear();
-            if(session!=null) session.close();
-            if(device!=null) device.close();
-            if(reader!=null) reader.close();
+            // Capture setup may have completed while the main thread processed Stop.
             if(source!=null) source.close();
-            cameraClosed=true;
-            finishClose();
-            thread.quitSafely();
+            if(framingClosed) closeCamera();
+            else work.postDelayed(this::closeCamera,6000);
         });
+    }
+    @Override public void onDestroy(){
+        destroyed=true;
+        beginStop(null);
         stopForeground(true);
         super.onDestroy();
     }
-    private void finishClose() {
+    private void closeCamera() {
+        if(!closed) {
+            closed=true;
+            if(session!=null) session.close();
+            if(device!=null) device.close();
+            if(reader!=null) reader.close();
+            cameraClosed=true;
+            if(!framingClosed) framingState="\nPortal framing restoration unverified: SDK release timed out";
+            if(!destroyed) stopSelf();
+        }
         synchronized(CaptureService.class) {
             if(current==this && cameraClosed && framingClosed) {
                 stoppedState=(failed?state:"Stopped")+framingState;
                 current=null;
             }
         }
+        // A late SDK response can finish releasing controls without keeping camera/network open.
+        if(framingClosed) thread.quitSafely();
     }
     @Override public IBinder onBind(Intent intent){return null;}
 }

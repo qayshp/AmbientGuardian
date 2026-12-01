@@ -217,7 +217,7 @@ public final class ClockActivity extends Activity {
         stopping = CaptureService.isActive();
         startingUntil = 0;
         preview.hide();
-        stopService(new Intent(this, CaptureService.class));
+        startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
         refreshNow();
     }
 
