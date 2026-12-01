@@ -55,3 +55,27 @@ Every frame received after Back belonged to the same session as the preview on t
 A 15.5-second repeat on the second Fire logged tablet-side age and request time separately. All 16 clock-screen reads succeeded and returned 13 distinct frames. The largest age bound was 1,643 ms, comprising 456 ms of age at the source plus 1,187 ms for the full request. The first trial did not record these components separately, so its 2,324 ms maximum cannot be attributed to either one.
 
 Normal Stop released the camera on both tablets. Both were left showing the original Day Clock 5.02, with the original camera permissions restored and GuardianClock installed alongside it. Only timing, geometry and test outcomes were retained.
+
+### Three-device GuardianClock 30-minute run
+
+The two Fire 7 tablets and the Portal Go ran the same GuardianClock APK side by side with Day Clock 5.02. On each device, Start opened the front camera and Back returned to the clock face. The shared 1,800-second measurement window began after all three had shown their clock face and supplied a live frame. The computer polled each authenticated snapshot endpoint over its private connection every two seconds. Independent readers checked the displayed clock against Android time every 12 seconds on the first Fire and every 15 seconds on the second Fire and Portal. Device-time reads bracketed each UI observation to handle minute changes during the check.
+
+A poll qualified as a new, fresh frame when the sequence and capture timestamp advanced, the JPEG dimensions and time basis matched the device, and its age upper bound at the computer was at most two seconds. The bound includes the full request duration. The Fire timestamps begin at image delivery to Android. The Portal timestamps begin at the sensor. The Fires delivered 640 × 480 images and the Portal delivered 1280 × 720. The test used camera and clock measurements only, with images discarded in memory.
+
+**Clock continuity.** All three displayed each of the 31 minute labels from 1:22 through 1:52 p.m. Pacific on December 1, including both partial minutes. The shared window ran from 1:22:04 to 1:52:04. No successfully read clock showed an incorrect minute. Including a final extra read on each device, the clock observations succeeded on 148/151 checks on the first Fire, 116/121 on the second, and 121/121 on the Portal. Other checks returned observer errors. Four separate foreground and display-power samples also found GuardianClock visible and the screen on across all three devices.
+
+| Device | JPEGs received / 900 planned polls | New and within 2 seconds | Age bound p50 / p95 / max | Longest gap between new, fresh receipts | Published JPEGs/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First Fire | 888 | 868 (96.4%) | 708.5 / 1,495 / 2,406 ms | 10.07 s | 0.97 |
+| Second Fire | 892 | 861 (95.7%) | 788 / 1,656 / 2,752 ms | 8.14 s | 0.97 |
+| Portal Go | 895 | 895 (99.4%) | 489 / 687 / 1,298 ms | 6.73 s | 3.72 |
+
+Each device kept one source session and its sequence and timestamps never went backward. **Every one of the 180 fixed ten-second intervals contained a new, fresh frame received from each device.** The age percentiles cover successful responses (nearest-rank p95). Counts use the scheduled request start. The last qualifying response from the second Fire arrived 175 ms past the end, leaving 860 new, fresh receipts for it strictly inside the window. The interval and gap calculations use receipt times strictly inside the window.
+
+Five scheduled polls on the first Fire were skipped by the sampler. Seven requests failed on the first Fire, eight on the second, and five on the Portal. Of the delivered images, the first Fire had 10 repeat reads and 10 over the age bound. The second had 11 repeats and 20 over the bound. All received Portal frames qualified. A gap between receipts can straddle the boundary between two ten-second intervals.
+
+![New camera frames per minute during the 30-minute clock test](guardianclock-30min.png)
+
+[Download the per-minute clock and frame counts](guardianclock-30min.csv)
+
+**Resource and shutdown checks.** GuardianClock's sampled process memory across four common checkpoints was 31–35 MiB PSS on the first Fire, 25–37 MiB on the second and 60–61 MiB on the Portal. The Fire battery sensors ranged from 33–35°C and 32–34°C respectively. Normal Stop released GuardianClock's camera on each device. The Fires returned to Day Clock. The Portal returned to its GuardianClock face, restored the original automatic framing mode, and retained its separate stock camera client. Day Clock and GuardianClock remained installed on all three devices with their camera permissions restored to baseline.
