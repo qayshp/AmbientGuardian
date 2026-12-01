@@ -16,7 +16,7 @@
     <string name="starting_camera">Starting camera…</string>
     <string name="stopping_camera">Stopping camera…</string>
     <string name="waiting_for_frame">Waiting for a fresh frame</string>
-    <string name="preview_age">Preview · %1$.1f s since capture or delivery</string>
+    <string name="fresh_frame">Live preview · frame less than 2 seconds old</string>
     <string name="unreadable_frame">The current frame could not be displayed</string>
     <string name="permission_required">Allow the camera and its notification to start capture.</string>
     <string name="camera_start_failed">Camera access is unavailable. Start it again from this screen.</string>

@@ -2,15 +2,20 @@ package com.qayshp.ambientguardian.clock;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -33,12 +38,25 @@ public final class ClockActivity extends Activity {
     private long renderedMinute = Long.MIN_VALUE;
     private boolean controlsVisible, resumed, stopping;
     private long startingUntil;
+    private final BroadcastReceiver timeChanged = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            renderedMinute = Long.MIN_VALUE;
+            if (!controlsVisible) refreshNow();
+        }
+    };
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             if (!resumed) return;
-            render();
-            ui.postDelayed(this, controlsVisible ? 250 : 1000 - System.currentTimeMillis() % 1000);
+            boolean active = CaptureService.isActive();
+            render(active);
+            boolean pending = startingUntil > SystemClock.elapsedRealtime() || stopping;
+            if (controlsVisible) {
+                if (active || pending) ui.postDelayed(this, 250);
+            } else {
+                long toMinute = 60000 - System.currentTimeMillis() % 60000;
+                ui.postDelayed(this, active || pending ? Math.min(2000, toMinute) : toMinute);
+            }
         }
     };
 
@@ -46,6 +64,17 @@ public final class ClockActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.clock_activity);
+        View root = findViewById(R.id.clock_root);
+        // Portal Go's unreported Control Center intercepts the bottom 25 px at 160 dpi.
+        int portalClearance = PortalFraming.isSupportedDevice()
+                ? Math.round(32 * getResources().getDisplayMetrics().density) : 0;
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            int bottom = Math.max(portalClearance, insets.getSystemWindowInsetBottom());
+            if (Build.VERSION.SDK_INT >= 29) bottom = Math.max(bottom, insets.getSystemGestureInsets().bottom);
+            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), bottom);
+            return insets.consumeSystemWindowInsets();
+        });
         clockPane = findViewById(R.id.clock_pane);
         cameraPane = findViewById(R.id.camera_pane);
         time = findViewById(R.id.clock_time);
@@ -53,6 +82,14 @@ public final class ClockActivity extends Activity {
         date = findViewById(R.id.clock_date);
         daypart = findViewById(R.id.clock_daypart);
         cameraStatus = findViewById(R.id.camera_status);
+        // Sampling diagnostics is read-only. Updating a description on each camera callback
+        // would send accessibility-change events even when the visible status stays the same.
+        cameraStatus.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setContentDescription(CaptureService.status());
+            }
+        });
         entry = findViewById(R.id.camera_entry);
         start = findViewById(R.id.camera_start);
         stop = findViewById(R.id.camera_stop);
@@ -76,16 +113,23 @@ public final class ClockActivity extends Activity {
         }
         clockPane.setVisibility(show ? View.GONE : View.VISIBLE);
         cameraPane.setVisibility(show ? View.VISIBLE : View.GONE);
+        refreshNow();
+    }
+
+    private void refreshNow() {
         ui.removeCallbacks(refresh);
         if (resumed) refresh.run();
     }
 
-    private void render() {
-        boolean active = CaptureService.isActive();
+    static void setTextIfChanged(TextView view, CharSequence text) {
+        if (!TextUtils.equals(view.getText(), text)) view.setText(text);
+    }
+
+    private void render(boolean active) {
         if (!active) stopping = false;
         if (active) startingUntil = 0;
         if (!controlsVisible) {
-            entry.setText(active ? R.string.camera_enabled : R.string.camera_controls);
+            setTextIfChanged(entry, getText(active ? R.string.camera_enabled : R.string.camera_controls));
             long wallTime = System.currentTimeMillis();
             String currentZone = TimeZone.getDefault().getID();
             if (!currentZone.equals(zoneId)) {
@@ -97,35 +141,41 @@ public final class ClockActivity extends Activity {
             long minute = Math.floorDiv(wallTime, 60000);
             if (renderedMinute != minute) {
                 Date now = new Date(wallTime);
-                time.setText(face.time.format(now));
-                weekday.setText(face.weekday.format(now));
-                date.setText(face.date.format(now));
-                daypart.setText(face.daypart.format(now));
+                setTextIfChanged(time, face.time.format(now));
+                setTextIfChanged(weekday, face.weekday.format(now));
+                setTextIfChanged(date, face.date.format(now));
+                setTextIfChanged(daypart, face.daypart.format(now));
                 renderedMinute = minute;
             }
             return;
         }
         boolean starting = startingUntil > SystemClock.elapsedRealtime();
-        start.setEnabled(!active && !starting && !stopping);
-        stop.setEnabled(active || starting);
+        boolean canStart = !active && !starting && !stopping;
+        boolean canStop = active || starting;
+        if (start.isEnabled() != canStart) start.setEnabled(canStart);
+        if (stop.isEnabled() != canStop) stop.setEnabled(canStop);
         String status = CaptureService.status();
-        cameraStatus.setContentDescription(status);
+        setTextIfChanged(cameraStatus, statusLabel(status, active, starting));
+        if (active && !stopping) preview.update();
+        else preview.hide();
+    }
+
+    private CharSequence statusLabel(String status, boolean active, boolean starting) {
         if (status.startsWith("Camera unavailable") || status.startsWith("Stopped\n")) {
             String firstLine = status.split("\n", 2)[0];
             String label = "Stopped".equals(firstLine) ? getString(R.string.camera_stopped) : firstLine;
             if (status.contains("restoration unverified:")) label += getString(R.string.restore_unconfirmed);
             else if (status.contains("restored:")) label += getString(R.string.restore_verified);
-            cameraStatus.setText(label);
-        } else if (stopping || status.startsWith("Stopping camera")) cameraStatus.setText(R.string.stopping_camera);
-        else if (starting) cameraStatus.setText(R.string.starting_camera);
-        else if (!active) cameraStatus.setText(R.string.camera_stopped);
-        else if (status.contains("Portal framing") && !status.contains("confirmed=true"))
-            cameraStatus.setText(R.string.waiting_for_wide);
-        else if (status.startsWith("Waiting for full camera geometry")) cameraStatus.setText(R.string.waiting_for_geometry);
-        else if (status.startsWith("Opening front camera")) cameraStatus.setText(R.string.starting_camera);
-        else cameraStatus.setText(status.contains("confirmed=true") ? R.string.camera_on_wide : R.string.camera_on);
-        if (active && !stopping) preview.update();
-        else preview.hide();
+            return label;
+        }
+        if (stopping || status.startsWith("Stopping camera")) return getText(R.string.stopping_camera);
+        if (starting) return getText(R.string.starting_camera);
+        if (!active) return getText(R.string.camera_stopped);
+        if (status.contains("Portal framing") && !status.contains("confirmed=true"))
+            return getText(R.string.waiting_for_wide);
+        if (status.startsWith("Waiting for full camera geometry")) return getText(R.string.waiting_for_geometry);
+        if (status.startsWith("Opening front camera")) return getText(R.string.starting_camera);
+        return getText(status.contains("confirmed=true") ? R.string.camera_on_wide : R.string.camera_on);
     }
 
     private void requestCamera() {
@@ -160,7 +210,7 @@ public final class ClockActivity extends Activity {
         } catch (SecurityException | IllegalStateException e) {
             Toast.makeText(this, R.string.camera_start_failed, Toast.LENGTH_LONG).show();
         }
-        render();
+        refreshNow();
     }
 
     private void stopCamera() {
@@ -168,7 +218,7 @@ public final class ClockActivity extends Activity {
         startingUntil = 0;
         preview.hide();
         stopService(new Intent(this, CaptureService.class));
-        render();
+        refreshNow();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -191,11 +241,15 @@ public final class ClockActivity extends Activity {
         super.onResume();
         resumed = true;
         renderedMinute = Long.MIN_VALUE;
-        refresh.run();
+        IntentFilter changes = new IntentFilter(Intent.ACTION_TIME_CHANGED);
+        changes.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        registerReceiver(timeChanged, changes);
+        refreshNow();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        unregisterReceiver(timeChanged);
         ui.removeCallbacks(refresh);
         preview.hide();
         super.onPause();

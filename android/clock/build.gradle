@@ -19,6 +19,7 @@ android {
         srcDirs 'src/main/java', '../node/src/main/java', '../node/src/portal/java', '../shared/java'
         exclude '**/SettingsActivity.java'
     }
+    testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
         maxHeapSize = '768m'

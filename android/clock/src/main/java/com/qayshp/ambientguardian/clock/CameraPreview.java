@@ -8,6 +8,8 @@ import android.graphics.drawable.Drawable;
 import android.media.ExifInterface;
 import android.os.Handler;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.TextView;
 import com.qayshp.ambientguardian.node.CaptureService;
@@ -24,7 +26,10 @@ final class CameraPreview {
     private final TextView status;
     private final Handler ui;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
-    private final Runnable expire = this::clear;
+    private final Runnable expire = () -> {
+        clear();
+        showStatus(R.string.waiting_for_frame);
+    };
     private byte[] attempted;
     private CaptureService.PreviewFrame displayed;
     private Decoded decoded;
@@ -35,7 +40,12 @@ final class CameraPreview {
         this.view = view;
         this.status = status;
         this.ui = ui;
-        view.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> describeRenderedFrame());
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setContentDescription(describeRenderedFrame());
+            }
+        });
     }
 
     void update() {
@@ -43,13 +53,11 @@ final class CameraPreview {
         long now = SystemClock.elapsedRealtime();
         if (frame == null || now - frame.captureMs >= MAX_AGE_MS) {
             clear();
-            status.setText(R.string.waiting_for_frame);
+            showStatus(R.string.waiting_for_frame);
             return;
         }
         if (displayed != null) {
-            long age = Math.max(0, now - displayed.captureMs);
-            if (age >= MAX_AGE_MS) clear();
-            else status.setText(view.getResources().getString(R.string.preview_age, age / 1000.0));
+            if (now - displayed.captureMs >= MAX_AGE_MS) expire.run();
         }
         if (decoding || attempted == frame.jpeg) return;
         attempted = frame.jpeg;
@@ -68,33 +76,33 @@ final class CameraPreview {
                         || remaining <= 0) return;
                 if (completed == null) {
                     clear();
-                    status.setText(R.string.unreadable_frame);
+                    showStatus(R.string.unreadable_frame);
                     return;
                 }
                 ui.removeCallbacks(expire);
                 view.setImageBitmap(completed.bitmap);
                 displayed = frame;
                 decoded = completed;
-                describeRenderedFrame();
                 ui.postDelayed(expire, remaining);
-                status.setText(view.getResources().getString(R.string.preview_age,
-                        Math.max(0, SystemClock.elapsedRealtime() - frame.captureMs) / 1000.0));
+                showStatus(R.string.fresh_frame);
             });
         });
     }
 
-    private void describeRenderedFrame() {
+    private CharSequence describeRenderedFrame() {
+        String label = view.getResources().getString(R.string.preview_description);
         Drawable drawable = view.getDrawable();
-        if (displayed == null || drawable == null) return;
+        if (displayed == null || drawable == null || SystemClock.elapsedRealtime() - displayed.captureMs >= MAX_AGE_MS)
+            return label;
         // Bounds are relative to this ImageView. FIT_CENTER has no crop and no reflection.
         RectF bounds = new RectF(drawable.getBounds());
         view.getImageMatrix().mapRect(bounds);
         bounds.offset(view.getPaddingLeft(), view.getPaddingTop());
-        view.setContentDescription(String.format(Locale.ROOT,
+        return String.format(Locale.ROOT,
                 "%s: sequence=%d captureMs=%d encoded=%dx%d oriented=%dx%d rotation=%d viewport=%dx%d fit=%.2f,%.2f,%.2f,%.2f",
-                view.getResources().getString(R.string.preview_description), displayed.sequence, displayed.captureMs,
+                label, displayed.sequence, displayed.captureMs,
                 decoded.width, decoded.height, decoded.bitmap.getWidth(), decoded.bitmap.getHeight(), decoded.degrees,
-                view.getWidth(), view.getHeight(), bounds.left, bounds.top, bounds.right, bounds.bottom));
+                view.getWidth(), view.getHeight(), bounds.left, bounds.top, bounds.right, bounds.bottom);
     }
 
     // This producer emits upright or quarter-turned, unmirrored JPEGs. Read the file tag
@@ -133,16 +141,19 @@ final class CameraPreview {
     }
 
     void hide() {
-        generation++;
+        if (decoding && attempted != null) generation++;
         attempted = null;
         clear();
-        status.setText("");
+        ClockActivity.setTextIfChanged(status, "");
+    }
+
+    private void showStatus(int message) {
+        ClockActivity.setTextIfChanged(status, view.getResources().getText(message));
     }
 
     private void clear() {
         ui.removeCallbacks(expire);
-        view.setImageDrawable(null);
-        view.setContentDescription(view.getResources().getString(R.string.preview_description));
+        if (view.getDrawable() != null) view.setImageDrawable(null);
         displayed = null;
         decoded = null;
     }
