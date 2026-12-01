@@ -38,3 +38,20 @@ Physical testing exposed defects that the clock-format tests missed. The first d
 **Final physical build.** The usual center taps opened Camera, started capture, returned to the clock and stopped capture. The controls ended above the Portal's bottom gesture strip. Four displayed bitmap sequences matched authenticated snapshots by sequence, capture time and orientation. Each complete 1280 × 720 image fit inside a 1280 × 670 viewport with approximately 44 pixels of margin on each side. The independent computer client made 76 successful requests. Its 65 fast preview requests returned 29 distinct frames. After Back, all 11 requests returned new frames from the same session across a natural minute change. The clock-screen frame age upper bound at the computer was 447 ms median and 693 ms maximum.
 
 The displayed date and weekday matched device time. The revised wording read “in the afternoon” after the noon minute. The original Day Clock 5.02 was opened and checked, then GuardianClock was returned to the foreground with camera permission revoked and the camera released. The final sideloaded debug APK SHA-256 was `8d6b4965145b287dd9c45ca2dee0580f616de1c102f2a0af558e4f168b519256`. This was a short functional check on one Portal. [Implementation](../android/clock/) · [Android workflow for the tested source](https://github.com/qayshp/AmbientGuardian/actions/runs/46742632750)
+
+### GuardianClock on both Fire 7 tablets
+
+Two distinct Fire 7 tablets (KFMUWI, API 28) ran the same APK tested on the Portal. On each tablet, the operator flow opened Camera, started capture, returned to the clock through an actual minute change, then stopped capture. The foreground clock showed the correct local time, weekday and date. Both tablets used their front camera (ID 1) and published 640 × 480 JPEGs at approximately one per second. The underlying camera delivered about 15 YUV images per second.
+
+On each Fire, three different frames actually drawn in the preview matched the independently fetched JPEG by sequence, capture timestamp, dimensions and orientation. Each complete 4:3 image fit inside the 1024 × 430 preview with equal 225-pixel side margins. The Fire display applied zero rotation in the mounted landscape orientation. On both tablets, sampled camera-driver requests and results reported the entire 1600 × 1200 active sensor area. One driver observation on the second Fire lacked a result crop. Every available crop covered the full active area.
+
+| Tablet | Preview reads / distinct frames | Reads after Back / distinct frames | Median / maximum age bound after Back | Failed reads in the trial |
+| --- | ---: | ---: | ---: | ---: |
+| First Fire | 55 / 13 | 47 / 41 | 772 / 1,854 ms | 0 |
+| Second Fire | 48 / 11 | 50 / 43 | 809 / 2,324 ms | 1 |
+
+Every frame received after Back belonged to the same session as the preview on that tablet. Both the sequence numbers and the JPEG contents changed. The endpoint serves its latest image, so two reads can return the same frame. The age bound adds the computer's full request duration to the age since Android delivered the image. Exposure time was unavailable. The second tablet's failed read was recorded without its phase or cause.
+
+A 15.5-second repeat on the second Fire logged tablet-side age and request time separately. All 16 clock-screen reads succeeded and returned 13 distinct frames. The largest age bound was 1,643 ms, comprising 456 ms of age at the source plus 1,187 ms for the full request. The first trial did not record these components separately, so its 2,324 ms maximum cannot be attributed to either one.
+
+Normal Stop released the camera on both tablets. Both were left showing the original Day Clock 5.02, with the original camera permissions restored and GuardianClock installed alongside it. Only timing, geometry and test outcomes were retained.

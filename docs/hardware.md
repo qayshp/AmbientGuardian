@@ -8,6 +8,8 @@ A **second physical Fire 7** subsequently joined the test set. Its LAN and Tails
 
 The same tablet also ran the ARM lab APK downloaded from [the GitHub Actions build](https://github.com/qayshp/AmbientGuardian/actions/runs/46505871363). NanoDet reported a person on 2/2 evaluations of the public upright-person photograph and on 0/2 of the cat photograph. The synthetic NV21 crop/chroma and EXIF orientation checks passed. The lab has no camera permission. It was removed after the checks, and Day Clock was confirmed visible. These repeated evaluations cover two distinct photos.
 
+Both physical Fire tablets subsequently passed the integrated GuardianClock check. Each showed the entire 640 × 480 front-camera feed and kept publishing new frames across a displayed minute change after leaving the preview. Day Clock 5.02 was restored to the foreground on each. [Fire preview and freshness measurements](experiments.md#guardianclock-on-both-fire-7-tablets)
+
 | Device property | Amazon Fire | Meta Portal Go |
 |---|---|---|
 | Model / board | KFMUWI, mustang, MT8163 | PortalGo, terry, QCS605 |
