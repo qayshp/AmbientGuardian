@@ -110,3 +110,28 @@ Both Fire tablets served the same walking-person JPEG every 500 ms over separate
 All accepted results detected the walking person. The two-second test skipped four nominal slots per source and recorded no failed or stale pulls. At one second, each stream had one failed pull. The lab's skip counter also counts overdue slots after its final iteration, so the counter and failed pulls need not sum to the nominal denominator. The age includes fixture publication, transport, decoding and inference. At the two-second cadence, p95 request time alone was 1,063 ms on the first leg and 1,457 ms on the second. Sequential requests let delays on one leg postpone the other.
 
 Local inference on each Fire made more scheduled two-second checks than this two-stream relay. The Portal had the lower model processing latency. The next routing experiment should use a deadline and a one-frame limit per source, then measure whether independent requests or the direct Wi-Fi transport improve offload reliability. Automatic selection should consider usable results on deadline and clock responsiveness. Model load is one input. A paired Portal should also have capacity at the chosen cadence before the Fire offloads. Report unknown if the local and paired paths are unavailable.
+
+### Live capture and person detection at a two-second cadence
+
+An attended trial ran each front camera and the same one-thread NanoDet lab on its own device for 60 seconds, with the GuardianClock face visible. The local lab used the camera service's authenticated loopback endpoint. The two Fires continued publishing from the same camera sessions for the following Portal offload phase. Their local labs had stopped by then. The Portal ran the two-input lab with its own GuardianClock camera released.
+
+Each source had 30 nominal checks at a two-second cadence. A result counted as usable if it was fresh and could report presence or absence. The limit was two seconds of conservative age at the end of analysis, including the full request and processing time. Fire's age starts at Android image delivery. Portal's age starts at the sensor.
+
+| Local device | Usable / 30 | Stale | Request plus processing p50 / p95 | Result age bound p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| First Fire | 23 | 7 | 1,180 / 1,243 ms | 1,791 / 2,238 ms |
+| Second Fire | 22 | 8 | 1,194 / 1,275 ms | 1,796 / 2,138 ms |
+| Portal Go | 30 | 0 | 285 / 299 ms | 582 / 706 ms |
+
+All 30 local inference attempts completed on each device, with zero transport failures, repeated frames or skipped slots. Sampled YUV rates were about 15 fps on the Fires and 29.6 fps on the Portal. The Fire camera services publish about one JPEG per second, leaving some images close to a second old by the time the lab fetches them. Median local requests took 40–43 ms on the Fires. These polls had no network transfer. The Fire lab processes each used about 60% of one core and the Portal lab used 14.5%.
+
+| Live input processed by Portal | Usable / 30 | Request plus processing p50 / p95 | Result age bound p50 / p95 |
+| --- | ---: | ---: | ---: |
+| First Fire | 30 | 460 / 850 ms | 1,175 / 1,757 ms |
+| Second Fire | 30 | 392 / 721 ms | 1,120 / 1,581 ms |
+
+The host relayed both encrypted ADB connections. The Portal independently authenticated both Fire endpoints and processed the streams sequentially at the same two-second target for one minute. It recorded zero stale results, duplicates, transport failures or skipped slots, and its lab used 27.8% of one CPU core. The Portal's camera was off for this phase. Each screen showed a minute change during offload. The visible time matched all 6 checks on each Fire and all 5 checks on Portal. Sequential polling missed some slots in the earlier public-fixture trial, so this one-minute pass demonstrates feasibility under the measured connection conditions. All analysis ran on the devices and the trial saved only aggregate measurements.
+
+NanoDet processing plus request time was about 0.4–0.5 seconds median per Fire feed on the Portal. On the Fires it was about 1.2 seconds. The latest JPEG sometimes spent enough time waiting before a local poll that the result exceeded two seconds. A local analyser that starts on new frame publication, or samples around the next expected publication, could recover part of that budget. Verify the effect before using the measured local miss rate as a hardware cutoff.
+
+The scenes were unlabelled. During offload the detector flagged a person in 29/30 first Fire results and 13/30 second Fire results. The local first Fire flagged 10/23, the Portal's own camera flagged 0/30, and the second Fire's local logger omitted its count. These phases used different live frames without an independent presence label, so the counts cannot measure accuracy or compare model agreement. Camera permissions were restored afterward. The Fires returned to Day Clock, and the Portal returned to GuardianClock with its original automatic framing and stock camera client. Both clock apps remain installed.
