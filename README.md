@@ -1,12 +1,29 @@
 # AmbientGuardian
 
-Giving old devices a new purpose in caring for people.
+AmbientGuardian is an experimental home monitoring system for repurposed Android devices. The goal is to give a caregiver useful signals about where a person was recently seen, when they may have moved to another room, and whether a visible person appears to have stayed still for an extended time or may be at floor level.
 
-Local-first ambient awareness and assistive monitoring using repurposed Android devices and distributed computer vision. This private feasibility project investigates whether an orientation clock can also provide a useful visible-person signal.
+The target is to run on devices in the home with the internet disconnected. One device can process its own frames or send them to a paired computer or Portal on the home network. The privacy defaults are visible camera controls, a local Stop action, in-memory frames, and no cloud inference, audio recording, facial recognition or recognition of a particular household member. Caregiver notifications are planned as optional local messages containing the event and room label. [Privacy and data handling](docs/privacy.md)
 
-**GuardianClock** is the orientation display. The integrated Android prototype shows the local time, weekday, full date and time of day. Its caregiver view can start the front camera, show the entire delivered frame, and return to the clock during capture. It installs alongside the existing Day Clock. **GuardianNode** supplies capture; **GuardianHub** runs person detection and reports freshness. [Build and try GuardianClock](android/#guardianclock-prototype)
+## What exists today
 
-The initial scope is visible people and sensor health. A negative detection in a usable image describes the detector's output for that image. Missing frames, failed inference and unavailable monitoring require an explicit unknown state. Care decisions and automatic emergency notifications are outside this prototype.
+**GuardianClock** displays the time and date and starts a front-camera session from its camera controls. The full delivered frame is available in the preview. Capture can continue with the clock face visible. GuardianClock installs alongside Day Clock. **GuardianNode** supplies the capture service. **GuardianHub** runs person detection on a computer or in the Android lab, including on a Portal receiving Fire feeds. [Android setup](android/#guardianclock-prototype) · [Architecture](docs/architecture.md)
+
+The current system reports a visible-person result and the health and freshness of each camera observation. It distinguishes **no person detected** in a usable frame from **unknown** when the view or feed cannot support a result. Room transitions, person-specific stillness, live floor-level recognition and caregiver notifications are project goals. The pose prototype classifies selected still photos on a computer. The care use case remains a supervised feasibility study. [Observation protocol](protocol/) · [Pose experiment](experiments/pose/)
+
+## Current evidence
+
+| Tested | Observed |
+|---|---|
+| Clock, preview and capture on two Fire 7 tablets and a Portal Go | All three displayed each minute during one shared 30-minute test. Every fixed ten-second interval contained a fresh frame from each device. Some individual polls missed the two-second age bound. Day Clock remained installed. [Three-device run](docs/experiments.md#three-device-guardianclock-30-minute-run) |
+| Live NanoDet at a two-second cadence, one minute per configuration | Local detection returned 23/30 and 22/30 usable, fresh results on the Fires and 30/30 on the Portal. With the Portal's own app camera off, its lab returned 30/30 per Fire feed over the private computer-assisted relay. An earlier dual-input fixture trial missed polls over the same kind of relay. [Live and fixture benchmarks](docs/benchmarks.md#person-detection-with-guardianclock-visible) |
+| Lights-off spot check | All 12 frames on each Fire had too little contrast to assess, so both returned unknown. The Portal reported no person in 12 usable frames. The spot check had no independent occupancy labels. [Low-light check](docs/experiments.md#attended-lights-off-presence-check) |
+| Scene and posture controls | NanoDet detected people in selected public photos, missed a small seated person in an annotated clip, and flagged a person displayed on a simulated TV. The separate photo pose experiment distinguished some seated and upright examples and returned inconclusive when it lacked usable evidence. [Scene results](docs/semantic-tests.md) · [Pose results](experiments/pose/) |
+
+## What to build next
+
+Start with a **two-room supervised pilot**. Check coverage of the usual chair, doorway and floor in ordinary lighting and with the lights off. Have an observer label where one consenting adult is, when they cross rooms, and when they leave camera coverage. The first dashboard should show the current room evidence, its age, and an explicit unknown state. Repeated, fresh evidence from the destination can support a room change. Conflicting views or a blind spot should leave the state unresolved.
+
+Run candidate events in the local dashboard before enabling notifications. Build visible stillness and possible floor-level posture as separate events. Qualify both with continuous usable evidence and test ordinary seated rest, movement behind furniture and intentional floor-level activities. Send a local **please check** notice only after measuring false alerts, missed events, delivery delay and recovery with the intended placement and lighting. Repeat the pilot with the internet disconnected and the home network intact. [Pilot roadmap and acceptance checks](docs/roadmap.md)
 
 ## Try it without a camera
 
@@ -20,13 +37,13 @@ python -m venv .venv
 
 One fixture source advances its sequence, the other freezes. The window differentiates a reported person, a fresh negative and unavailable monitoring. Close it to stop. For a bounded terminal demonstration use `python -m hub.guardianhub --demo --activity --count 5` with the same environment. [Computer setup and longer soak](hub/) · [Android build, deploy, benchmark and rollback](android/)
 
-The [private feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) provides the two Android debug APKs installed on the test devices. GuardianNode provides the small capture service. GuardianHub Lab provides the native inference and fixture tools. Day Clock 5.02 provided the clock display for those tests. The integrated GuardianClock prototype is available from the Android workflow and source.
+The private feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
 
 ![Actual GuardianHub fixture window showing a fresh detection and a stale source](hub/diagnostics-public.png)
 
 ## Test a change
 
-The [GuardianHub photo workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/guardianhub.yml) runs the host suite on Linux and Windows. Its job summary shows HOG and NanoDet results for the public photographs and synthetic variants. Experimental pose checks cover seated, standing and inconclusive examples. The [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml) builds the debug applications and tests the Android implementation. The hosted jobs use public fixtures and generated images. [Supervised field-test plan](docs/roadmap.md)
+The GuardianHub photo workflow runs the host suite on Linux and Windows. Its job summary shows HOG and NanoDet results for public photographs and synthetic variants. Experimental pose checks cover seated, standing and inconclusive examples. The Android workflow builds the debug applications and tests the Android implementation. The hosted jobs use public fixtures and generated images. [GuardianHub photo workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/guardianhub.yml) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
 
 With the host dependencies installed, run the same checks from the repository root.
 
@@ -37,21 +54,14 @@ python -m experiments.pose.models
 python -m experiments.pose.regression --tiles
 ```
 
-## Current evidence
+## Project records
 
-The **Fire 7 front camera ran alongside Day Clock in two brief attended trials**. In the 30-second repeat, the volunteer was asked to remain standing in place. GuardianHub received fresh 640 × 480 frames on all 15 polls, and NanoDet reported a person on every frame, including the first.
-
-The first trial yielded 30 fresh results, with 23 negatives and seven positives. Its first five were negative while the volunteer reported standing in view. The volunteer reported stepping out at the operator’s cue. There is no frame-level timestamp for the exit. No one inspected an image in either Fire trial. The next supervised check will establish the Fire's framing, especially chair and floor coverage. Empty-room behavior and long-duration Fire camera operation remain unverified. [Supervised framing check](docs/roadmap.md)
-
-The **Portal Go delivered 10 distinct fresh frames in 10 polls** during a 20-second attended test with GuardianNode's caregiver activity in the foreground. After the volunteer confirmed readiness, the private computer's NanoDet reported a person on every frame, including the first. GuardianNode used camera 0 while the Portal's stock AI client was active on camera 1. In the earlier test alongside Day Clock, Android reported the camera disabled and all 15 polls were unavailable. The cause of that difference is unresolved. Capture ended and Day Clock was restored. The integrated GuardianClock prototype uses a single foreground activity for the clock and camera preview. [Portal experiment](docs/roadmap.md#portal-clock-and-camera-coexistence) · [Device experiments](docs/device-experiments.md)
-
-Both devices ran local NanoDet on CPU. In a 30-minute direct Wi-Fi test with public photographs, the Portal ran GuardianHub on the Fire fixture and its own independent fixture while Day Clock stayed foreground. Out of 900 two-second slots per source, it produced 875 fresh remote results and 899 fresh local results. The computer handled pairing and session control. Public photos and annotated video also show that NanoDet can find a seated reader, miss a much smaller stationary person, and detect a pictured person on a simulated screen. [Comparative results and role decisions](docs/benchmarks.md)
-
-| Project record | Contents |
+| Record | Contents |
 |---|---|
-| [Research](docs/research.md) | Candidate releases, licensing, Portal native signal, capture, detection and pose alternatives |
+| [Roadmap](docs/roadmap.md) | Room coverage, labeled trials, event logic and local caregiver notifications |
 | [Architecture](docs/architecture.md) and [protocol](protocol/) | Component roles, transport, polling, stale frames, health and experimental activity |
-| [Hardware](docs/hardware.md) and [device experiments](docs/device-experiments.md) | Verified devices, private-network topology, clock probes and release trial |
-| [Experiment log](docs/experiments.md) and [benchmark details](docs/host-benchmarks.md) | Reproducible tests, failures and timing boundaries |
+| [Hardware](docs/hardware.md) and [device experiments](docs/device-experiments.md) | Verified devices, private-network topology, clock probes and release trials |
+| [Experiment log](docs/experiments.md), [device benchmarks](docs/benchmarks.md) and [computer benchmarks](docs/host-benchmarks.md) | Reproducible tests, failures and timing boundaries |
 | [Scene results](docs/semantic-tests.md) | Whole-body, seated, mobility-aid, occlusion and screen examples |
 | [Privacy](docs/privacy.md) | Consent, credentials, data lifetime and stopping monitoring |
+| [Research](docs/research.md) | Candidate releases, licensing, Portal native signal, capture, detection and pose alternatives |

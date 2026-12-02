@@ -79,3 +79,9 @@ Five scheduled polls on the first Fire were skipped by the sampler. Seven reques
 [Download the per-minute clock and frame counts](guardianclock-30min.csv)
 
 **Resource and shutdown checks.** GuardianClock's sampled process memory across four common checkpoints was 31–35 MiB PSS on the first Fire, 25–37 MiB on the second and 60–61 MiB on the Portal. The Fire battery sensors ranged from 33–35°C and 32–34°C respectively. Normal Stop released GuardianClock's camera on each device. The Fires returned to Day Clock. The Portal returned to its GuardianClock face, restored the original automatic framing mode, and retained its separate stock camera client. Day Clock and GuardianClock remained installed on all three devices with their camera permissions restored to baseline.
+
+## December 2, 2026
+
+### Attended lights-off presence check
+
+The operator reported that the lights were off. Each device ran a local presence check for 24 seconds with a two-second polling interval and a two-second freshness limit. Each Fire received 12 timely frames. The image-quality check rejected all 12 before NanoDet ran, yielding 12 unknowns per tablet. On the Portal all 12 frames passed the check and NanoDet returned 12 usable negatives. Actual occupancy in each view was unverified. No room image was retained. Capture stopped on all three devices and the original Day Clock displays were restored. [Interpretation and privacy](privacy.md)

@@ -18,13 +18,26 @@
 | Configuration | Data path and tradeoff |
 |---|---|
 | Local | An on-device detector consumes the camera node's loopback snapshot or a public fixture. No network image transfer is needed. Native model/clock/camera memory pressure must be measured together. |
-| Portal hub | The Portal accepts its own loopback node and pulls the Fire independently. The baseline transport uses a host-mediated private tunnel. The direct Wi-Fi trial uses a computer for setup but carries application data directly between devices. See benchmarks for the verified modes. |
+| Portal hub | The Portal lab can analyze its own loopback source, or poll two Fire sources in turn. With its own camera stopped, it processed 30 fresh observations from each Fire in a 60-second attended trial at a two-second interval per source. That trial used a computer-mediated private tunnel. The separate direct Wi-Fi trial used a computer for setup and carried fixture images directly between devices. |
 | Computer hub | A local computer runs a worker per source. A bearer-authenticated loopback endpoint can be reached via an existing encrypted tunnel, or a suitably configured HTTPS adapter. It requires the computer while monitoring. |
 | Hybrid | The opt-in node checks 24 × 18 luminance samples no more than five times per second. A change of at least 18 luma units in at least 18 cells raises a three-second motion hint. It publishes at startup, then targets 1.5 s intervals while quiet and 0.4 s intervals during change. The host with `--hybrid` polls normally every two seconds and can poll every half second after a fresh motion hint. Whole-room light changes may trigger it. This changes scheduling only. |
 
 The 1.5 s and 0.4 s publication thresholds are minimum elapsed times; actual gaps include time to the next camera callback and encode completion. A source cannot guarantee fresh data when a camera stalls. A person already sitting still is eligible on the first usable image and during quiet checks. The model output means visible in that camera's frame. It carries no identity, posture or medical conclusion.
 
 The computer's optional `--activity` output records an initial observation, subsequent changes in detector state, loss of monitoring and resumption in memory per source. With a node motion hint it can also report elapsed time across fresh positive observations with low scene change. A visible person's small movements can evade this global luminance test, and other objects can trigger it. Walking, human immobility, floor posture and falls remain unclassified.
+
+## Proposed room state and caregiver review
+
+A caregiver would assign each source a room label on the hub and mark the visible floor, chair or bed, and any television or mirror that could produce a misleading detection. Zones would be tied to a verified camera position and framing. Moving the device or changing the crop would require rechecking them. The hub would keep the source and observation age alongside the room label so a caregiver could tell which view supplied the evidence.
+
+| Proposed room observation | Evidence needed before showing it |
+|---|---|
+| Person visible in a named room view | A fresh, usable person detection with a location outside excluded regions. A negative means no detection passed threshold in that view. Unseen parts of the room remain unknown. |
+| Possible room transition | Repeated fresh evidence in the destination after a supported observation in the previous room. Use doorway overlap as a transition area and report the last confirmed room and time separately from current status. A blind interval, conflicting sources or evidence of multiple people can leave the crossing unresolved. The first pilot assumes one consenting volunteer. |
+| Person appears still while visible | Repeated fresh observations of the same visible subject with little measured body movement for a stated duration. Losing sight of the subject, ambiguous association or a sampling gap ends the interval. The existing whole-scene motion hint is insufficient for this decision. |
+| Possible floor-level position | Repeated fresh observations that place the body in the marked floor area, with visible joints or body orientation supporting a low posture. A person sitting in a chair can project into the floor area. Hidden joints, overlapping people or conflicting views should produce an inconclusive result. A floor-level observation alone cannot establish how the person got there. |
+
+After validation, the hub could route a sustained concern to a paired caregiver screen over the authenticated local network. The notice would name the room, observation, duration, last fresh evidence and reason for review. A caregiver could acknowledge it locally. Repeated samples of one continuing condition should update that notice. Loss of monitoring should have its own status and end any claim that the condition is still visible. Today's hub provides an operator display only. These room decisions and caregiver notifications are proposed. [Supervised validation plan](roadmap.md)
 
 ## Freshness and failure
 

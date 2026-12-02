@@ -34,11 +34,17 @@ Every poll produces one object. The diagnostic window retains the most recent on
 | backend | Detector name including execution device, or requested backend on initialization failure |
 | person_visible | true when a fresh usable frame passes the detector threshold, false when no detection passed, null when unknown |
 | confidence, score | Optional calibrated confidence (null in this MVP), and optional uncalibrated backend score. HOG supplies an SVM margin. |
-| posture | null until a tested posture estimator supplies a result |
-| activity | Optional computer-hub extension enabled by `--activity`. Contains a detector-state event on transitions and elapsed seconds of positive observations with a false scene-motion flag. Missing/invalid frames, stream changes and long sampling gaps reset continuity. No external notification is sent. |
+| posture | Both live reference hubs emit null. The separate still-image pose experiment has no live v1 output. |
+| activity | Optional computer-hub extension enabled by `--activity`. Its `event` describes a detector transition. Its `visible_low_scene_change_s` measures elapsed seconds across fresh positive observations with a false scene-motion flag. Missing/invalid frames, stream changes and long sampling gaps reset continuity. |
 | freshness | fresh, stale or unknown |
 | health, error | ok, stale_frame, camera_unavailable, source_unreachable, unusable_frame or model_unavailable and short reason or null. The GUI separately signals a stopped worker. |
 | age_upper_ms, jpeg_bytes | Conservative age bound in milliseconds when available, and JPEG payload length |
 | timings_ms | request includes source processing/transfer/read, decode, preprocess, inference and total processing from request start through result. A backend reports available stages. Sensor exposure and compression require producer instrumentation. |
 
 A successful negative expresses what the model found in a particular frame. The GUI adds locally elapsed time to each displayed age bound, shows unknown once it expires, and closes when the hub is stopped. A separate consumer must also expire results across hub disconnection. A uniformly dark/covered frame may trigger low_contrast. A textured obstruction can pass that heuristic. A worker with a model-loading failure reports unknown without fetching frames. Restart the hub after correcting its runtime/model.
+
+## Scope of a v1 observation
+
+`source_id` identifies one camera. Each observation describes that view at one capture time. If a caregiver assigns the source a room name, a fresh negative still allows a person to be outside the view or missed by the model. Likewise, a positive can come from a person depicted on a screen. The live observation carries no bounding box, body landmarks, calibrated floor zone or person identity. The optional scene-change duration alone cannot establish that a person's body stayed still. [Screen-in-room fixture results](../docs/host-benchmarks.md)
+
+Room-level conclusions and caregiver notifications would belong to a separate hub component. Its proposed inputs include local room and zone configuration and additional visual evidence. A consumer of v1 alone should keep ambiguous posture or floor location unknown and report an expired or failed source as unavailable. The v1 contract defines no room-state or notification messages. [Proposed room state and caregiver review](../docs/architecture.md#proposed-room-state-and-caregiver-review)

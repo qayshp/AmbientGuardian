@@ -1,6 +1,6 @@
 # GuardianClock, GuardianNode and GuardianHub on Android
 
-The dedicated GuardianNode capture APK (`com.qayshp.ambientguardian.node`) contains no model or native library. The larger developer lab (`com.qayshp.ambientguardian.lab`) supplies the on-device GuardianHub, fixture GuardianNode and inference benchmarks. Both preserve the installed orientation clock as GuardianClock. The lab has no camera permission or launcher activity. The capture APK only opens its front camera after a caregiver presses **Start camera** and accepts the ordinary runtime permission. Its notification and settings screen both offer Stop. No boot receiver or automatic restart is configured.
+The dedicated GuardianNode capture APK (`com.qayshp.ambientguardian.node`) contains no model or native library. The developer lab (`com.qayshp.ambientguardian.lab`) supplies on-device GuardianHub inference, fixture streams and benchmarks. GuardianClock is a separate app that embeds the same capture service and installs alongside Day Clock. GuardianClock and GuardianNode open the front camera after **Start camera** and ordinary runtime permission. Both provide Stop in their camera controls and ongoing capture notification. The lab has no camera permission or launcher activity. These prototypes use manual startup. [Room monitoring roadmap](../docs/roadmap.md)
 
 ## GuardianClock prototype
 
