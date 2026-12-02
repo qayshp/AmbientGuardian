@@ -7,12 +7,19 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
 from hub.core import Camera
 from hub.dashboard import Dashboard, DashboardServer, demo_sources, main, private_path, viewer_token
 from hub.guardianhub import detector_for
+
+
+def fixture_observation(sequence):
+    return {"health": "ok", "freshness": "fresh", "person_visible": True, "session": "test",
+            "sequence": sequence, "capture_elapsed_ms": sequence*100,
+            "time_basis": "fixture-production", "age_upper_ms": 25}
 
 
 class DashboardTests(unittest.TestCase):
@@ -113,9 +120,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.dashboard.snapshot(), state)
         self.assertEqual(json.loads(self.path.read_text()), saved)
         poll_round, revs = self.dashboard.state.begin_round({"left", "right"})
-        positive = {"health": "ok", "freshness": "fresh", "person_visible": True,
-                    "session": "test", "sequence": 1, "capture_elapsed_ms": 100,
-                    "time_basis": "fixture-production", "age_upper_ms": 25}
+        positive = fixture_observation(1)
         self.dashboard.state.observe("left", positive, generation=revs["left"], poll_round=poll_round)
         self.dashboard.state.observe("right", dict(positive, person_visible=False), generation=revs["right"],
                                      poll_round=poll_round)
@@ -138,8 +143,7 @@ class DashboardTests(unittest.TestCase):
                 entered.set()
                 if not release.wait(3):
                     raise AssertionError("worker never released")
-                return {"health": "ok", "freshness": "fresh", "person_visible": True, "session": "test",
-                        "sequence": 1, "capture_elapsed_ms": 100, "age_upper_ms": 25}
+                return fixture_observation(1)
 
         with patch("hub.dashboard.detector_for", return_value=object()), patch("hub.dashboard.Camera", SlowCamera):
             poll_round, revs = self.dashboard.state.begin_round({"left"})
@@ -160,6 +164,45 @@ class DashboardTests(unittest.TestCase):
         self.assertIsNone(state["current"]["room"])
         self.assertIsNone(state["last_seen"])
         self.assertEqual(state["sources"][0]["status"], "disabled")
+
+    def test_scheduler_continues_when_peer_exceeds_the_round_deadline(self):
+        entered, release, stop = threading.Event(), threading.Event(), threading.Event()
+        requests = {"left": 0, "right": 0}
+
+        class TestCamera:
+            def __init__(self, name, *args, **kwargs):
+                self.name = name
+
+            def sample(self):
+                requests[self.name] += 1
+                if self.name == "right":
+                    entered.set()
+                    release.wait(3)
+                return fixture_observation(requests[self.name])
+
+        with patch("hub.dashboard.detector_for", return_value=object()), patch("hub.dashboard.Camera", TestCamera), \
+             patch("hub.dashboard.INTERVAL", .10):
+            worker = threading.Thread(target=self.dashboard.poll, args=(stop,), daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    state = self.dashboard.snapshot()
+                    if state["current"]["room"] == "Room A":
+                        break
+                    stop.wait(.005)
+                self.assertEqual(state["current"]["room"], "Room A")
+                self.assertEqual(state["last_seen"]["room"], "Room A")
+                self.assertIn("deadline", state["sources"][1]["reason"])
+                self.assertGreaterEqual(requests["left"], 2)
+                self.assertEqual(requests["right"], 1)
+            finally:
+                stop.set()
+                release.set()
+                worker.join(3)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(self.dashboard.snapshot()["sources"][1]["status"], "unknown")
 
     def test_credentials_and_file_locations(self):
         self.assertEqual(viewer_token(self.dir / "pairing"), self.token)
