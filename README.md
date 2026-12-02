@@ -8,7 +8,11 @@ The target is to run on devices in the home with the internet disconnected. One 
 
 **GuardianClock** displays the time and date and starts a front-camera session from its camera controls. The full delivered frame is available in the preview. Capture can continue with the clock face visible. GuardianClock installs alongside Day Clock. **GuardianNode** supplies the capture service. **GuardianHub** runs person detection on a computer or in the Android lab, including on a Portal receiving Fire feeds. [Android setup](android/#guardianclock-prototype) · [Architecture](docs/architecture.md)
 
-The current system reports a visible-person result and the health and freshness of each camera observation. It distinguishes **no person detected** in a usable frame from **unknown** when the view or feed cannot support a result. Room transitions, person-specific stillness, live floor-level recognition and caregiver notifications are project goals. The pose prototype classifies selected still photos on a computer. The care use case remains a supervised feasibility study. [Observation protocol](protocol/) · [Pose experiment](experiments/pose/)
+The **local room dashboard** shows where a camera last detected a person unambiguously, the local time of that observation, and whether fresh evidence currently supports one room. It shows each device's coverage separately. Caregivers can assign room and device names and choose the sources used in the pilot. It runs in a browser on the computer or through an authorized private connection from another device. The browser receives metadata only. [Dashboard setup](hub/#local-room-dashboard) · [Two-room pilot](docs/two-room-pilot.md)
+
+![Public fixture rehearsal. Both cameras detect a person, so current location is unknown and the dashboard keeps the previous Room A sighting.](docs/room-dashboard-fixture.png)
+
+Room transitions, person-specific stillness, live floor-level recognition and caregiver notifications remain project goals. The pose prototype classifies selected still photos on a computer. The care use case remains a supervised feasibility study. [Observation protocol](protocol/) · [Pose experiment](experiments/pose/)
 
 ## Current evidence
 
@@ -21,7 +25,7 @@ The current system reports a visible-person result and the health and freshness 
 
 ## What to build next
 
-Start with a **two-room supervised pilot**. Check coverage of the usual chair, doorway and floor in ordinary lighting and with the lights off. Have an observer label where one consenting adult is, when they cross rooms, and when they leave camera coverage. The first dashboard should show the current room evidence, its age, and an explicit unknown state. Repeated, fresh evidence from the destination can support a room change. Conflicting views or a blind spot should leave the state unresolved.
+Use the dashboard in a **two-room supervised pilot**. Check coverage of the usual chair, doorway and floor in ordinary lighting and with the lights off. Have an observer label where one consenting adult is, when they cross rooms, and when they leave camera coverage. Compare these labels with the display, including periods when the doorway appears in both views. The dashboard reports sightings. A reliable room-change event still needs validation. [Feature request and pilot scope](https://github.com/qayshp/AmbientGuardian/issues/1)
 
 Run candidate events in the local dashboard before enabling notifications. Build visible stillness and possible floor-level posture as separate events. Qualify both with continuous usable evidence and test ordinary seated rest, movement behind furniture and intentional floor-level activities. Send a local **please check** notice only after measuring false alerts, missed events, delivery delay and recovery with the intended placement and lighting. Repeat the pilot with the internet disconnected and the home network intact. [Pilot roadmap and acceptance checks](docs/roadmap.md)
 
@@ -32,14 +36,12 @@ On the tested Windows ARM64 machine with Python 3.12, run these commands from th
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python -m pip install --only-binary=:all: -r hub/requirements.txt
-.\.venv\Scripts\python -m hub.guardianhub --demo --window
+.\.venv\Scripts\python -m hub.dashboard --demo
 ```
 
-One fixture source advances its sequence, the other freezes. The window differentiates a reported person, a fresh negative and unavailable monitoring. Close it to stop. For a bounded terminal demonstration use `python -m hub.guardianhub --demo --activity --count 5` with the same environment. [Computer setup and longer soak](hub/) · [Android build, deploy, benchmark and rollback](android/)
+Open the local address printed by the hub and choose the private key file it lists. The two public-photo sources simulate a person appearing in either room, overlap, loss of coverage and recovery. Ctrl+C ends the demo. For the earlier per-camera diagnostic window, run `python -m hub.guardianhub --demo --window`. [Computer setup and longer soak](hub/) · [Android build, deploy, benchmark and rollback](android/)
 
 The private feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
-
-![Actual GuardianHub fixture window showing a fresh detection and a stale source](hub/diagnostics-public.png)
 
 ## Test a change
 

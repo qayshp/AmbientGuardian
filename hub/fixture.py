@@ -11,7 +11,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
 
 @contextmanager
-def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_at=None):
+def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_at=None, index_at=None):
     files = [(FIXTURES / (name + ".jpg")).read_bytes() for name in names]
     session = secrets.token_hex(8)
     token = token or secrets.token_urlsafe(32)
@@ -28,12 +28,13 @@ def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_a
             if not hmac.compare_digest(self.headers.get("Authorization", ""), "Bearer " + token):
                 self.send_error(401)
                 return
-            if mode == "unavailable":
+            index = index_at() if index_at is not None else self.server.counter % len(files)
+            if mode == "unavailable" or index is None:
                 self.send_error(503)
                 return
             self.server.counter += 1
             seq = 1 if mode == "frozen" else self.server.counter
-            frame = files[(seq - 1) % len(files)]
+            frame = files[0 if mode == "frozen" else index]
             now = time.monotonic_ns() // 1000000
             capture = started if mode == "frozen" else now
             age = 60000 if mode == "stale" else now - capture

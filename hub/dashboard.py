@@ -1,0 +1,376 @@
+"""Serve the in-memory caregiver dashboard on loopback. Never starts a camera."""
+import argparse
+from contextlib import ExitStack
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+
+from .core import Camera
+from .fixture import fixture_node
+from .guardianhub import detector_for, read_config
+from .rooms import RoomState, validate_settings
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = Path(__file__).resolve().parent / "web"
+ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/index.html": ("index.html", "text/html; charset=utf-8"),
+          "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/app.js": ("app.js", "text/javascript; charset=utf-8")}
+MAX_BODY = 16_384
+INTERVAL = 2.0
+MAX_AGE_MS = 2000
+
+
+def private_directory():
+    if os.name == "nt":
+        return Path(os.environ["LOCALAPPDATA"]) / "AmbientGuardian" / "dashboard"
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "ambientguardian"
+
+
+def private_path(path):
+    path = path.expanduser().resolve()
+    if path.is_relative_to(ROOT):
+        raise ValueError("Keep dashboard credentials and settings outside the repository.")
+    return path
+
+
+def viewer_token(path):
+    """Publish a newly generated credential without overwriting an existing one."""
+    path = private_path(path)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.exists():
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="ascii",
+                                         delete=False) as f:
+            temp = Path(f.name)
+            try:
+                f.write(secrets.token_urlsafe(32) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            except BaseException:
+                f.close()
+                temp.unlink(missing_ok=True)
+                raise
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            pass  # A concurrent launcher finished pairing first.
+        finally:
+            temp.unlink(missing_ok=True)
+    return check_token(path.read_text(encoding="ascii").strip())
+
+
+def check_token(value):
+    if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{32,256}", value):
+        raise ValueError("The viewer token must be 32–256 printable token characters.")
+    return value
+
+
+def settings_from_document(document, ids):
+    if not isinstance(document, dict) or not isinstance(document.get("sources"), list):
+        raise ValueError("A settings document must contain a sources list.")
+    if set(document) - {"sources", "version"}:
+        raise ValueError("Unexpected settings field.")
+    result = {}
+    for entry in document["sources"]:
+        if not isinstance(entry, dict) or set(entry) != {"id", "label", "room", "enabled"}:
+            raise ValueError("Each source needs id, label, room and enabled.")
+        name = entry["id"]
+        if not isinstance(name, str) or name in result:
+            raise ValueError("Source IDs must be unique.")
+        result[name] = {key: entry[key] for key in ("label", "room", "enabled")}
+    return validate_settings(result, ids)
+
+
+def write_settings(path, settings):
+    data = {"sources": [{"id": key, **entry} for key, entry in settings.items()]}
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
+    tmp = Path(f.name)
+    try:
+        with f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+class VersionConflict(Exception):
+    pass
+
+
+class Dashboard:
+    def __init__(self, sources, path, demo):
+        self.sources = sources
+        self.ids = tuple(source[0] for source in sources)
+        self.path = private_path(path)
+        self.demo = demo
+        self.lock = threading.RLock()
+        if self.path.exists():
+            initial = settings_from_document(json.loads(self.path.read_text(encoding="utf-8-sig")), self.ids)
+        else:
+            initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2}
+                       for i, name in enumerate(self.ids)}
+        self.state = RoomState(initial)
+        self.version = self.revision(initial)
+
+    @staticmethod
+    def revision(settings):
+        return hashlib.sha256(json.dumps(settings, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+
+    def snapshot(self):
+        with self.lock:
+            return {**self.state.snapshot(), "demo": self.demo, "settings_version": self.version}
+
+    def set_settings(self, document):
+        settings = settings_from_document(document, self.ids)
+        with self.lock:
+            if "version" in document and document["version"] != self.version:
+                raise VersionConflict
+            write_settings(self.path, settings)
+            self.state.configure(settings)
+            self.version = self.revision(settings)
+            return self.snapshot()
+
+    def sample(self, source, cameras, revision, poll_round, stop):
+        name, url, token = source
+        if name not in cameras:
+            try:
+                detector = detector_for("nanodet")
+            except Exception:
+                detector = None
+            cameras[name] = Camera(name, url, token, detector, max_age_ms=MAX_AGE_MS,
+                                   timeout=INTERVAL, backend="nanodet")
+        if not stop.is_set() and self.state.enabled_generation(name) == revision:
+            row = cameras[name].sample()
+            self.state.observe(name, row, generation=revision, poll_round=poll_round)
+
+    def poll(self, stop):
+        # A common round is used for room inference. Each camera has at most one
+        # in-flight request, and a slow source cannot hold back the next round.
+        cameras, workers = {}, {}
+        next_tick = time.monotonic()
+        while not stop.is_set():
+            available = {name for name in self.ids if name not in workers or not workers[name].is_alive()}
+            poll_round, revisions = self.state.begin_round(available)
+            for source in self.sources:
+                name = source[0]
+                if name in revisions:
+                    worker = threading.Thread(target=self.sample, daemon=True,
+                                              args=(source, cameras, revisions[name], poll_round, stop))
+                    workers[name] = worker
+                    worker.start()
+            next_tick += INTERVAL
+            now = time.monotonic()
+            if next_tick <= now:
+                next_tick += (int((now-next_tick) / INTERVAL) + 1) * INTERVAL
+            stop.wait(next_tick-now)
+        deadline = time.monotonic() + INTERVAL + .25
+        for worker in workers.values():
+            worker.join(max(0., deadline - time.monotonic()))
+
+
+class DashboardServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, dashboard, token):
+        self.dashboard = dashboard
+        self.credential = ("Bearer " + check_token(token)).encode("ascii")
+        super().__init__(("127.0.0.1", port), DashboardHandler)
+
+    def get_request(self):
+        sock, peer = super().get_request()
+        sock.settimeout(5)
+        return sock, peer
+
+    def handle_error(self, request, client_address):
+        # A browser may close a short poll while this process is replying.
+        pass
+
+
+def local_origin(headers):
+    hosts = headers.get_all("Host", [])
+    origins = headers.get_all("Origin", [])
+    if len(hosts) != 1 or len(origins) > 1:
+        return False
+    host = hosts[0].lower()
+    if not re.fullmatch(r"(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?", host):
+        return False
+    try:
+        target = urlsplit("http://" + host)
+        if target.port == 0:
+            return False
+        if origins:
+            origin = urlsplit(origins[0])
+            return (origin.scheme == "http" and origin.hostname == target.hostname
+                    and origin.port != 0 and (origin.port or 80) == (target.port or 80)
+                    and origin.username is None and origin.password is None
+                    and not origin.path and not origin.query and not origin.fragment)
+    except ValueError:
+        return False
+    return True
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def content_length(self):
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") or len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,8}", lengths[0]):
+            return None
+        return int(lengths[0])
+
+    def reply(self, status, body, mime):
+        # On Windows, closing a socket with unread request bytes can reset it
+        # before the browser sees the HTTP response (including 401 or 403).
+        if not getattr(self, "body_read", False):
+            size = self.content_length()
+            if size is not None and 0 < size <= 2 * MAX_BODY:
+                self.rfile.read(size)
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; "
+                         "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def json_reply(self, status, obj):
+        self.reply(status, json.dumps(obj, ensure_ascii=True, allow_nan=False).encode(),
+                   "application/json; charset=utf-8")
+
+    def allowed(self, api):
+        if not local_origin(self.headers):
+            self.json_reply(403, {"error": "Unrecognized host or origin."})
+            return False
+        if api:
+            values = self.headers.get_all("Authorization", [])
+            if len(values) != 1 or not hmac.compare_digest(values[0].encode(), self.server.credential):
+                self.json_reply(401, {"error": "Viewer pairing required."})
+                return False
+        return True
+
+    def do_GET(self):
+        if not self.allowed(self.path.startswith("/api/")):
+            return
+        if self.path == "/api/state":
+            self.json_reply(200, self.server.dashboard.snapshot())
+        elif self.path in ASSETS:
+            filename, mime = ASSETS[self.path]
+            self.reply(200, (WEB / filename).read_bytes(), mime)
+        else:
+            self.json_reply(404, {"error": "Unknown dashboard path."})
+
+    def do_POST(self):
+        if not self.allowed(True):
+            return
+        if self.path != "/api/settings":
+            self.json_reply(404, {"error": "Unknown dashboard path."})
+            return
+        size = self.content_length()
+        if size is None:
+            self.json_reply(400, {"error": "Provide a JSON document with a byte length."})
+            return
+        if size > MAX_BODY:
+            self.json_reply(413, {"error": "Settings document is too large."})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.json_reply(415, {"error": "Use application/json for settings."})
+            return
+        try:
+            self.body_read = True
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError
+            payload = json.loads(raw.decode("utf-8"))
+            result = self.server.dashboard.set_settings(payload)
+        except VersionConflict:
+            self.json_reply(409, {"error": "Settings changed. Reload the settings before saving."})
+        except (ValueError, RecursionError):
+            self.json_reply(400, {"error": "Invalid settings. Include every known source with a label, room and enabled flag."})
+        except OSError:
+            self.json_reply(500, {"error": "Settings could not be saved."})
+        else:
+            self.json_reply(200, result)
+
+    def do_OPTIONS(self):
+        self.json_reply(403, {"error": "Cross-origin requests are disabled."})
+
+
+def demo_sources(stack, *, clock=time.monotonic):
+    # Six eight-second phases share one clock, including after an observer reconnects.
+    # None is a real HTTP 503 from that source. Each other entry runs the photo model.
+    phases = ((0, 1), (0, 0), (1, 0), (1, 1), (None, None), (0, 1))
+    start = clock()
+    sources = []
+    for index, name in enumerate(("demo-a", "demo-b")):
+        def select(i=index):
+            return phases[int((clock() - start) / 8) % len(phases)][i]
+        url, token = stack.enter_context(fixture_node(("upright", "chelsea"), index_at=select))
+        sources.append((name, url, token))
+    return sources
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--demo", action="store_true", help="use two coordinated public photo sources")
+    mode.add_argument("--config", type=Path, help="private hub source configuration")
+    parser.add_argument("--settings", type=Path, help="private source display settings file")
+    parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
+    parser.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("choose a port between 1 and 65535")
+    stop = threading.Event()
+    with ExitStack() as stack:
+        try:
+            config_key = "demo" if args.demo else hashlib.sha256(str(args.config.resolve()).encode()).hexdigest()[:16]
+            base = private_directory()
+            settings = private_path(args.settings or base / f"{config_key}-settings.json")
+            token_file = private_path(args.viewer_token_file or base / f"{config_key}-viewer-key")
+            paths = [settings, token_file] + ([args.config.resolve()] if args.config else [])
+            if len(paths) != len(set(paths)):
+                raise ValueError("Use separate paths for source configuration, settings and viewer pairing.")
+            sources = demo_sources(stack) if args.demo else read_config(args.config)
+            environment_token = os.environ.get("AMBIENTGUARDIAN_VIEWER_TOKEN")
+            if args.viewer_token_file and environment_token is not None:
+                raise ValueError("Choose either a viewer token file or AMBIENTGUARDIAN_VIEWER_TOKEN.")
+            token = check_token(environment_token) if environment_token is not None else viewer_token(token_file)
+            dashboard = Dashboard(sources, settings, args.demo)
+            server = stack.enter_context(DashboardServer(args.port, dashboard, token))
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            parser.exit(2, f"Dashboard setup failed ({type(e).__name__}). Check private paths, sources, settings, viewer token and port.\n")
+        print(f"GuardianHub dashboard: http://127.0.0.1:{server.server_port}/", flush=True)
+        if environment_token is None:
+            print(f"Private viewer pairing file: {token_file}", flush=True)
+        poller = threading.Thread(target=dashboard.poll, args=(stop,), daemon=True)
+        try:
+            poller.start()
+            server.serve_forever(poll_interval=.25)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+            poller.join(timeout=INTERVAL + .5)
+
+
+if __name__ == "__main__":
+    main()

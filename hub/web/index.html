@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Room overview · AmbientGuardian</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header><div class="bar"><strong>AmbientGuardian</strong><button id="lock" hidden>Lock dashboard</button></div></header>
+  <main>
+    <section id="pair" class="pair">
+      <h1>Open room dashboard</h1>
+      <p>Use the private dashboard key from the computer running GuardianHub.</p>
+      <form id="unlock-form"><label for="key">Dashboard key</label>
+        <input id="key" type="password" autocomplete="off" spellcheck="false" required>
+        <div class="pair-actions"><button class="primary">Unlock dashboard</button>
+          <button type="button" id="open-key">Choose key file</button></div>
+        <input id="key-file" type="file" hidden>
+      </form>
+      <p id="pair-message" role="status"></p>
+    </section>
+    <section id="overview" hidden>
+      <div class="section-title"><h1>Room overview</h1><button id="settings-open">Device settings</button></div>
+      <div class="summary">
+        <section class="current"><h2>Current evidence</h2><strong id="location">Current location unknown</strong><p id="explanation"></p></section>
+        <section class="last"><h2>Last seen</h2><strong id="last-room">No sighting yet</strong><p><time id="last-time"></time><span id="elapsed"></span></p></section>
+      </div>
+      <div class="section-title devices-title"><h2>Devices</h2><span id="mode"></span></div>
+      <table><thead><tr><th scope="col">Room / device</th><th scope="col">Evidence</th></tr></thead><tbody id="sources"></tbody></table>
+    </section>
+    <section id="settings" hidden>
+      <div class="section-title"><h1>Device settings</h1><button id="cancel">Back to overview</button></div>
+      <p>Assign a room to each camera. Excluding a device stops the hub from reading its feed. Use the camera controls on the device to stop capture.</p>
+      <form id="settings-form"><div id="editor"></div><button class="primary">Save settings</button></form>
+    </section>
+    <p id="notice" role="status"></p>
+  </main>
+</body>
+</html>

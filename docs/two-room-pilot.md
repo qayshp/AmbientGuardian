@@ -1,0 +1,99 @@
+# Supervised two-room dashboard
+
+The top card shows the **last unambiguous sighting**, its room, the hub observation time in the viewer's local time zone, and its age. If exactly one enabled room has a fresh positive, that room can be current even if its peer is unavailable. With zero positive rooms or positives in two rooms, current location is unknown and the last sighting retains its room and time. A negative describes one camera frame. The pilot assumes one consenting volunteer.
+
+## Rehearse without cameras
+
+From the repository root, run the two-source public-photo demo in the [host Python environment](../hub/README.md).
+
+```powershell
+python -m hub.dashboard --demo
+```
+
+Open `http://127.0.0.1:8765/` and pair with the viewer credential from the private file named at startup. This key grants access to the metadata and settings. Keep the camera credentials on the devices and hub.
+
+| Rehearsal check | What to observe |
+| --- | --- |
+| Rename and toggle a source | Both viewers show the change. An excluded source stops contributing evidence. |
+| Six public-photo phases | A only, both positive, B only, both negative, both unavailable, then A only. Compare the current room to the fresh source cards. Ambiguity and loss of coverage preserve the last unambiguous sighting and its time. |
+| Viewer disconnect | Current evidence expires and the last-sighting time stays fixed. Reconnect to fetch current metadata. |
+| Hub restart | Use the same settings file. Labels, rooms and inclusion persist. Sightings start empty until a new unambiguous detection. |
+
+The demo phases last eight seconds. The hub samples both sources together every two seconds. A device card can update before its peer. The room summary waits for the results of the same sampling round before accepting a new sighting. This keeps the faster source from claiming the doorway when both see a person.
+
+## Pair two physical sources
+
+Select the Portal and one Fire. Keep Day Clock installed. Record the foreground app, camera ownership and permission baseline privately. Camera-free staging uses existing per-install tokens. A fresh installation creates its token on the first attended Start. [GuardianClock controls and rollback](../android/README.md#guardianclock-prototype)
+
+Forward each tablet's loopback port 18774 over an existing **USB or encrypted private ADB** connection. In PowerShell, use the matched ADB client and explicit serials from the private inventory.
+
+```powershell
+$portalPort = (& $Adb -s $PortalSerial forward --no-rebind tcp:0 tcp:18774).Trim()
+$firePort = (& $Adb -s $FireSerial forward --no-rebind tcp:0 tcp:18774).Trim()
+$env:AG_PILOT_PORTAL_TOKEN = (& $Adb -s $PortalSerial exec-out run-as com.qayshp.ambientguardian.clock cat files/node-token).Trim()
+$env:AG_PILOT_FIRE_TOKEN = (& $Adb -s $FireSerial exec-out run-as com.qayshp.ambientguardian.clock cat files/node-token).Trim()
+```
+
+Record both allocated ports. Confirm distinct, loopback-only listeners and the intended mappings in `adb forward --list`. If setup fails partway, remove any mapping this session created.
+
+Keep the source config, viewer key and settings **outside the repository**. Replace the example ports below with the allocated ones.
+
+```json
+{"sources":[
+  {"id":"portal","url":"http://127.0.0.1:19001/v1/frame","token_env":"AG_PILOT_PORTAL_TOKEN"},
+  {"id":"fire-a","url":"http://127.0.0.1:19002/v1/frame","token_env":"AG_PILOT_FIRE_TOKEN"}
+]}
+```
+
+Use matching source IDs in `settings.json`. The browser can edit labels, rooms and inclusion.
+
+```json
+{"sources":[
+  {"id":"portal","label":"Portal Go","room":"Room A","enabled":true},
+  {"id":"fire-a","label":"Fire tablet","room":"Room B","enabled":true}
+]}
+```
+
+```powershell
+python -m hub.dashboard --config "$PrivateDir/sources.json" --settings "$PrivateDir/settings.json" --viewer-token-file "$PrivateDir/viewer.key"
+```
+
+With both cameras off, a new session should show two unavailable sources, current location unknown and no last sighting. The operator starts capture separately. Only metadata reaches the browser.
+
+## View from a second device
+
+On a viewer with existing SSH access, substitute its authorized hub alias. Keep the session open, visit `http://127.0.0.1:8765/` on the viewer and pair with the viewer credential.
+
+```shell
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@hub
+```
+
+A spare Android on authorized USB or encrypted ADB can use its own loopback. The example uses port 8765 at both ends. Check existing rules with `reverse --list` and verify the resulting listener is loopback-only with `ss -ltn`. Leave the live source clocks on their clock faces.
+
+```powershell
+& $Adb -s $ViewerSerial reverse --no-rebind tcp:8765 tcp:8765
+# After the viewer session
+& $Adb -s $ViewerSerial reverse --remove tcp:8765
+```
+
+## Attended walkthrough and shutdown
+
+1. Agree on the two rooms, which areas each camera can see, and the intended observation period. Obtain agreement from everyone who could enter the views. An observer records timestamps and coarse room labels independently of the dashboard. Keep raw images and household activity records out of the repository.
+2. On each selected device, launch GuardianClock, open Camera controls and choose Start. Grant the ordinary camera permission if prompted. With consent, check the transient full-frame preview, then return to GuardianClock's clock face. Confirm that both clocks advance and that enabled source cards reflect fresh data on the paired viewer.
+3. Have the volunteer visit Room A only, cross the doorway, enter Room B only, leave both views and return through the doorway. Mark actual room, sequence and cue time, including shared views and blind intervals. Compare the dashboard's current room, last sighting and age with those cues. Count correct results, missed or wrong rooms and unknown intervals separately. At the usual low-light setting, record whether the camera provides usable evidence.
+4. Stop each camera with GuardianClock's normal Stop control. Confirm each project camera client releases, the hub loses coverage and current location ages to unknown. Restore the starting camera permission and re-open Day Clock on each tablet. Confirm the visible time and the original Portal framing.
+5. Close the viewer tunnel and stop the hub with Ctrl+C. For the manual host setup, remove just the two forwards created for this session and clear the per-process source environment variables. The viewer pairing key and labels may remain private for the next session. A later hub starts with no prior sighting.
+
+```powershell
+& $Adb -s $PortalSerial forward --remove "tcp:$portalPort"
+& $Adb -s $FireSerial forward --remove "tcp:$firePort"
+Remove-Item Env:AG_PILOT_PORTAL_TOKEN, Env:AG_PILOT_FIRE_TOKEN -ErrorAction SilentlyContinue
+```
+
+## Checks completed
+
+- The host demo exercised all six public-fixture phases. Two independent Edge browser contexts at 1280 × 800 and 360 × 760 verified pairing, shared settings, renaming and inclusion changes, a known room, connection loss with the last-sighting time preserved, reconnection and locking. The pages made only loopback requests. Restarting the hub in a fresh process preserved the edited assignments and cleared the earlier positive sighting.
+- The physical Portal lab published a public upright-person photo and the Fire lab a public cat photo over separate encrypted ADB forwards. With the common sampling clock, all six rounds in 11.52 seconds returned a Portal positive and a Fire negative. The summary waited for both results and then reported Room A in all six rounds. Both original Day Clock screens stayed foreground. The labs stopped and their temporary forwards were removed.
+- In a separate full demo cycle, the previous sighting kept one room and one timestamp across all 58 browser-API reads taken while both cameras reported a person. These repeated reads check display consistency and do not count as 58 independent model predictions.
+- An Android HTTP client retrieved the real fixture pairing page through a temporary loopback-only reverse. The mapping was removed. The laptop's existing SSH service returned an OpenSSH banner on its private network address. A full SSH browser session from an independent phone or laptop remains untested.
+- The observer-labelled household walk is pending. Stillness, floor-level posture and caregiver notifications have separate [pilot criteria](roadmap.md).

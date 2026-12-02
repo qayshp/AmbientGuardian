@@ -1,0 +1,204 @@
+"""The private dashboard shares one metadata snapshot across paired browsers."""
+from contextlib import ExitStack
+import http.client
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from hub.core import Camera
+from hub.dashboard import Dashboard, DashboardServer, demo_sources, main, private_path, viewer_token
+from hub.guardianhub import detector_for
+
+
+class DashboardTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.path = self.dir / "private" / "settings.json"
+        self.sources = [("left", "http://127.0.0.1:1/v1/frame", "private-node-secret"),
+                        ("right", "http://127.0.0.1:2/v1/frame", "another-node-secret")]
+        self.dashboard = Dashboard(self.sources, self.path, False)
+        self.token = viewer_token(self.dir / "pairing")
+        self.server = DashboardServer(0, self.dashboard, self.token)
+        self.thread = threading.Thread(target=self.server.serve_forever,
+                                       kwargs={"poll_interval": .01}, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.close)
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(2)
+
+    def request(self, verb, path, *, token=None, headers=None, data=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=2)
+        final_headers = dict(headers or {})
+        if token is not None:
+            final_headers["Authorization"] = "Bearer " + token
+        body = None
+        if data is not None:
+            body = json.dumps(data).encode()
+            final_headers.setdefault("Content-Type", "application/json")
+        try:
+            conn.request(verb, path, body=body, headers=final_headers)
+            response = conn.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            conn.close()
+
+    def document(self):
+        return {"sources": [{"id": key, "label": key.capitalize()+" camera", "room": room, "enabled": True}
+                            for key, room in (("left", "West room"), ("right", "East room"))]}
+
+    def test_pairing_and_origins(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        for verb, path in (("GET", "/api/state"), ("POST", "/api/settings")):
+            for token in (None, "wrong" * 8):
+                with self.subTest(verb=verb, token=bool(token)):
+                    code, headers, _ = self.request(verb, path, token=token, data=self.document())
+                    self.assertEqual(code, 401)
+                    self.assertNotIn("Access-Control-Allow-Origin", headers)
+            for headers in ({"Host": "private.example"}, {"Origin": "http://foreign.example"},
+                            {"Origin": "null"}, {"Host": "localhost:65432", "Origin": "http://localhost:12"}):
+                with self.subTest(verb=verb, headers=headers):
+                    self.assertEqual(self.request(verb, path, token=self.token, headers=headers,
+                                                  data=self.document())[0], 403)
+        # A second browser may be using a different local SSH forward port.
+        code, headers, data = self.request("GET", "/api/state", token=self.token, headers={
+            "Host": "localhost:65432", "Origin": "http://localhost:65432"})
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertNotIn(self.token.encode(), data)
+        for _, url, node_token in self.sources:
+            self.assertNotIn(node_token.encode(), data)
+            self.assertNotIn(url.encode(), data)
+        self.assertEqual(self.request("GET", "/api/state?token="+self.token)[0], 401)
+
+    def test_static_routes_share_no_state_or_filesystem(self):
+        code, headers, data = self.request("GET", "/")
+        self.assertEqual(code, 200)
+        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        self.assertNotIn(self.token.encode(), data)
+        for path in ("/app.js", "/style.css"):
+            self.assertEqual(self.request("GET", path)[0], 200)
+        for path in ("/v1/frame", "/api/shutdown", "/../../settings.json", "/../.git/config"):
+            self.assertEqual(self.request("GET", path, token=self.token)[0], 404)
+
+    def test_persistence_and_concurrent_editor_revision(self):
+        initial = json.loads(self.request("GET", "/api/state", token=self.token)[2])
+        doc = self.document()
+        doc["version"] = initial["settings_version"]
+        code, _, data = self.request("POST", "/api/settings", token=self.token, data=doc)
+        self.assertEqual(code, 200)
+        state = json.loads(data)
+        self.assertNotEqual(state["settings_version"], initial["settings_version"])
+        self.assertEqual([s["room"] for s in state["sources"]], ["West room", "East room"])
+        self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=doc)[0], 409)
+        saved = json.loads(self.path.read_text())
+        self.assertEqual(saved, {"sources": doc["sources"]})
+        for invalid in ({"sources": []}, {"sources": [doc["sources"][0], doc["sources"][0]]},
+                        {"sources": doc["sources"], "extra": True}):
+            self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=invalid)[0], 400)
+            self.assertEqual(json.loads(self.path.read_text()), saved)
+        with patch("hub.dashboard.os.replace", side_effect=PermissionError):
+            altered = self.document()
+            altered["sources"][0]["room"] = "Changed room"
+            self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=altered)[0], 500)
+        self.assertEqual(self.dashboard.snapshot(), state)
+        self.assertEqual(json.loads(self.path.read_text()), saved)
+        poll_round, revs = self.dashboard.state.begin_round({"left", "right"})
+        positive = {"health": "ok", "freshness": "fresh", "person_visible": True,
+                    "session": "test", "sequence": 1, "capture_elapsed_ms": 100,
+                    "time_basis": "fixture-production", "age_upper_ms": 25}
+        self.dashboard.state.observe("left", positive, generation=revs["left"], poll_round=poll_round)
+        self.dashboard.state.observe("right", dict(positive, person_visible=False), generation=revs["right"],
+                                     poll_round=poll_round)
+        before = json.loads(self.request("GET", "/api/state", token=self.token)[2])
+        self.assertEqual(before["last_seen"]["room"], "West room")
+        restarted = Dashboard(self.sources, self.path, False).snapshot()
+        self.assertEqual(restarted["settings_version"], state["settings_version"])
+        self.assertEqual(restarted["sources"], state["sources"])
+        self.assertIsNone(restarted["last_seen"])
+        self.assertIsNone(restarted["current"]["room"])
+
+    def test_reconfiguration_cannot_publish_an_inflight_old_reading(self):
+        entered, release, stop = threading.Event(), threading.Event(), threading.Event()
+
+        class SlowCamera:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def sample(self):
+                entered.set()
+                if not release.wait(3):
+                    raise AssertionError("worker never released")
+                return {"health": "ok", "freshness": "fresh", "person_visible": True, "session": "test",
+                        "sequence": 1, "capture_elapsed_ms": 100, "age_upper_ms": 25}
+
+        with patch("hub.dashboard.detector_for", return_value=object()), patch("hub.dashboard.Camera", SlowCamera):
+            poll_round, revs = self.dashboard.state.begin_round({"left"})
+            worker = threading.Thread(target=self.dashboard.sample, daemon=True,
+                                      args=(self.sources[0], {}, revs["left"], poll_round, stop))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                doc = self.document()
+                doc["sources"][0]["enabled"] = False
+                self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=doc)[0], 200)
+            finally:
+                stop.set()
+                release.set()
+                worker.join(4)
+        self.assertFalse(worker.is_alive())
+        state = self.dashboard.snapshot()
+        self.assertIsNone(state["current"]["room"])
+        self.assertIsNone(state["last_seen"])
+        self.assertEqual(state["sources"][0]["status"], "disabled")
+
+    def test_credentials_and_file_locations(self):
+        self.assertEqual(viewer_token(self.dir / "pairing"), self.token)
+        self.assertGreaterEqual(len(self.token), 32)
+        if os.name != "nt":
+            self.assertEqual((self.dir / "pairing").stat().st_mode & 0o777, 0o600)
+        with self.assertRaises(ValueError):
+            private_path(Path(__file__).parent / "private-token")
+
+    def test_demo_pairing_is_separate_from_configured_sources(self):
+        config = self.dir / "source-config.json"
+        config.write_text(json.dumps({"sources": [
+            {"id": "fixture", "url": "http://127.0.0.1:9/v1/frame", "token_env": "TEST_SOURCE_TOKEN"}
+        ]}))
+        profile = self.dir / "profile"
+        with patch("hub.dashboard.private_directory", return_value=profile), patch("hub.dashboard.DashboardServer"), \
+             patch.object(Dashboard, "poll"), patch("builtins.print"), patch.dict(os.environ, {"TEST_SOURCE_TOKEN": "fixture"}):
+            os.environ.pop("AMBIENTGUARDIAN_VIEWER_TOKEN", None)
+            for args in (["--demo"], ["--config", str(config)]):
+                with patch.object(sys, "argv", ["dashboard", *args]):
+                    main()
+        keys = list(profile.glob("*-viewer-key"))
+        self.assertEqual(len(keys), 2)
+        self.assertNotEqual(keys[0].read_text(), keys[1].read_text())
+
+
+class DemoTests(unittest.TestCase):
+    def test_one_shared_clock_controls_both_camera_endpoints(self):
+        now = 0
+        with ExitStack() as stack:
+            sources = demo_sources(stack, clock=lambda: now)
+            detector = detector_for("nanodet")
+            cameras = [Camera(name, url, token, detector, max_age_ms=2000)
+                       for name, url, token in sources]
+            for i, expected in enumerate(((True, False), (True, True), (False, True),
+                                          (False, False), (None, None), (True, False))):
+                with self.subTest(phase=i):
+                    now = i * 8 + 1
+                    rows = [camera.sample() for camera in cameras]
+                    self.assertEqual(tuple(r["person_visible"] for r in rows), expected)
+                    expected_health = "camera_unavailable" if expected[0] is None else "ok"
+                    self.assertTrue(all(r["health"] == expected_health for r in rows))

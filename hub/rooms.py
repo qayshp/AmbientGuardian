@@ -1,0 +1,221 @@
+"""Metadata-only room evidence for the supervised pilot. Times are hub-local."""
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import math
+import threading
+import time
+import unicodedata
+
+
+MAX_AGE_S = 2.0
+
+
+def validate_settings(settings, expected_ids):
+    """Normalize a full replacement, preserving the operator's source order."""
+    ids = tuple(expected_ids)
+    if not isinstance(settings, dict) or set(settings) != set(ids):
+        raise ValueError("Settings must contain exactly the configured sources.")
+    normalized = {}
+    for source in ids:
+        item = settings[source]
+        if not isinstance(item, dict) or set(item) != {"label", "room", "enabled"}:
+            raise ValueError("Each source needs a label, room and enabled flag.")
+        if type(item["enabled"]) is not bool:
+            raise ValueError("Enabled must be true or false.")
+        entry = {}
+        for key in ("label", "room"):
+            value = item[key]
+            if not isinstance(value, str) or any(unicodedata.category(c).startswith("C") for c in value):
+                raise ValueError("Labels and room names must be printable text.")
+            value = value.strip()
+            if not 1 <= len(value) <= 64:
+                raise ValueError("Labels and room names must contain 1 to 64 characters.")
+            entry[key] = value
+        normalized[source] = dict(entry, enabled=item["enabled"])
+    return normalized
+
+
+@dataclass(frozen=True)
+class Reading:
+    observed: float
+    age: float | None
+    status: str
+    reason: str
+
+    def at(self, now):
+        age = None if self.age is None else self.age + max(0., now - self.observed)
+        if self.status in ("positive", "negative") and age > MAX_AGE_S:
+            return "unknown", "Observation expired", age
+        return self.status, self.reason, age
+
+
+@dataclass(frozen=True)
+class Sighting:
+    room: str
+    observed: float
+    at: str
+
+
+def _classify(row, now, cursor):
+    raw_age = row.get("age_upper_ms")
+    age = None
+    if type(raw_age) in (float, int) and math.isfinite(raw_age) and raw_age >= 0:
+        age = raw_age / 1000
+    def unknown(reason):
+        return Reading(now, age, "unknown", reason), cursor
+
+    if row.get("health") != "ok":
+        reasons = {"stale_frame": "Stale or repeated frame", "unusable_frame": "Unusable frame",
+                   "camera_unavailable": "Camera unavailable", "source_unreachable": "Source unreachable",
+                   "model_unavailable": "Detector unavailable"}
+        if row.get("error") == "low_contrast":
+            return unknown("Too little contrast")
+        return unknown(reasons.get(row.get("health"), "Source health unknown"))
+    if row.get("freshness") != "fresh":
+        return unknown("Frame freshness unconfirmed")
+    basis = row.get("time_basis")
+    if basis not in ("sensor-realtime", "image-delivery", "fixture-production") or age is None:
+        return unknown("Frame timing unverified")
+    session = row.get("session")
+    seq, capture = row.get("sequence"), row.get("capture_elapsed_ms")
+    if not isinstance(session, str) or not session or any(type(v) is not int or v < 0 for v in (seq, capture)):
+        return unknown("Frame metadata unavailable")
+    if cursor and session == cursor[0]:
+        if seq <= cursor[1] or capture < cursor[2] or (basis == cursor[3] == "sensor-realtime" and capture == cursor[2]):
+            return unknown("Stale or repeated frame")
+    cursor = (session, seq, capture, basis)
+    if age > MAX_AGE_S:
+        return unknown("Observation expired")
+    visible = row.get("person_visible")
+    if type(visible) is not bool:
+        return unknown("Detector result unknown")
+    reason = "Person detected" if visible else "No person detected in this frame"
+    return Reading(now, age, "positive" if visible else "negative", reason), cursor
+
+
+class RoomState:
+    """Each worker supplies its host-monotonic result time. Never compare device clocks."""
+    def __init__(self, settings):
+        self._settings = validate_settings(settings, settings)
+        self._lock = threading.Lock()
+        self._generations = dict.fromkeys(self._settings, 0)
+        self._readings = {}
+        self._cursors = {}
+        self._last = None
+        self._round = 0
+        self._pending = set()
+        self._hits = {}
+        self._confirmed_room = None
+
+    def configure(self, settings):
+        with self._lock:
+            updated = validate_settings(settings, self._settings)
+            if updated != self._settings:
+                self._pending.clear()
+                self._hits.clear()
+                self._confirmed_room = None
+            for source, item in updated.items():
+                if self._settings[source] != item:
+                    self._generations[source] += 1
+                    self._readings.pop(source, None)
+                    self._cursors.pop(source, None)
+            self._settings = updated
+
+    def generation(self, source_id):
+        with self._lock:
+            return self._generations[source_id]
+
+    def enabled_generation(self, source_id):
+        with self._lock:
+            return self._generations[source_id] if self._settings[source_id]["enabled"] else None
+
+    def begin_round(self, available, now=None):
+        """Start one common sampling interval. A busy source misses this interval."""
+        with self._lock:
+            now = time.monotonic() if now is None else now
+            self._round += 1
+            revisions = {}
+            for source, item in self._settings.items():
+                if not item["enabled"]:
+                    continue
+                if source in available:
+                    revisions[source] = self._generations[source]
+                else:
+                    self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
+            self._pending = set(revisions)
+            self._hits.clear()
+            self._confirmed_room = None
+            return self._round, revisions
+
+    def _settle_reading(self, source, reading, now, wall):
+        self._pending.remove(source)
+        if reading.status == "positive":
+            self._hits[source] = (reading, wall)
+        if self._pending:
+            return
+        rooms = {self._settings[name]["room"] for name in self._hits}
+        if len(rooms) != 1:
+            return
+        fresh = [hit for hit in self._hits.values() if hit[0].at(now)[0] == "positive"]
+        if not fresh:
+            return
+        positive, original_wall = max(fresh, key=lambda hit: hit[0].observed)
+        room = next(iter(rooms))
+        self._confirmed_room = room
+        stamp = datetime.fromtimestamp(original_wall, timezone.utc).isoformat(timespec="milliseconds")
+        self._last = Sighting(room, positive.observed, stamp)
+
+    def observe(self, source_id, row, *, poll_round, now=None, wall=None, generation=None):
+        """Publish one worker result. Only a new unambiguous positive can advance last_seen."""
+        with self._lock:
+            setting = self._settings[source_id]
+            if not setting["enabled"] or (generation is not None and generation != self._generations[source_id]):
+                return
+            if poll_round != self._round or source_id not in self._pending:
+                return  # A delayed worker cannot replace a newer round or publish after reconfiguration.
+            now = time.monotonic() if now is None else now
+            prev = self._readings.get(source_id)
+            if prev and now < prev.observed:
+                return
+            cursor = self._cursors.get(source_id)
+            if row.get("source_id", source_id) != source_id or row.get("version", 1) != 1:
+                reading = Reading(now, None, "unknown", "Observation does not match the configured source")
+            else:
+                reading, cursor = _classify(row, now, cursor)
+            self._readings[source_id] = reading
+            self._cursors[source_id] = cursor
+            self._settle_reading(source_id, reading, now, time.time() if wall is None else wall)
+
+    def snapshot(self, now=None, wall=None):
+        """A read never changes last_seen. Its age is time since the hub observed it."""
+        with self._lock:
+            now = time.monotonic() if now is None else now
+            sources = []
+            for source, setting in self._settings.items():
+                if not setting["enabled"]:
+                    status, reason, age = "disabled", "Excluded from pilot", None
+                elif source in self._readings:
+                    status, reason, age = self._readings[source].at(now)
+                else:
+                    status, reason, age = "unknown", "Waiting for first observation", None
+                sources.append(dict(id=source, **setting, status=status, reason=reason, age_s=age))
+            rooms = {item["room"] for item in sources if item["status"] == "positive"}
+            current = None
+            if len(rooms) == 1:
+                room = next(iter(rooms))
+                if self._confirmed_room != room:
+                    reason = "Waiting for matching camera observations"
+                else:
+                    current = room
+                    reason = "Fresh detection in one room"
+            elif rooms:
+                reason = "Fresh detections in multiple rooms"
+            elif not any(item["enabled"] for item in sources):
+                reason = "No sources enabled"
+            elif any(item["status"] == "unknown" for item in sources):
+                reason = "Coverage incomplete. No fresh person detection."
+            else:
+                reason = "No person detected in the current views"
+            last = self._last
+            seen = None if last is None else dict(room=last.room, at=last.at, age_s=max(0., now - last.observed))
+            return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources)

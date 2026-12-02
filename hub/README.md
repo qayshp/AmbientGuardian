@@ -22,6 +22,22 @@ Start the device through its visible caregiver flow. Confirm who is in view and 
 
 The diagnostic defaults to the bundled NanoDet model. Use `--backend hog` to reproduce the older pedestrian-detector baseline. Add `--hybrid` to a motion-capable source to shorten the next polling interval to 0.5 s after a fresh frame with motion. The default periodic interval is 2 s. Static people still get checked on startup and at every periodic poll. A brief motion pulse entirely between polls can be missed. Add `--activity` for experimental detector transitions and elapsed low-scene-change duration per source. Those summaries describe the measured scene and have no clinical interpretation.
 
+## Local room dashboard
+
+Run `python -m hub.dashboard --demo` for a camera-free rehearsal. Open the loopback URL printed at startup. Use **Choose key file** to select the private viewer pairing file listed below the URL, or paste its key. The demonstration cycles through eight-second phases with public photographs and a simulated connection loss. It exercises the real detector, overlapping sightings, separate room sightings, usable negatives, both sources unavailable, and recovery.
+
+For two paired clocks, use `python -m hub.dashboard --config .private/nodes.json` with the source format above. Open **Device settings** to name each device, assign its room and include it in the pilot. **Save settings** persists this configuration on the computer. Excluding a device stops future reads from it. Stop an active camera on the device itself. When using multiple browsers, reopen settings if another viewer saved a change first.
+
+The dashboard polls each enabled node every two seconds and accepts evidence up to two seconds old. **Current evidence** names the only room with a fresh positive, even if another source is unavailable. Read the per-device status for gaps. Both rooms positive, or neither positive, yields **Current location unknown**. **Last seen** is the last unambiguous positive and the time the hub received its result, formatted in the viewer's local time zone. A negative, loss of contact, room rename or exclusion cannot move that sighting to another room. Restarting the hub clears it. Locking a tab clears its key and displayed data. It takes the key to both view and edit the assignments.
+
+To open the dashboard on another laptop, use an existing authorized SSH connection to the hub computer. On the viewing laptop run the following, replacing the last argument with the usual login and private address for that computer. Then open `http://127.0.0.1:8765/` **on the viewer** and enter the dashboard key. A phone or spare Android can use an SSH client with local port forwarding from its own loopback port 8765 to the hub's loopback port 8765. The SSH connection must remain open. The page loads all its assets locally.
+
+~~~sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@hub-computer
+~~~
+
+The server binds only to the computer's loopback address. Default private settings and key live in the current user's application-data directory. Override them with `--settings PATH` and `--viewer-token-file PATH` outside the repository. Use a separate key for a demonstration if sharing it with someone who should only see fixtures. End the hub with Ctrl+C. [Two-room walkthrough and cleanup](../docs/two-room-pilot.md)
+
 ## Tests and longer soak
 
 ~~~powershell

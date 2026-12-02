@@ -26,9 +26,11 @@ The 1.5 s and 0.4 s publication thresholds are minimum elapsed times; actual gap
 
 The computer's optional `--activity` output records an initial observation, subsequent changes in detector state, loss of monitoring and resumption in memory per source. With a node motion hint it can also report elapsed time across fresh positive observations with low scene change. A visible person's small movements can evade this global luminance test, and other objects can trigger it. Walking, human immobility, floor posture and falls remain unclassified.
 
-## Proposed room state and caregiver review
+## Room dashboard and caregiver review
 
-A caregiver would assign each source a room label on the hub and mark the visible floor, chair or bed, and any television or mirror that could produce a misleading detection. Zones would be tied to a verified camera position and framing. Moving the device or changing the crop would require rechecking them. The hub would keep the source and observation age alongside the room label so a caregiver could tell which view supplied the evidence.
+The browser dashboard uses the computer's existing camera reader and NanoDet implementation. Every two seconds the hub samples the enabled sources concurrently, with at most one request in flight per device regardless of the number of viewers. Each device card updates when its result arrives. The hub evaluates room evidence for that sampling round before updating the last unambiguous sighting. Different completion times during a doorway overlap cannot establish an order of travel. The two-second age limit can expire a result between samples. Each browser also expires evidence locally if its connection stops. Only metadata reaches the browser. Device labels, room assignments and pilot inclusion persist on the computer. Sightings last for the hub session. The Android clock keeps its separate local camera controls. [Dashboard operation](../hub/#local-room-dashboard)
+
+A caregiver assigns each source a room label on the hub. As a future step, calibrated zones could mark the visible floor, chair or bed, and televisions or mirrors that can produce misleading detections. Such zones would need to be tied to a verified camera position and framing. Moving the device or changing the crop would require rechecking them.
 
 | Proposed room observation | Evidence needed before showing it |
 |---|---|
@@ -37,7 +39,7 @@ A caregiver would assign each source a room label on the hub and mark the visibl
 | Person appears still while visible | Repeated fresh observations of the same visible subject with little measured body movement for a stated duration. Losing sight of the subject, ambiguous association or a sampling gap ends the interval. The existing whole-scene motion hint is insufficient for this decision. |
 | Possible floor-level position | Repeated fresh observations that place the body in the marked floor area, with visible joints or body orientation supporting a low posture. A person sitting in a chair can project into the floor area. Hidden joints, overlapping people or conflicting views should produce an inconclusive result. A floor-level observation alone cannot establish how the person got there. |
 
-After validation, the hub could route a sustained concern to a paired caregiver screen over the authenticated local network. The notice would name the room, observation, duration, last fresh evidence and reason for review. A caregiver could acknowledge it locally. Repeated samples of one continuing condition should update that notice. Loss of monitoring should have its own status and end any claim that the condition is still visible. Today's hub provides an operator display only. These room decisions and caregiver notifications are proposed. [Supervised validation plan](roadmap.md)
+After validation, the hub could route a sustained concern to a paired caregiver screen over the authenticated local network. The notice would name the room, observation, duration, last fresh evidence and reason for review. A caregiver could acknowledge it locally. Repeated samples of one continuing condition should update that notice. Loss of monitoring should have its own status and end any claim that the condition is still visible. Today's hub provides an operator display. Transition events, calibrated zones and caregiver notifications are proposed. [Supervised validation plan](roadmap.md)
 
 ## Freshness and failure
 
