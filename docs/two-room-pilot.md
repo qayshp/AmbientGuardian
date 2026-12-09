@@ -10,7 +10,7 @@ From the repository root, run the two-source public-photo demo in the [host Pyth
 python -m hub.dashboard --demo
 ```
 
-Open `http://127.0.0.1:8765/` and pair with the viewer credential from the private file named at startup. This key grants access to the metadata and settings. Keep the camera credentials on the devices and hub.
+Open `http://127.0.0.1:8765/` and pair with the viewer credential from the private file named at startup. This key grants access to the event timeline, retained stills and device settings. Keep the camera credentials on the devices and hub.
 
 | Rehearsal check | What to observe |
 | --- | --- |
@@ -58,7 +58,7 @@ Use matching source IDs in `settings.json`. The browser can edit labels, rooms a
 python -m hub.dashboard --config "$PrivateDir/sources.json" --settings "$PrivateDir/settings.json" --viewer-token-file "$PrivateDir/viewer.key"
 ```
 
-With both cameras off, a new session should show two unavailable sources, current location unknown and no last sighting. The operator starts capture separately. Only metadata reaches the browser.
+With both cameras off, a new session should show two unavailable sources, current location unknown and no last sighting. The operator starts capture separately. The activity list shows metadata. Selecting **View still** fetches one retained image when the source has opted in.
 
 ## View from a second device
 
