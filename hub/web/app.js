@@ -12,6 +12,13 @@ const text = (id, value) => {
 const label = {positive: "Person detected", negative: "No person detected", unknown: "Unknown", disabled: "Excluded"};
 let key = "", latest = null, received = null, disconnected = false, timer;
 let session = 0, editorVersion = null, displayedRows = "";
+const eventNames = {
+  person_detected: "Person detected", view_brighter: "Room brightened", view_darker: "Room dimmed",
+  motion_in_view: "Movement in view", doorway_motion: "Doorway movement"
+};
+const directions = {left_to_right: "left to right", right_to_left: "right to left",
+  top_to_bottom: "top to bottom", bottom_to_top: "bottom to top"};
+let eventSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
 
 function clock() { return {mono: performance.now(), wall: Date.now()}; }
 function secondsSince(point) {
@@ -25,6 +32,7 @@ function ago(seconds) {
   return Math.floor(n / 3600) + " h ago";
 }
 function show(section) {
+  if (section !== "overview") closePreview();
   for (const id of ["pair", "overview", "settings"]) el(id).hidden = id !== section;
   el("lock").hidden = section === "pair";
   window.scrollTo(0, 0);
@@ -33,6 +41,7 @@ function reset() {
   ++session;
   clearTimeout(timer);
   key = ""; latest = null; received = null; editorVersion = null; displayedRows = "";
+  eventSignature = ""; el("events").replaceChildren(); text("activity-empty", ""); el("activity").hidden = true;
   el("key").value = "";
   el("key-file").value = "";
   for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","notice","pair-message"]) text(id, "");
@@ -45,10 +54,71 @@ function element(tag, value, className) {
   if (className) node.className = className;
   return node;
 }
+function closePreview() {
+  ++previewVersion; openEvent = null;
+  el("event-preview").hidden = true;
+  el("preview-image").hidden = true; el("preview-image").removeAttribute("src"); el("preview-image").alt = "";
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = null; text("preview-message", ""); text("preview-caption", "");
+}
+function eventName(event) {
+  const name = eventNames[event.type] || "Room activity";
+  return directions[event.direction] ? name + " · " + directions[event.direction] : name;
+}
+async function viewStill(event) {
+  closePreview();
+  const version = previewVersion;
+  openEvent = event.id;
+  text("preview-caption", [eventName(event), event.room, event.label, dateFormat.format(new Date(event.at))].join(" · "));
+  el("event-preview").hidden = false;
+  el("close-preview").focus();
+  text("preview-message", "Loading still…");
+  try {
+    const blob = await request("/api/events/" + encodeURIComponent(event.id) + "/image", "GET", undefined, true);
+    if (version !== previewVersion) return;
+    if (blob.type !== "image/jpeg") throw new Error();
+    previewUrl = URL.createObjectURL(blob);
+    el("preview-image").src = previewUrl;
+    el("preview-image").alt = "Event still from " + event.label + " in " + event.room;
+    el("preview-image").hidden = false; text("preview-message", "");
+  } catch {
+    if (version === previewVersion) text("preview-message", "Still unavailable.");
+  }
+}
+el("close-preview").addEventListener("click", () => {
+  const id = openEvent;
+  closePreview();
+  [...el("events").querySelectorAll("button")].find(button => button.dataset.id === id)?.focus();
+});
+function renderEvents(lost) {
+  el("activity").hidden = !Array.isArray(latest.events);
+  if (el("activity").hidden) { closePreview(); return; }
+  const events = lost ? [] : latest.events;
+  if (openEvent && !events.some(e => e.id === openEvent && e.has_image)) closePreview();
+  text("activity-empty", lost ? "Reconnect to see recent activity." : events.length ? "" : "No recent events.");
+  const signature = JSON.stringify(events);
+  if (signature === eventSignature) return;
+  eventSignature = signature;
+  el("events").replaceChildren(...events.map(event => {
+    const row = document.createElement("li"), details = document.createElement("div");
+    const when = element("time", dateFormat.format(new Date(event.at)), "sub");
+    when.dateTime = event.at;
+    details.append(element("strong", eventName(event)), element("span", event.room + " · " + event.label, "sub"), when);
+    row.append(details);
+    if (event.has_image) {
+      const button = element("button", "View still");
+      button.dataset.id = event.id;
+      button.addEventListener("click", () => viewStill(event));
+      row.append(button);
+    }
+    return row;
+  }));
+}
 function render() {
   if (!latest || el("overview").hidden) return;
   const elapsed = secondsSince(received);
   const lost = disconnected || elapsed >= 2;
+  renderEvents(lost);
   const seen = latest.last_seen;
   text("last-room", seen ? seen.room : "No sighting yet");
   text("last-time", seen ? dateFormat.format(new Date(seen.at)) : "");
@@ -86,7 +156,7 @@ function render() {
     latest.current.room && !known ? "Waiting for fresh evidence." : latest.current.reason);
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
-async function request(path, method = "GET", body) {
+async function request(path, method = "GET", body, image = false) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2200);
   try {
@@ -101,7 +171,7 @@ async function request(path, method = "GET", body) {
       error.status = response.status;
       throw error;
     }
-    return await response.json();
+    return image ? await response.blob() : await response.json();
   } finally { clearTimeout(timeout); }
 }
 async function poll(id) {
@@ -152,7 +222,7 @@ el("key-file").addEventListener("change", async () => {
 });
 el("lock").addEventListener("click", () => { reset(); el("key").focus(); });
 window.addEventListener("pagehide", reset);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) render(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) closePreview(); else render(); });
 window.addEventListener("offline", () => { disconnected = true; render(); });
 setInterval(render, 250);
 
@@ -177,6 +247,7 @@ function edit() {
     field(fields, "label", "Device name", source.label);
     field(fields, "room", "Room name", source.room);
     field(group, "enabled", "Include in pilot", source.enabled, "checkbox");
+    if ("event_images" in source) field(group, "event_images", "Keep event stills in memory for up to 15 minutes", source.event_images, "checkbox");
     el("editor").append(group);
   }
   text("notice", ""); show("settings");
@@ -188,7 +259,8 @@ el("settings-form").addEventListener("submit", async event => {
   const id = session;
   const sources = [...el("editor").children].map(group => ({
     id: group.dataset.id, label: group.elements.label.value.trim(),
-    room: group.elements.room.value.trim(), enabled: group.elements.enabled.checked
+    room: group.elements.room.value.trim(), enabled: group.elements.enabled.checked,
+    ...(group.elements.event_images ? {event_images: group.elements.event_images.checked} : {})
   }));
   const button = event.submitter || el("settings-form").querySelector("button");
   button.disabled = true;

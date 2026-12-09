@@ -30,6 +30,16 @@
       </div>
       <div class="section-title devices-title"><h2>Devices</h2><span id="mode"></span></div>
       <table><thead><tr><th scope="col">Room / device</th><th scope="col">Evidence</th></tr></thead><tbody id="sources"></tbody></table>
+      <section class="activity" aria-labelledby="activity-title" id="activity" hidden>
+        <div class="section-title"><h2 id="activity-title">Recent activity</h2><span class="sub">Last 15 minutes</span></div>
+        <figure id="event-preview" hidden>
+          <div class="section-title"><figcaption id="preview-caption"></figcaption><button type="button" id="close-preview">Close still</button></div>
+          <img id="preview-image" alt="" hidden>
+          <p id="preview-message" role="status"></p>
+        </figure>
+        <p id="activity-empty"></p>
+        <ol id="events"></ol>
+      </section>
     </section>
     <section id="settings" hidden>
       <div class="section-title"><h1>Device settings</h1><button id="cancel">Back to overview</button></div>

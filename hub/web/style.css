@@ -54,6 +54,13 @@ legend { font-weight: 700; padding-inline: .4rem; }
 .fields input { margin-top: .3rem; font-weight: 400; }
 .enable { display: inline-flex; align-items: center; gap: .5rem; margin-top: .9rem; }
 input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal); }
+.activity { margin-top: 2rem; }
+#events { list-style: none; padding: 0; }
+#events li { display: grid; grid-template-columns: 1fr auto; gap: 1rem; align-items: center; border-top: 1px solid var(--line); padding: .75rem 0; overflow-wrap: anywhere; }
+#activity-empty { margin-top: .8rem; color: #495f57; }
+#event-preview { margin: 1rem 0; border: 1px solid var(--line); border-radius: .5rem; background: white; padding: 1rem; }
+#preview-image { display: block; width: auto; max-width: 100%; max-height: 55vh; object-fit: contain; margin: .75rem auto 0; }
+#preview-caption { font-weight: 650; overflow-wrap: anywhere; }
 #notice, #pair-message { color: #744407; margin-top: 1rem; }
 @media (max-width: 38rem) {
   .summary, .fields { grid-template-columns: 1fr; }
