@@ -20,6 +20,10 @@ android {
         srcDirs 'src/main/java', '../node/src/main/java', '../node/src/portal/java', '../shared/java'
         exclude '**/SettingsActivity.java'
     }
+    sourceSets.test.resources {
+        srcDir '../../tests/fixtures'
+        include 'upright.jpg', 'chelsea.jpg'
+    }
     testOptions.unitTests.includeAndroidResources = true
     testOptions.unitTests.all {
         systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
