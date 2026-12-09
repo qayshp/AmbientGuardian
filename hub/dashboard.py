@@ -82,12 +82,12 @@ def settings_from_document(document, ids):
         raise ValueError("Unexpected settings field.")
     result = {}
     for entry in document["sources"]:
-        if not isinstance(entry, dict) or set(entry) != {"id", "label", "room", "enabled"}:
+        if not isinstance(entry, dict) or set(entry) - {"event_images"} != {"id", "label", "room", "enabled"}:
             raise ValueError("Each source needs id, label, room and enabled.")
         name = entry["id"]
         if not isinstance(name, str) or name in result:
             raise ValueError("Source IDs must be unique.")
-        result[name] = {key: entry[key] for key in ("label", "room", "enabled")}
+        result[name] = {key: value for key, value in entry.items() if key != "id"}
     return validate_settings(result, ids)
 
 
@@ -121,8 +121,10 @@ class Dashboard:
         if self.path.exists():
             initial = settings_from_document(json.loads(self.path.read_text(encoding="utf-8-sig")), self.ids)
         else:
-            initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2}
+            initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2,
+                              "event_images": demo}
                        for i, name in enumerate(self.ids)}
+        self.settings = initial
         self.state = RoomState(initial)
         self.version = self.revision(initial)
 
@@ -141,6 +143,7 @@ class Dashboard:
                 raise VersionConflict
             write_settings(self.path, settings)
             self.state.configure(settings)
+            self.settings = settings
             self.version = self.revision(settings)
             return self.snapshot()
 
@@ -153,9 +156,12 @@ class Dashboard:
                 detector = None
             cameras[name] = Camera(name, url, token, detector, max_age_ms=MAX_AGE_MS,
                                    timeout=INTERVAL, backend="nanodet")
-        if not stop.is_set() and self.state.enabled_generation(name) == revision:
-            row = cameras[name].sample()
-            self.state.observe(name, row, generation=revision, poll_round=poll_round)
+        with self.lock:
+            if stop.is_set() or self.state.enabled_generation(name) != revision:
+                return
+            images = self.settings[name]["event_images"]
+        row, jpeg = cameras[name].dashboard_sample(images)
+        self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg)
 
     def poll(self, stop):
         # A common round is used for room inference. Each camera has at most one
@@ -248,7 +254,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; "
-                         "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+                         "img-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(body)
 
@@ -272,6 +278,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
+        elif match := re.fullmatch(r"/api/events/([0-9a-f]{24})/image", self.path):
+            jpeg = self.server.dashboard.state.event_image(match[1])
+            if jpeg is None:
+                self.json_reply(404, {"error": "Event image unavailable."})
+            else:
+                self.reply(200, jpeg, "image/jpeg")
         elif self.path in ASSETS:
             filename, mime = ASSETS[self.path]
             self.reply(200, (WEB / filename).read_bytes(), mime)
@@ -319,11 +331,39 @@ def demo_sources(stack, *, clock=time.monotonic):
     # None is a real HTTP 503 from that source. Each other entry runs the photo model.
     phases = ((0, 1), (0, 0), (1, 0), (1, 1), (None, None), (0, 1))
     start = clock()
+    def demo_scene():
+        import cv2
+        import numpy as np
+        variants, recent = {}, []
+        last_step, event_id = None, 0
+
+        def frame(index, seq, capture, original):
+            nonlocal last_step, event_id
+            step = int((clock()-start)/2) % 4 if index == 1 else None
+            if step is not None and not variants:
+                cat = cv2.imdecode(np.frombuffer(original, np.uint8), cv2.IMREAD_COLOR)
+                for n in range(4):
+                    # A deliberately synthetic block moves across a public cat photo.
+                    bright = cv2.add(cat, (40, 40, 40, 0)) if n in (1, 2) else cat.copy()
+                    x = 30 if n in (0, 1) else 95
+                    cv2.rectangle(bright, (x, 22), (x+30, 55), (75, 140, 200), -1)
+                    variants[n] = cv2.imencode(".jpg", bright)[1].tobytes()
+            kind = {(0, 1): "brightened", (1, 2): "movement", (2, 3): "dimmed"}.get((last_step, step))
+            if kind:
+                event_id += 1
+                recent.append((event_id, seq, capture, kind))
+            recent[:] = [e for e in recent if capture-e[2] <= 10000][-16:]
+            last_step = step
+            header = ",".join(f"{i}:{s}:{t}:{k}" for i, s, t, k in recent) or "none"
+            return variants.get(step, original), header
+        return frame
+
     sources = []
     for index, name in enumerate(("demo-a", "demo-b")):
         def select(i=index):
             return phases[int((clock() - start) / 8) % len(phases)][i]
-        url, token = stack.enter_context(fixture_node(("upright", "chelsea"), index_at=select))
+        url, token = stack.enter_context(fixture_node(("upright", "chelsea"), index_at=select,
+                                                     scene_frame=demo_scene() if index == 1 else None))
         sources.append((name, url, token))
     return sources
 

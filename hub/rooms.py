@@ -6,6 +6,8 @@ import threading
 import time
 import unicodedata
 
+from .events import Timeline
+
 
 MAX_AGE_S = 2.0
 
@@ -18,10 +20,10 @@ def validate_settings(settings, expected_ids):
     normalized = {}
     for source in ids:
         item = settings[source]
-        if not isinstance(item, dict) or set(item) != {"label", "room", "enabled"}:
+        if not isinstance(item, dict) or set(item) - {"event_images"} != {"label", "room", "enabled"}:
             raise ValueError("Each source needs a label, room and enabled flag.")
-        if type(item["enabled"]) is not bool:
-            raise ValueError("Enabled must be true or false.")
+        if type(item["enabled"]) is not bool or type(item.get("event_images", False)) is not bool:
+            raise ValueError("Enabled and event image settings must be true or false.")
         entry = {}
         for key in ("label", "room"):
             value = item[key]
@@ -31,7 +33,7 @@ def validate_settings(settings, expected_ids):
             if not 1 <= len(value) <= 64:
                 raise ValueError("Labels and room names must contain 1 to 64 characters.")
             entry[key] = value
-        normalized[source] = dict(entry, enabled=item["enabled"])
+        normalized[source] = dict(entry, enabled=item["enabled"], event_images=item.get("event_images", False))
     return normalized
 
 
@@ -64,7 +66,7 @@ def _classify(row, now, cursor):
     def unknown(reason):
         return Reading(now, age, "unknown", reason), cursor
 
-    if row.get("health") != "ok":
+    def unhealthy():
         reasons = {"stale_frame": "Stale or repeated frame", "unusable_frame": "Unusable frame",
                    "camera_unavailable": "Camera unavailable", "source_unreachable": "Source unreachable",
                    "model_unavailable": "Detector unavailable"}
@@ -72,6 +74,8 @@ def _classify(row, now, cursor):
             return unknown("Too little contrast")
         return unknown(reasons.get(row.get("health"), "Source health unknown"))
     if row.get("freshness") != "fresh":
+        if row.get("health") != "ok":
+            return unhealthy()
         return unknown("Frame freshness unconfirmed")
     basis = row.get("time_basis")
     if basis not in ("sensor-realtime", "image-delivery", "fixture-production") or age is None:
@@ -86,6 +90,8 @@ def _classify(row, now, cursor):
     cursor = (session, seq, capture, basis)
     if age > MAX_AGE_S:
         return unknown("Observation expired")
+    if row.get("health") != "ok":
+        return unhealthy()
     visible = row.get("person_visible")
     if type(visible) is not bool:
         return unknown("Detector result unknown")
@@ -95,7 +101,7 @@ def _classify(row, now, cursor):
 
 class RoomState:
     """Each worker supplies its host-monotonic result time. Never compare device clocks."""
-    def __init__(self, settings):
+    def __init__(self, settings, now=None):
         self._settings = validate_settings(settings, settings)
         self._lock = threading.Lock()
         self._generations = dict.fromkeys(self._settings, 0)
@@ -106,8 +112,10 @@ class RoomState:
         self._pending = set()
         self._hits = {}
         self._confirmed_room = None
+        self._timeline = Timeline(settings, time.monotonic() if now is None else now)
+        self._scene_support = {}
 
-    def configure(self, settings):
+    def configure(self, settings, now=None):
         with self._lock:
             updated = validate_settings(settings, self._settings)
             if updated != self._settings:
@@ -116,6 +124,9 @@ class RoomState:
                 self._confirmed_room = None
             for source, item in updated.items():
                 if self._settings[source] != item:
+                    self._timeline.reconfigure(source, time.monotonic() if now is None else now,
+                                               purge=not item["event_images"] or not item["enabled"])
+                    self._scene_support.pop(source, None)
                     self._generations[source] += 1
                     self._readings.pop(source, None)
                     self._cursors.pop(source, None)
@@ -133,6 +144,7 @@ class RoomState:
         """Start one common sampling interval. A busy source misses this interval."""
         with self._lock:
             now = time.monotonic() if now is None else now
+            self._timeline.expire(now)
             self._round += 1
             revisions = {}
             for source, item in self._settings.items():
@@ -142,6 +154,7 @@ class RoomState:
                     revisions[source] = self._generations[source]
                 else:
                     self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
+                    self._scene_support.pop(source, None)
             self._pending = set(revisions)
             self._hits.clear()
             self._confirmed_room = None
@@ -165,7 +178,7 @@ class RoomState:
         stamp = datetime.fromtimestamp(original_wall, timezone.utc).isoformat(timespec="milliseconds")
         self._last = Sighting(room, positive.observed, stamp)
 
-    def observe(self, source_id, row, *, poll_round, now=None, wall=None, generation=None):
+    def observe(self, source_id, row, *, poll_round, now=None, wall=None, generation=None, jpeg=None):
         """Publish one worker result. Only a new unambiguous positive can advance last_seen."""
         with self._lock:
             setting = self._settings[source_id]
@@ -177,14 +190,23 @@ class RoomState:
             prev = self._readings.get(source_id)
             if prev and now < prev.observed:
                 return
-            cursor = self._cursors.get(source_id)
+            previous_cursor = cursor = self._cursors.get(source_id)
             if row.get("source_id", source_id) != source_id or row.get("version", 1) != 1:
                 reading = Reading(now, None, "unknown", "Observation does not match the configured source")
             else:
                 reading, cursor = _classify(row, now, cursor)
             self._readings[source_id] = reading
             self._cursors[source_id] = cursor
-            self._settle_reading(source_id, reading, now, time.time() if wall is None else wall)
+            wall = time.time() if wall is None else wall
+            trusted = cursor != previous_cursor and reading.age is not None and reading.age <= MAX_AGE_S
+            self._scene_support[source_id] = row.get("scene_supported") if trusted else None
+            if trusted:
+                self._timeline.observe(source_id, setting, row, reading.status, now, wall, jpeg)
+            self._settle_reading(source_id, reading, now, wall)
+
+    def event_image(self, key, now=None):
+        with self._lock:
+            return self._timeline.image(key, time.monotonic() if now is None else now)
 
     def snapshot(self, now=None, wall=None):
         """A read never changes last_seen. Its age is time since the hub observed it."""
@@ -198,7 +220,8 @@ class RoomState:
                     status, reason, age = self._readings[source].at(now)
                 else:
                     status, reason, age = "unknown", "Waiting for first observation", None
-                sources.append(dict(id=source, **setting, status=status, reason=reason, age_s=age))
+                support = self._scene_support.get(source) if age is not None and age <= MAX_AGE_S else None
+                sources.append(dict(id=source, **setting, status=status, reason=reason, age_s=age, scene_supported=support))
             rooms = {item["room"] for item in sources if item["status"] == "positive"}
             current = None
             if len(rooms) == 1:
@@ -218,4 +241,5 @@ class RoomState:
                 reason = "No person detected in the current views"
             last = self._last
             seen = None if last is None else dict(room=last.room, at=last.at, age_s=max(0., now - last.observed))
-            return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources)
+            return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources,
+                        events=self._timeline.snapshot(now))

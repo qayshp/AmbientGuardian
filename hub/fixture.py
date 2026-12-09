@@ -11,7 +11,7 @@ FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 
 
 @contextmanager
-def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_at=None, index_at=None):
+def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_at=None, index_at=None, scene_frame=None):
     files = [(FIXTURES / (name + ".jpg")).read_bytes() for name in names]
     session = secrets.token_hex(8)
     token = token or secrets.token_urlsafe(32)
@@ -38,11 +38,16 @@ def fixture_node(names=("walk",), mode="normal", *, port=0, token=None, motion_a
             now = time.monotonic_ns() // 1000000
             capture = started if mode == "frozen" else now
             age = 60000 if mode == "stale" else now - capture
+            extension = None
+            if scene_frame is not None:
+                frame, extension = scene_frame(index, seq, capture, frame)
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(frame)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-AG-Time-Basis", "fixture-production")
+            if extension is not None:
+                self.send_header("X-AG-Scene-Events", extension)
             if motion_at is not None:
                 self.send_header("X-AG-Motion", "1" if motion_at((now - started) / 1000) else "0")
             for name, value in (("Session", session), ("Sequence", seq), ("Capture-Ms", capture),

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from .detector import MAX_FRAME, jpeg_dimensions
+from .events import scene_header
 
 
 def utc():
@@ -31,7 +32,7 @@ def parse_source(url):
     return parts
 
 
-def pull(parts, token, timeout):
+def pull(parts, token, timeout, *, scene=False, evidence=False):
     cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = cls(parts.hostname, parts.port, timeout=timeout)
     deadline = time.monotonic() + timeout
@@ -47,9 +48,10 @@ def pull(parts, token, timeout):
         timer = threading.Timer(max(0., deadline - time.monotonic()), expire)
         timer.daemon = True
         timer.start()
-        connection.request("GET", parts.path or "/v1/frame", headers={
-            "Authorization": f"Bearer {token}", "Cache-Control": "no-cache", "Accept": "image/jpeg",
-        })
+        headers = {"Authorization": f"Bearer {token}", "Cache-Control": "no-cache", "Accept": "image/jpeg"}
+        if scene:
+            headers["X-AG-Evidence-Lease"] = "1" if evidence else "0"
+        connection.request("GET", parts.path or "/v1/frame", headers=headers)
         response = connection.getresponse()
         if response.status == 503:
             raise SourceError("camera_unavailable", "node_unavailable")
@@ -72,7 +74,10 @@ def pull(parts, token, timeout):
         if basis not in ("sensor-realtime", "image-delivery", "fixture-production"):
             basis = "source-unverified"
         motion = {"0": False, "1": True}.get(response.getheader("X-AG-Motion"))
-        return (session, *map(int, values), basis, motion), body
+        metadata = (session, *map(int, values), basis, motion)
+        if scene:
+            metadata += scene_header(response.getheader("X-AG-Scene-Events"), metadata[1], metadata[2])
+        return metadata, body
     except (OSError, http.client.HTTPException):
         raise SourceError("source_unreachable", "transport_error") from None
     finally:
@@ -93,7 +98,16 @@ class Camera:
         self.previous = None
 
     def sample(self):
+        row, _ = self._sample(False, False)
+        return row
+
+    def dashboard_sample(self, event_images=False):
+        """Return transient image bytes separately from the serializable result."""
+        return self._sample(True, event_images)
+
+    def _sample(self, dashboard, event_images):
         start = time.perf_counter()
+        matched_image = None
         row = dict(version=1, source_id=self.source_id, session=None, sequence=None,
                    capture_elapsed_ms=None, time_basis=None, receipt_utc=None, result_utc=None, backend=self.backend,
                    person_visible=None, score=None, confidence=None, posture=None,
@@ -101,9 +115,13 @@ class Camera:
                    freshness="unknown", health="ok", error=None, age_upper_ms=None,
                    jpeg_bytes=0, timings_ms={})
         try:
-            if self.detector is None:
+            if self.detector is None and not dashboard:
                 raise SourceError("model_unavailable", "initialization_failed")
-            (session, seq, capture, age, basis, motion), frame = pull(self.parts, self.token, self.timeout)
+            if dashboard:
+                metadata, frame = pull(self.parts, self.token, self.timeout, scene=True, evidence=event_images)
+                session, seq, capture, age, basis, motion, supported, events = metadata
+            else:
+                (session, seq, capture, age, basis, motion), frame = pull(self.parts, self.token, self.timeout)
             received = time.perf_counter()
             row.update(receipt_utc=utc(), session=session, sequence=seq, capture_elapsed_ms=capture, time_basis=basis,
                        jpeg_bytes=len(frame), age_upper_ms=age + (received - start) * 1000)
@@ -117,12 +135,16 @@ class Camera:
                 raise SourceError("stale_frame", "age_limit_exceeded")
             row["freshness"] = "fresh"
             jpeg_dimensions(frame)
-            visible, score, stages = self.detector.analyze(frame)
-            row["timings_ms"].update(stages)
-            row["age_upper_ms"] = age + (time.perf_counter() - start) * 1000
-            if row["age_upper_ms"] > self.max_age_ms:
-                raise SourceError("stale_frame", "expired_during_processing")
-            row.update(freshness="fresh", person_visible=visible, score=score, motion=motion)
+            if dashboard:
+                row.update(scene_supported=supported, scene_events=events)
+                if event_images:
+                    matched_image = frame
+            if self.detector is None:
+                row.update(health="model_unavailable", error="initialization_failed")
+            else:
+                visible, score, stages = self.detector.analyze(frame)
+                row["timings_ms"].update(stages)
+                row.update(person_visible=visible, score=score, motion=motion)
         except SourceError as error:
             row.update(health=error.health, error=error.detail,
                        freshness="stale" if error.health == "stale_frame" else "unknown")
@@ -139,4 +161,8 @@ class Camera:
             if row["age_upper_ms"] > self.max_age_ms and row["freshness"] == "fresh":
                 row.update(freshness="stale", health="stale_frame", error="expired_during_processing",
                            person_visible=None, score=None, motion=None)
-        return row
+        if row["freshness"] != "fresh" or row["error"] in ("decode_failed", "invalid_jpeg", "invalid_jpeg_header"):
+            matched_image = None
+            row.pop("scene_events", None)
+            row.pop("scene_supported", None)
+        return row, matched_image

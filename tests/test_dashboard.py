@@ -97,6 +97,28 @@ class DashboardTests(unittest.TestCase):
         for path in ("/v1/frame", "/api/shutdown", "/../../settings.json", "/../.git/config"):
             self.assertEqual(self.request("GET", path, token=self.token)[0], 404)
 
+    def test_event_image_requires_pairing_and_opt_out_releases_it(self):
+        from hub.fixture import FIXTURES
+        doc = self.document()
+        doc["sources"][0]["event_images"] = True
+        self.dashboard.set_settings(doc)
+        image = (FIXTURES / "upright.jpg").read_bytes()
+        number, _ = self.dashboard.state.begin_round({"left"})
+        self.dashboard.state.observe("left", dict(fixture_observation(1), age_upper_ms=0),
+                                     poll_round=number, jpeg=image)
+        event = self.dashboard.snapshot()["events"][0]
+        path = f"/api/events/{event['id']}/image"
+        self.assertTrue(event["has_image"])
+        self.assertEqual(self.request("GET", path)[0], 401)
+        self.assertEqual(self.request("GET", path, token=self.token, headers={"Origin": "https://foreign.example"})[0], 403)
+        code, headers, body = self.request("GET", path, token=self.token)
+        self.assertEqual((code, body), (200, image))
+        self.assertEqual(headers["Content-Type"], "image/jpeg")
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.dashboard.set_settings(self.document())
+        self.assertFalse(self.dashboard.snapshot()["events"][0]["has_image"])
+        self.assertEqual(self.request("GET", path, token=self.token)[0], 404)
+
     def test_persistence_and_concurrent_editor_revision(self):
         initial = json.loads(self.request("GET", "/api/state", token=self.token)[2])
         doc = self.document()
@@ -108,7 +130,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([s["room"] for s in state["sources"]], ["West room", "East room"])
         self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=doc)[0], 409)
         saved = json.loads(self.path.read_text())
-        self.assertEqual(saved, {"sources": doc["sources"]})
+        self.assertEqual(saved, {"sources": [dict(s, event_images=False) for s in doc["sources"]]})
         for invalid in ({"sources": []}, {"sources": [doc["sources"][0], doc["sources"][0]]},
                         {"sources": doc["sources"], "extra": True}):
             self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=invalid)[0], 400)
@@ -139,11 +161,11 @@ class DashboardTests(unittest.TestCase):
             def __init__(self, *args, **kwargs):
                 pass
 
-            def sample(self):
+            def dashboard_sample(self, event_images):
                 entered.set()
                 if not release.wait(3):
                     raise AssertionError("worker never released")
-                return fixture_observation(1)
+                return fixture_observation(1), None
 
         with patch("hub.dashboard.detector_for", return_value=object()), patch("hub.dashboard.Camera", SlowCamera):
             poll_round, revs = self.dashboard.state.begin_round({"left"})
@@ -173,12 +195,12 @@ class DashboardTests(unittest.TestCase):
             def __init__(self, name, *args, **kwargs):
                 self.name = name
 
-            def sample(self):
+            def dashboard_sample(self, event_images):
                 requests[self.name] += 1
                 if self.name == "right":
                     entered.set()
                     release.wait(3)
-                return fixture_observation(requests[self.name])
+                return fixture_observation(requests[self.name]), None
 
         with patch("hub.dashboard.detector_for", return_value=object()), patch("hub.dashboard.Camera", TestCamera), \
              patch("hub.dashboard.INTERVAL", .10):
