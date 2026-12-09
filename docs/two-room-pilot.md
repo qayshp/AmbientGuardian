@@ -76,6 +76,12 @@ A spare Android on authorized USB or encrypted ADB can use its own loopback. The
 & $Adb -s $ViewerSerial reverse --remove tcp:8765
 ```
 
+## Checking the activity timeline
+
+With an observer and the clock face visible, record the room and local time of each cue independently. Try four cues per placement: a light switched on, a light switched off, a hand or shoulder moving partly into view, and a person entering full view. Leave at least ten seconds between cues so the operator can distinguish responses. Add a quiet interval to count spontaneous events. Repeat with the person detector reporting low contrast if practical.
+
+Compare the observer’s notes with **Recent activity**, including missing and duplicate events and the delay to appearance. A switch can leave the view almost unchanged, especially in daylight. A partial body can produce movement with no confirmed person. Check that a movement or brightness event on its own leaves **Last seen** intact. With stills enabled, open **View still** and compare it to the labeled event. Count missing stills separately from missing events. Keep household images and raw timelines out of the project record.
+
 ## Attended walkthrough and shutdown
 
 1. Agree on the two rooms, which areas each camera can see, and the intended observation period. Obtain agreement from everyone who could enter the views. An observer records timestamps and coarse room labels independently of the dashboard. Keep raw images and household activity records out of the repository.
