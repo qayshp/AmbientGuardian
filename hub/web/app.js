@@ -136,17 +136,21 @@ function render() {
       status = "unknown"; detail = "Waiting for fresh evidence";
     }
     if (status === "positive" && source.room === latest.current.room) freshRoom = true;
-    rows.push([source.room, source.label, status, status === "unknown" ? detail : ""]);
+    let scene = "Waiting for a fresh reading";
+    if (!source.enabled) scene = "Excluded";
+    else if (!lost && !expired && source.scene_supported === true) scene = "Reporting";
+    else if (!lost && !expired && source.scene_supported === false) scene = "Unsupported by source";
+    rows.push([source.room, source.label, status, status === "unknown" ? detail : "", scene]);
   }
   const rowKey = JSON.stringify(rows);
   if (displayedRows !== rowKey) {
     displayedRows = rowKey;
-    el("sources").replaceChildren(...rows.map(([name, device, status, detail]) => {
+    el("sources").replaceChildren(...rows.map(([name, device, status, detail, scene]) => {
       const tr = document.createElement("tr"), room = document.createElement("td"), evidence = document.createElement("td");
       room.append(element("strong", name), element("span", device, "sub"));
       evidence.append(element("span", label[status], "status " + status));
       if (detail) evidence.append(element("span", detail, "sub"));
-      tr.append(room, evidence);
+      tr.append(room, evidence, element("td", scene));
       return tr;
     }));
   }

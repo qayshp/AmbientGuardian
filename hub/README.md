@@ -30,7 +30,13 @@ For paired clocks, use `python -m hub.dashboard --config .private/nodes.json` wi
 
 The hub samples the enabled cameras together every two seconds. Device cards update as results arrive. The room summary waits for the sampling round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Both rooms positive, or neither positive, yields **Current location unknown**.
 
+The **Motion and light feed** column shows whether the device is reporting fresh scene measurements. A room can show **Reporting** while the person detector reports **Too little contrast**.
+
 **Recent activity** lists the observation time, room and device for each new person detection, localized movement or sustained brightening or dimming of the view. A stationary person can contribute to the room summary without producing repeated events. Curtains, pets and camera auto-exposure can also change the scene. Direction of travel and who caused a change require further evidence.
+
+![Public fixture rehearsal showing a motion event, its matching still, and the time and room for four recent events.](activity-public.png)
+
+The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
 
 Under **Device settings**, choose which devices may **Keep event stills in memory for up to 15 minutes**. Select **View still** on an event to see the matching frame when available. The history holds up to 100 events and the still cache holds up to 16 MiB across all sources. An event can remain after its image expires. Disabling stills for a source clears its cached images. Restarting the hub clears the history. [Data handling](../docs/privacy.md)
 

@@ -1,5 +1,13 @@
 # Investigation journal
 
+## December 9, 2026 · Three-device room activity deployment
+
+Installed the signed GuardianClock update in place on a Portal Go and two Fire tablets. Each device started capture through the camera controls, showed a full-frame preview and returned to its orientation clock. All three displays advanced across a natural minute boundary while their camera sessions stayed active. The Portal delivered 1280 × 720 JPEGs with fixed wide framing. Both Fires delivered 640 × 480 JPEGs. Two four-sample checks per device returned 8/8 advancing frames on each. The largest observed upper age bounds were 622 ms on the Portal and 1,053 ms and 776 ms on the Fires. Day Clock remained installed on all three.
+
+The computer dashboard received fresh scene journals from all three devices while the rooms had too little contrast for a reliable person observation. It reported unknown for person presence. Restarting only the dashboard re-established all three private connections while the Android clocks and cameras kept running. These checks verify delivery and clock continuity. They do not measure sensitivity or false positives for people, light switches or room crossings.
+
+The camera-free browser rehearsal exercised all four event types, opened a matching movement JPEG and cleared retained images through the per-device setting. A separate delayed-fetch test checked that the node returned the original event JPEG after the latest frame had already changed. [Dashboard walkthrough](../hub/#local-room-dashboard) · [Feature issue](https://github.com/qayshp/AmbientGuardian/issues/2)
+
 ## November 30, 2026
 
 1. **Establish the live baseline.** Discovered both existing authorized TCP ADB devices. The KFMUWI actually runs 32-bit apps. The Portal runs 64-bit apps and currently displays the same Day Clock release as the Fire. Cross-checked WLAN and tunnel routes. Read only the three documented Portal presence tags. Both devices' displayed time/date fields passed observations across natural minute changes. [Device experiments](device-experiments.md) · [Hardware](hardware.md)
