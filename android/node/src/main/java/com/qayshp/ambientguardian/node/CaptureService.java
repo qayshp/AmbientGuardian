@@ -15,12 +15,14 @@ import android.view.WindowManager;
 import com.qayshp.ambientguardian.transport.FrameSource;
 import com.qayshp.ambientguardian.transport.DirectLink;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 /** Visible opt-in only. Never opens a camera at boot, on install or from instrumentation. */
 public final class CaptureService extends Service {
     private static final String CHANNEL="guardian_camera";
     public static final String EXTRA_PORTAL_WIDE="portal_fixed_wide";
+    public static final String EXTRA_SCENE_EVENTS="scene_events";
     public static final String ACTION_STOP="STOP";
     private static volatile CaptureService current;
     private static volatile String stoppedState="Stopped";
@@ -72,6 +74,9 @@ public final class CaptureService extends Service {
     private long begin, inputCount, encodedCount, nextEncode, lastSensorTimestamp;
     private int sensorDegrees;
     private MotionSampler motion;
+    private SceneSampler scene;
+    private final AtomicLong geometryEpoch = new AtomicLong();
+    private long sampledEpoch;
     private String wifiBind, wifiAllow;
     private boolean sensorRealtime;
     private Size size;
@@ -113,6 +118,7 @@ public final class CaptureService extends Service {
             current=this;
         }
         boolean hybrid = intent != null && intent.getBooleanExtra("hybrid", false);
+        boolean senseScene = intent != null && intent.getBooleanExtra(EXTRA_SCENE_EVENTS, false);
         boolean requestWide=intent!=null && intent.getBooleanExtra(EXTRA_PORTAL_WIDE,false);
         String bind = intent == null ? null : intent.getStringExtra("wifi_bind");
         String allow = intent == null ? null : intent.getStringExtra("wifi_allow");
@@ -121,6 +127,7 @@ public final class CaptureService extends Service {
                 opening=true;
                 wide=requestWide;
                 motion=hybrid ? new MotionSampler() : null;
+                scene=senseScene ? new SceneSampler() : null;
                 wifiBind=bind;
                 wifiAllow=allow;
                 open();
@@ -224,7 +231,7 @@ public final class CaptureService extends Service {
     }
     private void waitForGeometry(String detail) {
         preview=null;
-        source.invalidate();
+        invalidateScene();
         if(wideSince<0) return;
         state="Waiting for full camera geometry ("+detail+")";
         if(SystemClock.elapsedRealtime()-Math.max(wideSince,lastWideMatch)>6000) fail(detail);
@@ -239,7 +246,7 @@ public final class CaptureService extends Service {
                         synchronized(CaptureService.this) {
                             long now=SystemClock.elapsedRealtime();
                             if(confirmed && wideSince<0) wideSince=now;
-                            if(!confirmed) { wideSince=-1; preview=null; source.invalidate(); }
+                            if(!confirmed) { wideSince=-1; preview=null; invalidateScene(); }
                             wideSample=now;
                         }
                         framingState=String.format(Locale.US,"\nPortal framing: prior=%s, fixed=%s, width=%.3f, aspect=%.3f, confirmed=%s",
@@ -259,6 +266,10 @@ public final class CaptureService extends Service {
             }
         },"GuardianNode Portal framing").start();
     }
+    private void invalidateScene() {
+        geometryEpoch.incrementAndGet();
+        source.invalidate();
+    }
     private void arrived(ImageReader r) {
         try(Image image=r.acquireLatestImage()){
             // Keep the camera producer draining during OEM restoration. No pixels are
@@ -267,11 +278,11 @@ public final class CaptureService extends Service {
             inputCount++;
             long now=SystemClock.elapsedRealtime();
             final long imageTimestamp=image.getTimestamp();
-            if (imageTimestamp <= lastSensorTimestamp) { matches.clear(); preview=null; source.invalidate(); return; }
+            if (imageTimestamp <= lastSensorTimestamp) { matches.clear(); preview=null; invalidateScene(); return; }
             lastSensorTimestamp=imageTimestamp;
             long captured=sensorRealtime ? image.getTimestamp()/1000000L : now;
             if(wide && (wideSince<0 || captured<=wideSince || now-wideSample>2000)) {
-                preview=null; source.invalidate(); return;
+                preview=null; invalidateScene(); return;
             }
             if(wide && (image.getWidth()!=1280 || image.getHeight()!=720 ||
                     !image.getCropRect().equals(new Rect(0,0,1280,720)))) {
@@ -280,32 +291,47 @@ public final class CaptureService extends Service {
             if(wide && now-Math.max(wideSince,lastWideMatch)>6000) {
                 fail("No fresh Image matched a full Camera2 crop within six seconds"); return;
             }
+            if(captured<=0 || captured>now+50){fail("invalid timestamp");return;}
+            final long epoch = geometryEpoch.get();
+            int rot=((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRotation()*90;
+            int degrees=(sensorDegrees+rot)%360;
+            String event = null;
+            if (scene != null) {
+                if (epoch != sampledEpoch || now-captured > 2000) scene.reset();
+                sampledEpoch = epoch;
+                Rect crop = image.getCropRect();
+                Image.Plane y = image.getPlanes()[0];
+                if (now-captured <= 2000)
+                    event = scene.sample(captured,y.getBuffer(),crop.left,crop.top,crop.width(),crop.height(),
+                            y.getRowStride(),y.getPixelStride(),degrees);
+            }
             Boolean moving = null;
             if (motion != null) {
                 android.graphics.Rect crop = image.getCropRect();
                 Image.Plane plane = image.getPlanes()[0];
                 if (!motion.shouldEncode(now, plane.getBuffer(), crop.left, crop.top, crop.width(),
-                        crop.height(), plane.getRowStride(), plane.getPixelStride())) return;
+                        crop.height(), plane.getRowStride(), plane.getPixelStride()) && event == null) return;
                 moving = motion.moving(now);
             } else {
-                if (now < nextEncode) return;
+                if (now < nextEncode && event == null) return;
                 nextEncode = now + (wide?250:1000);
             }
-            if(captured<=0 || captured>now+50){fail("invalid timestamp");return;}
-            int rot=((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRotation()*90;
-            int degrees=(sensorDegrees+rot)%360;
             double convert=SystemClock.elapsedRealtimeNanos()/1e6;
             byte[] nv21=ImageEncoder.nv21(image);
             double encode=SystemClock.elapsedRealtimeNanos()/1e6;
             byte[] jpeg=ImageEncoder.jpeg(nv21,image.getCropRect().width(),image.getCropRect().height(),degrees);
             double done=SystemClock.elapsedRealtimeNanos()/1e6;
             final Boolean motionHint=moving;
+            final String sceneEvent=event;
             java.util.function.Consumer<Rect> publish=cameraCrop -> {
                 synchronized(this) {
                     long currentTime=SystemClock.elapsedRealtime();
-                    if(stopping || (wide && (wideSince<0 || captured<=wideSince || currentTime-wideSample>2000 ||
+                    if(stopping || epoch != geometryEpoch.get() || (wide && (wideSince<0 || captured<=wideSince || currentTime-wideSample>2000 ||
                             currentTime-captured>2000))) return;
-                    source.update(++encodedCount,captured,jpeg,motionHint); lastFrame=now;
+                    ++encodedCount;
+                    if (scene != null) source.updateScene(encodedCount,captured,jpeg,motionHint,sceneEvent);
+                    else source.update(encodedCount,captured,jpeg,motionHint);
+                    lastFrame=now;
                     if(wide) lastWideMatch=currentTime;
                     preview=new PreviewFrame(encodedCount,captured,degrees,jpeg);
                 }

@@ -18,6 +18,8 @@ public final class FrameSource implements Closeable {
     private final InetAddress allowedPeer;
     private final byte[] authorization;
     private final String timeBasis;
+    private final SceneJournal scenes = new SceneJournal();
+    private boolean sceneAvailable;
     private volatile Frame latest;
     private volatile boolean closed;
     private volatile Socket activePeer;
@@ -64,14 +66,24 @@ public final class FrameSource implements Closeable {
         this.timeBasis = timeBasis;
         this.authorization = ("Bearer " + token).getBytes(StandardCharsets.US_ASCII);
         server = listener;
+        timeout.scheduleWithFixedDelay(() -> {
+            synchronized (this) { scenes.prune(SystemClock.elapsedRealtime()); }
+        }, 1, 1, TimeUnit.SECONDS);
         new Thread(this::listen, "GuardianNode-loopback").start();
     }
 
     public void update(long sequence, long captured, byte[] jpeg) { update(sequence, captured, jpeg, null); }
-    public void update(long sequence, long captured, byte[] jpeg, Boolean motion) {
+    public synchronized void update(long sequence, long captured, byte[] jpeg, Boolean motion) {
+        if (closed) return;
         latest = new Frame(sequence, captured, jpeg, motion);
     }
-    public void invalidate() { latest = null; }
+    public synchronized void updateScene(long sequence, long captured, byte[] jpeg, Boolean motion, String event) {
+        if (closed) return;
+        sceneAvailable = true;
+        if (event != null) scenes.add(sequence, captured, event, jpeg, SystemClock.elapsedRealtime());
+        update(sequence, captured, jpeg, motion);
+    }
+    public synchronized void invalidate() { latest = null; scenes.clear(); }
 
     private void listen() {
         while (!closed) {
@@ -101,36 +113,63 @@ public final class FrameSource implements Closeable {
         if (suffix != 0x0d0a0d0a) return;
         String[] lines = header.toString("US-ASCII").split("\\r\\n");
         boolean allowed = false;
+        String lease = null;
         for (String line : lines) {
             int colon = line.indexOf(':');
             if (colon >= 0 && line.substring(0, colon).equalsIgnoreCase("Authorization"))
                 allowed = MessageDigest.isEqual(authorization, line.substring(colon + 1).trim().getBytes(StandardCharsets.US_ASCII));
+            if (colon >= 0 && line.substring(0, colon).equalsIgnoreCase("X-AG-Evidence-Lease"))
+                lease = line.substring(colon + 1).trim();
         }
-        Frame frame = latest;
         OutputStream out = socket.getOutputStream();
         String status, extra = "";
         byte[] body = new byte[0];
-        if (!allowed) status = "401 Unauthorized";
-        else if (!lines[0].matches("GET /v1/frame HTTP/1\\.[01]")) status = "404 Not Found";
-        else if (frame == null) status = "503 Service Unavailable";
-        else {
-            status = "200 OK"; body = frame.jpeg;
-            String motion = frame.motion == null ? "" : "X-AG-Motion: " + (frame.motion ? "1" : "0") + "\r\n";
-            extra = motion + "X-AG-Time-Basis: " + timeBasis + "\r\nContent-Type: image/jpeg\r\nX-AG-Session: " + session + "\r\nX-AG-Sequence: " + frame.sequence +
-                    "\r\nX-AG-Capture-Ms: " + frame.captured + "\r\nX-AG-Age-Ms: " +
-                    Math.max(0,SystemClock.elapsedRealtime() - frame.captured) + "\r\n";
+        synchronized (this) {
+            long now = SystemClock.elapsedRealtime();
+            Frame frame = latest;
+            if (!allowed) status = "401 Unauthorized";
+            else if (lines[0].matches("GET /v1/frame HTTP/1\\.[01]")) {
+                if (sceneAvailable && ("1".equals(lease) || "0".equals(lease))) scenes.lease("1".equals(lease), now);
+                if (frame == null || closed) status = "503 Service Unavailable";
+                else {
+                    status = "200 OK"; body = frame.jpeg;
+                    String motion = frame.motion == null ? "" : "X-AG-Motion: " + (frame.motion ? "1" : "0") + "\r\n";
+                    extra = motion + (sceneAvailable ? "X-AG-Scene-Events: " + scenes.header(now) + "\r\n" : "")
+                            + frameHeaders(frame.sequence, frame.captured, now);
+                }
+            } else {
+                status = "404 Not Found";
+                String prefix = "GET /v1/events/" + session + "/";
+                if (!closed && sceneAvailable && lines[0].startsWith(prefix)) {
+                    String tail = lines[0].substring(prefix.length());
+                    if (tail.matches("[1-9][0-9]{0,17}/frame HTTP/1\\.[01]")) {
+                        long id = Long.parseLong(tail.substring(0,tail.indexOf('/')));
+                        SceneJournal.Event event = scenes.evidence(id,now);
+                        if (event != null) {
+                            status = "200 OK"; body = event.evidence;
+                            extra = "X-AG-Event-Id: "+id+"\r\n" + frameHeaders(event.sequence,event.captured,now);
+                        }
+                    }
+                }
+            }
         }
         out.write(("HTTP/1.1 "+status+"\r\nCache-Control: no-store\r\nConnection: close\r\n"+extra+
                 "Content-Length: "+body.length+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         out.write(body);
     }
 
+    private String frameHeaders(long sequence, long captured, long now) {
+        return "X-AG-Time-Basis: " + timeBasis + "\r\nContent-Type: image/jpeg\r\nX-AG-Session: " + session
+                + "\r\nX-AG-Sequence: " + sequence + "\r\nX-AG-Capture-Ms: " + captured
+                + "\r\nX-AG-Age-Ms: " + Math.max(0, now-captured) + "\r\n";
+    }
+
     private static void closeSocket(Socket peer) {
         if (peer != null) try { peer.close(); } catch (IOException ignored) {}
     }
 
-    @Override public void close() {
-        closed = true; latest = null;
+    @Override public synchronized void close() {
+        closed = true; invalidate();
         closeSocket(activePeer); timeout.shutdownNow();
         try { server.close(); } catch (IOException ignored) {}
     }

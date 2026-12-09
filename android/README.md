@@ -16,6 +16,14 @@ The initial screen shows the device's local time and date. Open the camera contr
 
 The integrated clock and the standalone node use the same authenticated snapshot protocol and default loopback port 18774. Start only one of them on a device. For developer pairing with the integrated clock, the per-install bearer token belongs to `com.qayshp.ambientguardian.clock` in its private `files/node-token`. A computer hub can use the established private tunnel. [Hub configuration](../hub/)
 
+### Local scene events during capture
+
+GuardianClock starts its scene sampler when the caregiver starts the camera. Returning to the clock keeps that same capture session active. Stop closes the endpoint and clears the scene journal. Launching the clock by itself leaves the sensor off.
+
+The sampler checks a 32 × 24 grid of luminance averages up to eight times a second before JPEG throttling. A brightening or dimming requires a change of at least 24 luma levels in the same direction across three quarters of the grid for at least 625 ms. Localized movement requires a connected region of changed cells on two successive samples after subtracting the median change across the scene. One second of quiet rearms the movement detector. A new session, a sampling gap longer than 800 ms, or a change of image geometry starts a new baseline. The confirmation frame is eligible for immediate JPEG encoding. Auto-exposure can change image brightness, and moving objects, shadows and screens can produce motion. Neither measurement identifies a person. Doorway direction requires placement-specific calibration and is unavailable in this build.
+
+The authenticated frame response repeats up to 16 recent events for up to 10 seconds. Each record identifies the first published JPEG showing the event and uses that image's capture timestamp. An authenticated hub can request optional still evidence for subsequent events by renewing a six-second lease during frame polls. While leased, the node holds at most four event JPEGs totalling at most 2 MiB in RAM. Later snapshots can differ from the original event image. The exact event image can be retrieved by session and event ID while held. Revoking the lease or stopping capture clears the cached images. The sampler and journal write no images to disk. [Snapshot protocol](../protocol/)
+
 ## Build
 
 Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME` to those installations. The project wrapper pins Gradle 8.10.2 and its distribution checksum. Android Gradle Plugin 8.7.3 builds against API 35 and supports API 24 or newer. A first build needs internet access to obtain dependencies. Build both APKs from this directory.

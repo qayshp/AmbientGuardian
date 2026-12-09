@@ -198,6 +198,7 @@ public final class ClockActivity extends Activity {
 
     private void startCamera() {
         Intent intent = new Intent(this, CaptureService.class);
+        intent.putExtra(CaptureService.EXTRA_SCENE_EVENTS, true);
         intent.putExtra(CaptureService.EXTRA_PORTAL_WIDE, PortalFraming.isSupportedDevice());
         try {
             startForegroundService(intent);
