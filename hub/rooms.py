@@ -124,8 +124,10 @@ class RoomState:
                 self._confirmed_room = None
             for source, item in updated.items():
                 if self._settings[source] != item:
+                    previous = self._settings[source]
                     self._timeline.reconfigure(source, time.monotonic() if now is None else now,
-                                               purge=not item["event_images"] or not item["enabled"])
+                                               purge=not item["event_images"] or not item["enabled"],
+                                               reset_person=(item["room"], item["enabled"]) != (previous["room"], previous["enabled"]))
                     self._scene_support.pop(source, None)
                     self._generations[source] += 1
                     self._readings.pop(source, None)
@@ -207,6 +209,17 @@ class RoomState:
     def event_image(self, key, now=None):
         with self._lock:
             return self._timeline.image(key, time.monotonic() if now is None else now)
+
+    def claim_evidence(self, source, revision, now=None):
+        with self._lock:
+            settings = self._settings[source]
+            if self._generations[source] == revision and settings["enabled"] and settings["event_images"]:
+                return self._timeline.claim_evidence(source, time.monotonic() if now is None else now)
+            return None
+
+    def attach_evidence(self, key, reference, jpeg, now=None):
+        with self._lock:
+            self._timeline.attach(key, reference, jpeg, time.monotonic() if now is None else now)
 
     def snapshot(self, now=None, wall=None):
         """A read never changes last_seen. Its age is time since the hub observed it."""

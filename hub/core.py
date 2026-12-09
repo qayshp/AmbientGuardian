@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from .detector import MAX_FRAME, jpeg_dimensions
-from .events import scene_header
+from .events import MAX_SCENE_AGE, scene_header
 
 
 def utc():
@@ -32,7 +32,7 @@ def parse_source(url):
     return parts
 
 
-def pull(parts, token, timeout, *, scene=False, evidence=False):
+def pull(parts, token, timeout, *, scene=False, evidence=False, event_ref=None):
     cls = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     connection = cls(parts.hostname, parts.port, timeout=timeout)
     deadline = time.monotonic() + timeout
@@ -51,7 +51,13 @@ def pull(parts, token, timeout, *, scene=False, evidence=False):
         headers = {"Authorization": f"Bearer {token}", "Cache-Control": "no-cache", "Accept": "image/jpeg"}
         if scene:
             headers["X-AG-Evidence-Lease"] = "1" if evidence else "0"
-        connection.request("GET", parts.path or "/v1/frame", headers=headers)
+        path = parts.path or "/v1/frame"
+        if event_ref is not None:
+            session, event_id, _, _, _ = event_ref
+            if not path.endswith("/v1/frame") or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session):
+                raise SourceError("unusable_frame", "invalid_evidence_path")
+            path = path[:-len("/v1/frame")] + f"/v1/events/{session}/{event_id}/frame"
+        connection.request("GET", path, headers=headers)
         response = connection.getresponse()
         if response.status == 503:
             raise SourceError("camera_unavailable", "node_unavailable")
@@ -67,14 +73,19 @@ def pull(parts, token, timeout, *, scene=False, evidence=False):
         length_text = response.getheader("Content-Length", "")
         if not re.fullmatch(r"[0-9]{1,10}", length_text) or not 0 < int(length_text) <= MAX_FRAME:
             raise SourceError("unusable_frame", "invalid_content_length")
-        body = response.read(int(length_text))
-        if len(body) != int(length_text):
-            raise SourceError("unusable_frame", "truncated_jpeg")
         basis = response.getheader("X-AG-Time-Basis", "source-unverified")
         if basis not in ("sensor-realtime", "image-delivery", "fixture-production"):
             basis = "source-unverified"
         motion = {"0": False, "1": True}.get(response.getheader("X-AG-Motion"))
         metadata = (session, *map(int, values), basis, motion)
+        if event_ref is not None:
+            response_id = response.getheader("X-AG-Event-Id")
+            if (session, response_id, metadata[1], metadata[2], basis) != (
+                    event_ref[0], str(event_ref[1]), *event_ref[2:]):
+                raise SourceError("unusable_frame", "mismatched_event_evidence")
+        body = response.read(int(length_text))
+        if len(body) != int(length_text):
+            raise SourceError("unusable_frame", "truncated_jpeg")
         if scene:
             metadata += scene_header(response.getheader("X-AG-Scene-Events"), metadata[1], metadata[2])
         return metadata, body
@@ -104,6 +115,15 @@ class Camera:
     def dashboard_sample(self, event_images=False):
         """Return transient image bytes separately from the serializable result."""
         return self._sample(True, event_images)
+
+    def event_image(self, reference, timeout):
+        """Retrieve the node's original event JPEG under its operator-enabled lease."""
+        started = time.monotonic()
+        metadata, jpeg = pull(self.parts, self.token, timeout, event_ref=reference)
+        if metadata[3] / 1000 + time.monotonic()-started > MAX_SCENE_AGE:
+            raise SourceError("stale_frame", "expired_event_evidence")
+        jpeg_dimensions(jpeg)
+        return jpeg
 
     def _sample(self, dashboard, event_images):
         start = time.perf_counter()

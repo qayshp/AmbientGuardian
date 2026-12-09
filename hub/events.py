@@ -46,6 +46,8 @@ class Event:
     time: float
     data: dict
     jpeg: bytes | None
+    evidence: tuple | None
+    attempted: bool = False
 
 
 class Timeline:
@@ -56,26 +58,32 @@ class Timeline:
         self.last_event_id = {}
         self.person = {}
 
-    def reconfigure(self, source, now, purge):
+    def reconfigure(self, source, now, purge, reset_person):
         self.since[source] = now
-        self.person.pop(source, None)
-        if purge:
-            for event in self.events.values():
-                if event.data["source_id"] == source:
+        if reset_person:
+            self.person.pop(source, None)
+        for event in self.events.values():
+            if event.data["source_id"] == source:
+                event.evidence = None
+                if purge:
                     event.jpeg = None
 
     def expire(self, now):
         for key in [key for key, event in self.events.items() if now-event.time >= TTL]:
             del self.events[key]
 
-    def _add(self, source, setting, kind, direction, when, wall, jpeg):
+    def _add(self, source, setting, kind, direction, when, wall, jpeg, evidence=None):
         key = secrets.token_hex(12)
         at = datetime.fromtimestamp(wall, timezone.utc).isoformat(timespec="milliseconds")
         data = dict(id=key, type=kind, at=at, source_id=source, label=setting["label"],
                     room=setting["room"], direction=direction)
-        self.events[key] = Event(when, data, jpeg if setting["event_images"] else None)
+        self.events[key] = Event(when, data, jpeg if setting["event_images"] else None,
+                                 evidence if setting["event_images"] and jpeg is None else None)
         if len(self.events) > MAX_EVENTS:
             del self.events[min(self.events, key=lambda k: self.events[k].time)]
+        self._bound_images()
+
+    def _bound_images(self):
         used = 0
         for event in sorted(self.events.values(), key=lambda e: e.time, reverse=True):
             if event.jpeg is not None:
@@ -109,7 +117,23 @@ class Timeline:
                 continue
             original = jpeg if (seq, at) == (row["sequence"], row["capture_elapsed_ms"]) else None
             self._add(source, setting, KINDS[kind], kind if kind in DIRECTIONS else None,
-                      now-elapsed, wall-elapsed, original)
+                      now-elapsed, wall-elapsed, original, (session, event_id, seq, at, row["time_basis"]))
+
+    def claim_evidence(self, source, now):
+        for key, event in reversed(self.events.items()):
+            if (event.data["source_id"] == source and event.evidence and not event.attempted
+                    and event.evidence[0] == self.sessions.get(source) and now-event.time < MAX_SCENE_AGE):
+                event.attempted = True
+                return key, event.evidence
+        return None
+
+    def attach(self, key, evidence, jpeg, now):
+        event = self.events.get(key)
+        if (event and event.evidence == evidence and self.sessions.get(event.data["source_id"]) == evidence[0]
+                and now-event.time <= MAX_SCENE_AGE):
+            event.jpeg = jpeg
+            event.evidence = None
+            self._bound_images()
 
     def snapshot(self, now):
         self.expire(now)

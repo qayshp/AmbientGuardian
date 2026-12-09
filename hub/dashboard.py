@@ -14,7 +14,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from .core import Camera
+from .core import Camera, SourceError
 from .fixture import fixture_node
 from .guardianhub import detector_for, read_config
 from .rooms import RoomState, validate_settings
@@ -118,6 +118,7 @@ class Dashboard:
         self.path = private_path(path)
         self.demo = demo
         self.lock = threading.RLock()
+        self.image_workers = {}
         if self.path.exists():
             initial = settings_from_document(json.loads(self.path.read_text(encoding="utf-8-sig")), self.ids)
         else:
@@ -162,6 +163,35 @@ class Dashboard:
             images = self.settings[name]["event_images"]
         row, jpeg = cameras[name].dashboard_sample(images)
         self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg)
+        if images:
+            with self.lock:
+                worker = self.image_workers.get(name)
+                if stop.is_set() or worker and worker.is_alive():
+                    return
+                candidate = self.state.claim_evidence(name, revision)
+                if candidate:
+                    worker = threading.Thread(target=self.fetch_images, daemon=True,
+                                              args=(name, revision, cameras[name], candidate, stop))
+                    self.image_workers[name] = worker
+                    worker.start()
+
+    def fetch_images(self, source, revision, camera, candidate, stop):
+        # Metadata is already published. A stalled image fetch never holds up
+        # the next observation round and never opens a new camera session.
+        deadline = time.monotonic() + 1.5
+        for attempt in range(4):
+            remaining = deadline - time.monotonic()
+            if attempt and remaining > 0 and not stop.is_set():
+                candidate = self.state.claim_evidence(source, revision)
+            if not candidate or remaining <= 0 or stop.is_set() or self.state.enabled_generation(source) != revision:
+                return
+            key, reference = candidate
+            try:
+                image = camera.event_image(reference, timeout=min(.65, remaining))
+            except (SourceError, ValueError):
+                pass  # Older nodes, expired leases and evictions can all lack the original.
+            else:
+                self.state.attach_evidence(key, reference, image)
 
     def poll(self, stop):
         # A common round is used for room inference. Each camera has at most one
@@ -186,6 +216,10 @@ class Dashboard:
         deadline = time.monotonic() + INTERVAL + .25
         for worker in workers.values():
             worker.join(max(0., deadline - time.monotonic()))
+        with self.lock:
+            readers = list(self.image_workers.values())
+        for reader in readers:
+            reader.join(max(0., deadline - time.monotonic()))
 
 
 class DashboardServer(ThreadingHTTPServer):
