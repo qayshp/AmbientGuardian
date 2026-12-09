@@ -313,7 +313,14 @@ async function poll(id) {
     const refreshArchive = previous && (disconnected || data.settings_version !== previous.settings_version
       || JSON.stringify(data.history) !== JSON.stringify(previous.history));
     latest = data; received = started; disconnected = false;
-    if (refreshArchive) { archiveRooms = []; clearPage(); }
+    if (refreshArchive) {
+      archiveRooms = []; clearPage();
+      if (!el("settings").hidden) {
+        for (const checkbox of el("editor").querySelectorAll('input[name="event_images"]')) {
+          checkbox.parentElement.lastChild.textContent = stillsCaption();
+        }
+      }
+    }
     if (!el("timeline").hidden) {
       pageDirty = true;
       // When all 100 live rows have rolled over, get a new boundary so paging cannot skip a gap.
@@ -382,6 +389,10 @@ function field(group, name, caption, value, type = "text") {
   }
   group.append(wrap);
 }
+function stillsCaption() {
+  return latest.history?.persistent ? "Save event stills on this hub for up to " + latest.history.retention_days + " days"
+    : "Keep event stills in memory for this session";
+}
 function edit() {
   editorVersion = latest.settings_version;
   el("editor").replaceChildren();
@@ -392,9 +403,7 @@ function edit() {
     field(fields, "label", "Device name", source.label);
     field(fields, "room", "Room name", source.room);
     field(group, "enabled", "Include in pilot", source.enabled, "checkbox");
-    if ("event_images" in source) field(group, "event_images", latest.history?.persistent
-      ? "Save event stills on this hub for up to " + latest.history.retention_days + " days"
-      : "Keep event stills in memory for this session", source.event_images, "checkbox");
+    if ("event_images" in source) field(group, "event_images", stillsCaption(), source.event_images, "checkbox");
     el("editor").append(group);
   }
   text("notice", ""); show("settings");
