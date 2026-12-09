@@ -21,6 +21,14 @@ const eventNames = {
 const directions = {left_to_right: "left to right", right_to_left: "right to left",
   top_to_bottom: "top to bottom", bottom_to_top: "bottom to top"};
 let eventSignature = "", roomSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
+let archiveEpoch = 0, page = null, pageCursors = [null], archiveRooms = [], pageError = false, loadingPage = false;
+let liveAnchor = null, visibleEvents = [], pageDirty = true, retryCursors = [null], pageExpires = Infinity;
+
+function clearPage() {
+  ++archiveEpoch;
+  page = null; pageCursors = [null]; pageError = false; loadingPage = false; liveAnchor = null;
+  visibleEvents = []; pageDirty = true; pageExpires = Infinity; closePreview();
+}
 
 function clock() { return {mono: performance.now(), wall: Date.now()}; }
 function secondsSince(point) {
@@ -46,6 +54,7 @@ function show(section) {
   window.scrollTo(0, 0);
 }
 function showRoute() {
+  clearPage();
   show(location.hash === "#timeline" ? "timeline" : "overview");
   render();
 }
@@ -54,7 +63,9 @@ function reset() {
   ++session;
   clearTimeout(timer);
   key = ""; latest = null; received = null; editorVersion = null; displayedRows = "";
+  clearPage(); archiveRooms = [];
   eventSignature = ""; roomSignature = ""; el("events").replaceChildren(); text("activity-empty", "");
+  text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("key").value = "";
   el("key-file").value = "";
@@ -95,7 +106,8 @@ async function viewStill(event) {
     el("preview-image").src = previewUrl;
     el("preview-image").alt = "Event still from " + event.label + " in " + event.room;
     el("preview-image").hidden = false; text("preview-message", "");
-  } catch {
+  } catch (error) {
+    if (version === previewVersion && [401, 403].includes(error.status)) { reset(); return; }
     if (version === previewVersion) text("preview-message", "Still unavailable.");
   }
 }
@@ -104,11 +116,10 @@ el("close-preview").addEventListener("click", () => {
   closePreview();
   [...el("events").querySelectorAll("button")].find(button => button.dataset.id === id)?.focus();
 });
-function renderEvents(lost) {
-  const available = Array.isArray(latest.events);
-  const all = available && !lost ? latest.events : [];
+function updateRooms() {
   const roomSelect = el("timeline-room");
-  const rooms = [...new Set([...latest.sources.map(s => s.room), ...all.map(e => e.room)])].sort((a,b) => a.localeCompare(b));
+  const rooms = [...new Set([...latest.sources.map(s => s.room), ...archiveRooms,
+    ...(latest.events || []).map(e => e.room), ...(roomSelect.value ? [roomSelect.value] : [])])].sort((a,b) => a.localeCompare(b));
   const roomKey = JSON.stringify(rooms);
   if (roomSignature !== roomKey) {
     const previous = roomSelect.value;
@@ -116,21 +127,77 @@ function renderEvents(lost) {
     if (rooms.includes(previous)) roomSelect.value = previous;
     roomSignature = roomKey;
   }
-  const type = el("timeline-type").value;
-  const events = all.filter(e => (!roomSelect.value || e.room === roomSelect.value) && (!type || e.type === type));
+}
+function matchesFilters(event) {
+  return (!el("timeline-room").value || event.room === el("timeline-room").value)
+    && (!el("timeline-type").value || event.type === el("timeline-type").value);
+}
+function newestFirst(a, b) { return Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id); }
+async function loadPage(cursors, navigate = false) {
+  const epoch = ++archiveEpoch, id = session;
+  const params = new URLSearchParams();
+  if (cursors.at(-1)) params.set("before", cursors.at(-1));
+  if (el("timeline-room").value) params.set("room", el("timeline-room").value);
+  if (el("timeline-type").value) params.set("type", el("timeline-type").value);
+  loadingPage = true; pageError = false;
+  if (navigate) closePreview();
+  render();
+  try {
+    const data = await request("/api/events" + (params.toString() ? "?" + params : ""));
+    if (epoch !== archiveEpoch || id !== session) return;
+    if (!Array.isArray(data.events) || !Array.isArray(data.rooms)) throw new Error();
+    page = data; archiveRooms = data.rooms; pageCursors = cursors;
+    liveAnchor = latest.events?.[0]?.id;
+    // Use the hub clock for retention. The viewer can be in another time zone or have clock skew.
+    const oldest = data.events[data.events.length - 1];
+    pageExpires = oldest && latest.history.persistent && Number.isFinite(data.serverTime)
+      ? performance.now() + Math.max(1000, Date.parse(oldest.at) + latest.history.retention_days * 86400000 - data.serverTime)
+      : Infinity;
+    pageDirty = true;
+    if (navigate) el("activity-title").scrollIntoView();
+  } catch (error) {
+    if (epoch !== archiveEpoch || id !== session) return;
+    if ([401, 403].includes(error.status)) { reset(); return; }
+    pageError = true; retryCursors = cursors;
+  } finally {
+    if (epoch === archiveEpoch && id === session) { loadingPage = false; render(); }
+  }
+}
+function renderEvents(lost) {
+  const history = latest.history, live = latest.events || [], older = pageCursors.length > 1;
+  if (history && !lost && !loadingPage && !pageError && (!page || performance.now() >= pageExpires)) {
+    loadPage(pageCursors); return;
+  }
+  updateRooms();
+  text("timeline-range", (history ? history.persistent ? "Last " + history.retention_days + " days" : "This session" : "Recent events")
+    + (older ? " · Older page" : "") + " · Newest first");
+  el("older").hidden = !page?.next_cursor; el("newer").hidden = !older;
+  el("older").disabled = el("newer").disabled = lost || loadingPage;
+  el("retry-events").hidden = !pageError; el("retry-events").disabled = lost;
+  if (pageDirty) {
+    // /api/state is authoritative for the newest 100. Keep the archive's part below that boundary.
+    const tail = live.length >= 100 ? live[live.length - 1] : null;
+    visibleEvents = older ? page.events : [...live.filter(matchesFilters),
+      ...(tail && page ? page.events.filter(row => newestFirst(row, tail) > 0) : [])];
+    pageDirty = false;
+  }
+  const events = visibleEvents;
+  if (lost && openEvent) closePreview();
   if (openEvent && !events.some(e => e.id === openEvent && e.has_image)) closePreview();
   let message = "";
-  if (lost) message = "Waiting for the dashboard connection.";
-  else if (!available) message = "This hub has no event timeline available.";
-  else if (!all.length) {
+  if (lost) message = "Dashboard connection interrupted. Live updates are paused.";
+  else if (pageError) message = "Could not load that timeline page. Check the connection and try again.";
+  else if (loadingPage) message = "Loading events…";
+  else if (!Array.isArray(latest.events) && !page) message = "This hub has no event timeline available.";
+  else if (!events.length && (el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
+  else if (!events.length) {
     const enabled = latest.sources.filter(s => s.enabled);
-    message = "No events recorded in the last 15 minutes.";
+    message = older ? "No older events on this page." : "No events recorded.";
     if (!enabled.length) message += " No devices are included.";
     else if (enabled.every(s => s.age_s === null || s.age_s + secondsSince(received) >= 2)) {
       message += " Waiting for fresh camera observations.";
     }
   }
-  else if (!events.length) message = "No events match these filters.";
   text("activity-empty", message);
   const signature = JSON.stringify(events);
   if (signature === eventSignature) return;
@@ -162,9 +229,14 @@ function renderEvents(lost) {
   el("events").replaceChildren(groups);
   if (focusedId) [...el("events").querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
 }
-for (const id of ["timeline-room", "timeline-type"]) el(id).addEventListener("change", render);
+for (const id of ["timeline-room", "timeline-type"]) el(id).addEventListener("change", () => { clearPage(); render(); });
+el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage([...pageCursors, page.next_cursor], true); });
+el("newer").addEventListener("click", () => loadPage(pageCursors.slice(0, -1), true));
+el("retry-events").addEventListener("click", () => loadPage(retryCursors, true));
 function render() {
   if (!latest) return;
+  const issue = latest.history?.status === "degraded" ? latest.history.message || "The local event archive needs attention." : "";
+  text("history-issue", issue); el("history-issue").hidden = !issue;
   const elapsed = secondsSince(received);
   const lost = disconnected || elapsed >= 2;
   if (!el("timeline").hidden) { renderEvents(lost); return; }
@@ -225,7 +297,10 @@ async function request(path, method = "GET", body, image = false) {
       error.status = response.status;
       throw error;
     }
-    return image ? await response.blob() : await response.json();
+    if (image) return await response.blob();
+    const data = await response.json();
+    if (path.startsWith("/api/events")) data.serverTime = Date.parse(response.headers.get("date"));
+    return data;
   } finally { clearTimeout(timeout); }
 }
 async function poll(id) {
@@ -234,8 +309,20 @@ async function poll(id) {
   try {
     const data = await request("/api/state");
     if (id !== session) return;
-    const first = !latest;
+    const first = !latest, previous = latest;
+    const refreshArchive = previous && (disconnected || data.settings_version !== previous.settings_version
+      || JSON.stringify(data.history) !== JSON.stringify(previous.history));
     latest = data; received = started; disconnected = false;
+    if (refreshArchive) { archiveRooms = []; clearPage(); }
+    if (!el("timeline").hidden) {
+      pageDirty = true;
+      // When all 100 live rows have rolled over, get a new boundary so paging cannot skip a gap.
+      const live = data.events || [];
+      if (page && pageCursors.length === 1 && !loadingPage && !pageError && live.length >= 100
+          && (!liveAnchor || !live.some(event => event.id === liveAnchor))) clearPage();
+      else if (page && pageCursors.length === 1 && !page.next_cursor && !loadingPage && !pageError
+          && live.length >= 100 && live[0].id !== liveAnchor && visibleEvents.length >= 100) clearPage();
+    }
     if (first) { showRoute(); el("key").value = ""; text("pair-message", ""); }
     render();
   } catch (error) {
@@ -276,7 +363,11 @@ el("key-file").addEventListener("change", async () => {
 });
 el("lock").addEventListener("click", () => { reset(); el("key").focus(); });
 window.addEventListener("pagehide", reset);
-document.addEventListener("visibilitychange", () => { if (document.hidden) closePreview(); else render(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) closePreview();
+  else if (latest?.history && !el("timeline").hidden && !loadingPage) loadPage(pageCursors);
+  else render();
+});
 window.addEventListener("offline", () => { disconnected = true; render(); });
 setInterval(render, 250);
 
@@ -301,7 +392,9 @@ function edit() {
     field(fields, "label", "Device name", source.label);
     field(fields, "room", "Room name", source.room);
     field(group, "enabled", "Include in pilot", source.enabled, "checkbox");
-    if ("event_images" in source) field(group, "event_images", "Keep event stills in memory for up to 15 minutes", source.event_images, "checkbox");
+    if ("event_images" in source) field(group, "event_images", latest.history?.persistent
+      ? "Save event stills on this hub for up to " + latest.history.retention_days + " days"
+      : "Keep event stills in memory for this session", source.event_images, "checkbox");
     el("editor").append(group);
   }
   text("notice", ""); show("settings");

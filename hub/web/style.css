@@ -47,7 +47,9 @@ td { border-top: 1px solid var(--line); }
 form label { display: block; font-weight: 650; }
 input:not([type="checkbox"]) { padding: .65rem .75rem; border: 1px solid #7c928a; border-radius: .35rem; width: 100%; background: white; color: inherit; }
 .pair input { margin-block: .35rem 1rem; }
-.pair-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.pair form { margin-top: 1.5rem; }
+.page-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.25rem; }
+#history-issue { margin-bottom: 1rem; color: #744407; }
 fieldset { min-width: 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: .5rem; margin: 1.5rem 0; background: white; }
 legend { font-weight: 700; padding-inline: .4rem; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }

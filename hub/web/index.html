@@ -13,12 +13,12 @@
   <main>
     <section id="pair" class="pair">
       <h1>Open room dashboard</h1>
-      <p>Use the private dashboard key from the computer running GuardianHub.</p>
-      <form id="unlock-form"><label for="key">Dashboard key</label>
+      <p>Click <strong>Choose key file</strong> and select the private viewer pairing file. On the computer running GuardianHub, its location appears below the dashboard address when the hub starts. On another device, use the copy provided by the hub operator.</p>
+      <button type="button" id="open-key" class="primary">Choose key file</button>
+      <input id="key-file" type="file" hidden>
+      <form id="unlock-form"><label for="key">Or enter the dashboard key</label>
         <input id="key" type="password" autocomplete="off" spellcheck="false" required>
-        <div class="pair-actions"><button class="primary">Unlock dashboard</button>
-          <button type="button" id="open-key">Choose key file</button></div>
-        <input id="key-file" type="file" hidden>
+        <button>Unlock dashboard</button>
       </form>
       <p id="pair-message" role="status"></p>
     </section>
@@ -26,6 +26,7 @@
       <a href="#overview">Room overview</a>
       <a href="#timeline">Event timeline</a>
     </nav>
+    <p id="history-issue" role="status" hidden></p>
     <section id="overview" hidden>
       <div class="section-title"><h1>Room overview</h1><button id="settings-open">Device settings</button></div>
       <div class="summary">
@@ -37,15 +38,16 @@
     </section>
     <section aria-labelledby="activity-title" id="timeline" hidden>
       <h1 id="activity-title">Event timeline</h1>
-      <p class="sub timeline-range">Last 15 minutes · Newest first</p>
+      <p id="timeline-range" class="sub timeline-range"></p>
       <div class="timeline-filters">
-        <label>Room<select id="timeline-room"><option value="">All rooms</option></select></label>
-        <label>Event type<select id="timeline-type">
+        <label><span id="room-filter-label">Room</span><select id="timeline-room" aria-labelledby="room-filter-label"><option value="">All rooms</option></select></label>
+        <label><span id="type-filter-label">Event type</span><select id="timeline-type" aria-labelledby="type-filter-label">
           <option value="">All event types</option>
           <option value="person_detected">Person detected</option>
           <option value="motion_in_view">Movement in view</option>
           <option value="view_brighter">Room brightened</option>
           <option value="view_darker">Room dimmed</option>
+          <option value="doorway_motion">Doorway movement</option>
         </select></label>
       </div>
       <figure id="event-preview" hidden>
@@ -53,8 +55,13 @@
         <img id="preview-image" alt="" hidden>
         <p id="preview-message" role="status"></p>
       </figure>
-      <p id="activity-empty"></p>
+      <p id="activity-empty" role="status"></p>
       <div id="events"></div>
+      <div class="page-actions" aria-label="Timeline pages">
+        <button type="button" id="newer" hidden>Newer events</button>
+        <button type="button" id="older" hidden>Older events</button>
+        <button type="button" id="retry-events" hidden>Retry timeline</button>
+      </div>
     </section>
     <section id="settings" hidden>
       <div class="section-title"><h1>Device settings</h1><button id="cancel">Back to overview</button></div>

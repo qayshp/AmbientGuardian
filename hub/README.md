@@ -24,7 +24,7 @@ The diagnostic defaults to the bundled NanoDet model. Use `--backend hog` to rep
 
 ## Local room dashboard
 
-Run `python -m hub.dashboard --demo` for a camera-free rehearsal. Open the loopback URL printed at startup. Use **Choose key file** to select the private viewer pairing file listed below the URL, or paste its key. The demonstration cycles through eight-second phases with public photographs and a simulated connection loss. It exercises the real detector, overlapping sightings, separate room sightings, usable negatives, both sources unavailable, and recovery.
+Run `python -m hub.dashboard --demo` for a camera-free rehearsal. Open the loopback URL printed at startup. Use **Choose key file** to select the private viewer pairing file listed below the URL, or paste its key. Selecting the correct file unlocks the page immediately. After reloading a tab or choosing **Lock dashboard**, select the file again. The demonstration cycles through eight-second phases with public photographs and a simulated connection loss. It exercises the real detector, overlapping sightings, separate room sightings, usable negatives, both sources unavailable, and recovery.
 
 For paired clocks, use `python -m hub.dashboard --config .private/nodes.json` with the source format above. Open **Device settings** to name each device, assign its room and include it in the pilot. **Save settings** persists this configuration on the computer. Excluding a device stops future reads from it. Stop an active camera on the device itself. When using multiple browsers, reopen settings if another viewer saved a change first.
 
@@ -40,7 +40,17 @@ The timeline includes new person detections, localized movement and sustained br
 
 The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
 
-Under **Device settings**, choose which devices may **Keep event stills in memory for up to 15 minutes**. Select **View still** on a timeline entry to see its matching frame when available. The hub keeps up to 100 events for up to 15 minutes, with a shared 16 MiB limit on stills. An event can remain after its image expires. Disabling stills for a source clears its cached images. Restarting the hub clears the history. [Data handling](../docs/privacy.md)
+The configured hub stores its timeline in a private SQLite file on the computer. Event records and their opted-in stills expire on a rolling 15-day schedule. Page back through older entries or apply room and event-type filters across the archive. Restarting the hub preserves the timeline. The archive has a 10 GiB budget and targets at least 1 GiB of free space on its volume. Under storage pressure the hub evicts the oldest stills first so more of the text timeline can survive.
+
+Under **Device settings**, enable stills for each device whose event frames may be saved. **View still** opens the matching JPEG. Disabling stills or excluding a source removes its retained images. The event records remain subject to the same rotation.
+
+The startup output identifies the archive and viewer key by path. The default archive sits beside the settings file with the suffix `.history.sqlite3`. To choose a different private directory, pass `--history PATH` on every start. The public demo uses session storage unless given its own archive path. [Data handling](../docs/privacy.md)
+
+When upgrading a running 15-minute dashboard, use the following command **before stopping the old hub**. It copies the entries still available through the paired endpoint, including eligible stills. It can be repeated just before cutover. Start the upgraded hub with `--history` pointing to that same database and reuse the original settings and viewer key. Time already expired from the old session cannot be recovered.
+
+```sh
+python -m hub.history --import-from http://127.0.0.1:8765 --viewer-token-file PATH_TO_EXISTING_VIEWER_KEY --database PRIVATE_ARCHIVE_PATH
+```
 
 **Last seen** shows the room of the last unambiguous positive and the time the hub observed that result, formatted in the viewer's local time zone. A negative, loss of contact, room rename or exclusion cannot move that sighting to another room. Restarting the hub clears it. Locking a tab clears its key and displayed data. The key grants access to view and edit the assignments.
 

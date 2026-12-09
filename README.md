@@ -10,7 +10,7 @@ The target is to run on devices in the home with the internet disconnected. One 
 
 The **local room dashboard** shows where a camera last detected a person unambiguously, the local time of that observation, and whether fresh evidence currently supports one room. It shows each device's coverage separately. Caregivers can assign room and device names and choose the sources used in the pilot. It runs in a browser on the computer or through an authorized private connection from another device. [Dashboard setup](hub/#local-room-dashboard) · [Two-room pilot](docs/two-room-pilot.md)
 
-From **Room overview**, open **Event timeline** to see events from all rooms together, newest first. Filter by room or event type to find a person detection, localized movement or sustained change in brightness. Each entry shows its time, device and room. Devices can opt in to a matching event still. The hub keeps up to 100 events in local memory for up to 15 minutes. [Open the local event timeline](http://127.0.0.1:8765/#timeline)
+From **Room overview**, open **Event timeline** to see events from all rooms together, newest first. Filter by room or event type to find a person detection, localized movement or sustained change in brightness. Each entry shows its time, device and room. Devices can opt in to a matching event still. The local hub keeps a rolling 15-day archive of events and opted-in stills. Older entries remain available across dashboard restarts. Under storage pressure the hub can evict older entries sooner. [Open the local event timeline](http://127.0.0.1:8765/#timeline)
 
 ![Public fixture rehearsal. Both cameras detect a person, so current location is unknown and the dashboard keeps the previous Room A sighting.](docs/room-dashboard-fixture.png)
 

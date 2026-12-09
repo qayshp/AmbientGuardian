@@ -17,7 +17,7 @@ Open `http://127.0.0.1:8765/` and pair with the viewer credential from the priva
 | Rename and toggle a source | Both viewers show the change. An excluded source stops contributing evidence. |
 | Six public-photo phases | A only, both positive, B only, both negative, both unavailable, then A only. Compare the current room to the fresh source cards. Ambiguity and loss of coverage preserve the last unambiguous sighting and its time. |
 | Viewer disconnect | Current evidence expires and the last-sighting time stays fixed. Reconnect to fetch current metadata. |
-| Hub restart | Use the same settings file. Labels, rooms and inclusion persist. Sightings start empty until a new unambiguous detection. |
+| Hub restart | Use the same settings file. Labels, rooms and inclusion persist. Reuse the same history file to retain the event timeline and stills. The overview’s live sighting starts empty until a new unambiguous detection. |
 
 The demo phases last eight seconds. The hub samples both sources together every two seconds. A device card can update before its peer. The room summary waits for the results of the same sampling round before accepting a new sighting. This keeps the faster source from claiming the doorway when both see a person.
 
