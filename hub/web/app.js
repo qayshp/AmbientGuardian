@@ -122,7 +122,14 @@ function renderEvents(lost) {
   let message = "";
   if (lost) message = "Waiting for the dashboard connection.";
   else if (!available) message = "This hub has no event timeline available.";
-  else if (!all.length) message = "No events recorded in the last 15 minutes.";
+  else if (!all.length) {
+    const enabled = latest.sources.filter(s => s.enabled);
+    message = "No events recorded in the last 15 minutes.";
+    if (!enabled.length) message += " No devices are included.";
+    else if (enabled.every(s => s.age_s === null || s.age_s + secondsSince(received) >= 2)) {
+      message += " Waiting for fresh camera observations.";
+    }
+  }
   else if (!events.length) message = "No events match these filters.";
   text("activity-empty", message);
   const signature = JSON.stringify(events);
