@@ -80,7 +80,7 @@ A spare Android on authorized USB or encrypted ADB can use its own loopback. The
 
 With an observer and the clock face visible, record the room and local time of each cue independently. Try four cues per placement: a light switched on, a light switched off, a hand or shoulder moving partly into view, and a person entering full view. Leave at least ten seconds between cues so the operator can distinguish responses. Add a quiet interval to count spontaneous events. Repeat with the person detector reporting low contrast if practical.
 
-Compare the observer’s notes with **Recent activity**, including missing and duplicate events and the delay to appearance. A switch can leave the view almost unchanged, especially in daylight. A partial body can produce movement with no confirmed person. Check that a movement or brightness event on its own leaves **Last seen** intact. With stills enabled, open **View still** and compare it to the labeled event. Count missing stills separately from missing events. Keep household images and raw timelines out of the project record.
+Compare the observer’s notes with **Event timeline**, including missing and duplicate events and the delay to appearance. A switch can leave the view almost unchanged, especially in daylight. A partial body can produce movement with no confirmed person. Check that a movement or brightness event on its own leaves **Last seen** intact. With stills enabled, open **View still** and compare it to the labeled event. Count missing stills separately from missing events. Keep household images and raw timelines out of the project record.
 
 ## Attended walkthrough and shutdown
 

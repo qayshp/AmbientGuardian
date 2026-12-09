@@ -5,6 +5,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",
   minute: "2-digit", second: "2-digit", timeZoneName: "short"
 });
+const dayFormat = new Intl.DateTimeFormat(undefined, {weekday: "long", month: "long", day: "numeric", year: "numeric"});
+const timeFormat = new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit", second: "2-digit", timeZoneName: "short"});
 const text = (id, value) => {
   const node = el(id);
   if (node.textContent !== value) node.textContent = value;
@@ -18,7 +20,7 @@ const eventNames = {
 };
 const directions = {left_to_right: "left to right", right_to_left: "right to left",
   top_to_bottom: "top to bottom", bottom_to_top: "bottom to top"};
-let eventSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
+let eventSignature = "", roomSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
 
 function clock() { return {mono: performance.now(), wall: Date.now()}; }
 function secondsSince(point) {
@@ -32,16 +34,28 @@ function ago(seconds) {
   return Math.floor(n / 3600) + " h ago";
 }
 function show(section) {
-  if (section !== "overview") closePreview();
-  for (const id of ["pair", "overview", "settings"]) el(id).hidden = id !== section;
+  if (section !== "timeline") closePreview();
+  for (const id of ["pair", "overview", "timeline", "settings"]) el(id).hidden = id !== section;
   el("lock").hidden = section === "pair";
+  el("views").hidden = section !== "timeline" && section !== "overview";
+  for (const link of el("views").querySelectorAll("a")) {
+    if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  document.title = (section === "timeline" ? "Event timeline" : section === "settings" ? "Device settings" : "Room overview") + " · AmbientGuardian";
   window.scrollTo(0, 0);
 }
+function showRoute() {
+  show(location.hash === "#timeline" ? "timeline" : "overview");
+  render();
+}
+window.addEventListener("hashchange", () => { if (latest) showRoute(); });
 function reset() {
   ++session;
   clearTimeout(timer);
   key = ""; latest = null; received = null; editorVersion = null; displayedRows = "";
-  eventSignature = ""; el("events").replaceChildren(); text("activity-empty", ""); el("activity").hidden = true;
+  eventSignature = ""; roomSignature = ""; el("events").replaceChildren(); text("activity-empty", "");
+  el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("key").value = "";
   el("key-file").value = "";
   for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","notice","pair-message"]) text(id, "");
@@ -91,34 +105,63 @@ el("close-preview").addEventListener("click", () => {
   [...el("events").querySelectorAll("button")].find(button => button.dataset.id === id)?.focus();
 });
 function renderEvents(lost) {
-  el("activity").hidden = !Array.isArray(latest.events);
-  if (el("activity").hidden) { closePreview(); return; }
-  const events = lost ? [] : latest.events;
+  const available = Array.isArray(latest.events);
+  const all = available && !lost ? latest.events : [];
+  const roomSelect = el("timeline-room");
+  const rooms = [...new Set([...latest.sources.map(s => s.room), ...all.map(e => e.room)])].sort((a,b) => a.localeCompare(b));
+  const roomKey = JSON.stringify(rooms);
+  if (roomSignature !== roomKey) {
+    const previous = roomSelect.value;
+    roomSelect.replaceChildren(new Option("All rooms", ""), ...rooms.map(room => new Option(room, room)));
+    if (rooms.includes(previous)) roomSelect.value = previous;
+    roomSignature = roomKey;
+  }
+  const type = el("timeline-type").value;
+  const events = all.filter(e => (!roomSelect.value || e.room === roomSelect.value) && (!type || e.type === type));
   if (openEvent && !events.some(e => e.id === openEvent && e.has_image)) closePreview();
-  text("activity-empty", lost ? "Reconnect to see recent activity." : events.length ? "" : "No recent events.");
+  let message = "";
+  if (lost) message = "Waiting for the dashboard connection.";
+  else if (!available) message = "This hub has no event timeline available.";
+  else if (!all.length) message = "No events recorded in the last 15 minutes.";
+  else if (!events.length) message = "No events match these filters.";
+  text("activity-empty", message);
   const signature = JSON.stringify(events);
   if (signature === eventSignature) return;
   eventSignature = signature;
-  el("events").replaceChildren(...events.map(event => {
+  const groups = document.createDocumentFragment();
+  let previousDay, list;
+  const focusedId = document.activeElement?.dataset.id;
+  for (const event of events) {
+    const at = new Date(event.at), day = dayFormat.format(at);
+    if (day !== previousDay) {
+      list = document.createElement("ol");
+      list.setAttribute("aria-label", day);
+      groups.append(element("h2", day), list);
+      previousDay = day;
+    }
     const row = document.createElement("li"), details = document.createElement("div");
-    const when = element("time", dateFormat.format(new Date(event.at)), "sub");
+    const when = element("time", timeFormat.format(at), "event-time");
     when.dateTime = event.at;
-    details.append(element("strong", eventName(event)), element("span", event.room + " · " + event.label, "sub"), when);
-    row.append(details);
+    details.append(element("strong", eventName(event)), element("span", event.room + " · " + event.label, "sub"));
+    row.append(when, details);
     if (event.has_image) {
       const button = element("button", "View still");
       button.dataset.id = event.id;
       button.addEventListener("click", () => viewStill(event));
       row.append(button);
     }
-    return row;
-  }));
+    list.append(row);
+  }
+  el("events").replaceChildren(groups);
+  if (focusedId) [...el("events").querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
 }
+for (const id of ["timeline-room", "timeline-type"]) el(id).addEventListener("change", render);
 function render() {
-  if (!latest || el("overview").hidden) return;
+  if (!latest) return;
   const elapsed = secondsSince(received);
   const lost = disconnected || elapsed >= 2;
-  renderEvents(lost);
+  if (!el("timeline").hidden) { renderEvents(lost); return; }
+  if (el("overview").hidden) return;
   const seen = latest.last_seen;
   text("last-room", seen ? seen.room : "No sighting yet");
   text("last-time", seen ? dateFormat.format(new Date(seen.at)) : "");
@@ -186,7 +229,7 @@ async function poll(id) {
     if (id !== session) return;
     const first = !latest;
     latest = data; received = started; disconnected = false;
-    if (first) { show("overview"); el("key").value = ""; text("pair-message", ""); }
+    if (first) { showRoute(); el("key").value = ""; text("pair-message", ""); }
     render();
   } catch (error) {
     if (id !== session) return;
