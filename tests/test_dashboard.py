@@ -65,7 +65,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_pairing_and_origins(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
-        for verb, path in (("GET", "/api/state"), ("POST", "/api/settings")):
+        for verb, path in (("GET", "/api/state"), ("GET", "/api/events?room=West"), ("POST", "/api/settings")):
             for token in (None, "wrong" * 8):
                 with self.subTest(verb=verb, token=bool(token)):
                     code, headers, _ = self.request(verb, path, token=token, data=self.document())
@@ -107,6 +107,16 @@ class DashboardTests(unittest.TestCase):
         self.dashboard.state.observe("left", dict(fixture_observation(1), age_upper_ms=0),
                                      poll_round=number, jpeg=image)
         event = self.dashboard.snapshot()["events"][0]
+        code, headers, body = self.request("GET", "/api/events?room=West+room&type=person_detected", token=self.token)
+        self.assertEqual(code, 200)
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        page = json.loads(body)
+        self.assertEqual(page["events"], [event])
+        self.assertIsNone(page["next_cursor"])
+        code, _, body = self.request("GET", "/api/events?room=Elsewhere", token=self.token)
+        self.assertEqual((code, json.loads(body)["events"]), (200, []))
+        for invalid in ("before=not-a-cursor", "room=one&room=two", "other=1", "room=%ff"):
+            self.assertEqual(self.request("GET", "/api/events?" + invalid, token=self.token)[0], 400)
         path = f"/api/events/{event['id']}/image"
         self.assertTrue(event["has_image"])
         self.assertEqual(self.request("GET", path)[0], 401)
@@ -249,6 +259,9 @@ class DashboardTests(unittest.TestCase):
         keys = list(profile.glob("*-viewer-key"))
         self.assertEqual(len(keys), 2)
         self.assertNotEqual(keys[0].read_text(), keys[1].read_text())
+        archives = list(profile.glob("*.history.sqlite3"))
+        self.assertEqual(len(archives), 1)
+        self.assertFalse(archives[0].name.startswith("demo"))
 
 
 class DemoTests(unittest.TestCase):

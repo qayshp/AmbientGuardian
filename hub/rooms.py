@@ -101,7 +101,7 @@ def _classify(row, now, cursor):
 
 class RoomState:
     """Each worker supplies its host-monotonic result time. Never compare device clocks."""
-    def __init__(self, settings, now=None):
+    def __init__(self, settings, now=None, history_path=None):
         self._settings = validate_settings(settings, settings)
         self._lock = threading.Lock()
         self._generations = dict.fromkeys(self._settings, 0)
@@ -112,12 +112,13 @@ class RoomState:
         self._pending = set()
         self._hits = {}
         self._confirmed_room = None
-        self._timeline = Timeline(settings, time.monotonic() if now is None else now)
+        self._timeline = Timeline(self._settings, time.monotonic() if now is None else now, history_path)
         self._scene_support = {}
 
     def configure(self, settings, now=None):
         with self._lock:
             updated = validate_settings(settings, self._settings)
+            self._timeline.prepare_settings(updated)
             if updated != self._settings:
                 self._pending.clear()
                 self._hits.clear()
@@ -133,6 +134,11 @@ class RoomState:
                     self._readings.pop(source, None)
                     self._cursors.pop(source, None)
             self._settings = updated
+
+    def prepare_settings(self, settings):
+        """Complete a previous failed revocation before persisting a new opt-in."""
+        with self._lock:
+            self._timeline.prepare_settings(validate_settings(settings, self._settings))
 
     def generation(self, source_id):
         with self._lock:
@@ -210,6 +216,14 @@ class RoomState:
         with self._lock:
             return self._timeline.image(key, time.monotonic() if now is None else now)
 
+    def event_page(self, *, before=None, room=None, kind=None):
+        with self._lock:
+            return self._timeline.page(time.monotonic(), before, room, kind)
+
+    def close(self):
+        with self._lock:
+            self._timeline.close()
+
     def claim_evidence(self, source, revision, now=None):
         with self._lock:
             settings = self._settings[source]
@@ -255,4 +269,4 @@ class RoomState:
             last = self._last
             seen = None if last is None else dict(room=last.room, at=last.at, age_s=max(0., now - last.observed))
             return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources,
-                        events=self._timeline.snapshot(now))
+                        events=self._timeline.snapshot(now), history=self._timeline.health())

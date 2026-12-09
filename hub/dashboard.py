@@ -1,4 +1,4 @@
-"""Serve the in-memory caregiver dashboard on loopback. Never starts a camera."""
+"""Serve the local caregiver dashboard and its private event history on loopback."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -9,10 +9,11 @@ import os
 from pathlib import Path
 import re
 import secrets
+import sqlite3
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from .core import Camera, SourceError
 from .fixture import fixture_node
@@ -112,7 +113,7 @@ class VersionConflict(Exception):
 
 
 class Dashboard:
-    def __init__(self, sources, path, demo):
+    def __init__(self, sources, path, demo, *, history_path=None):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
@@ -126,7 +127,7 @@ class Dashboard:
                               "event_images": demo}
                        for i, name in enumerate(self.ids)}
         self.settings = initial
-        self.state = RoomState(initial)
+        self.state = RoomState(initial, history_path=private_path(history_path) if history_path is not None else None)
         self.version = self.revision(initial)
 
     @staticmethod
@@ -142,6 +143,7 @@ class Dashboard:
         with self.lock:
             if "version" in document and document["version"] != self.version:
                 raise VersionConflict
+            self.state.prepare_settings(settings)
             write_settings(self.path, settings)
             self.state.configure(settings)
             self.settings = settings
@@ -312,6 +314,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
+        elif self.path.partition("?")[0] == "/api/events":
+            try:
+                params = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=3,
+                                   keep_blank_values=True, errors="strict")
+                query = dict(params)
+                if len(query) != len(params) or query.keys() - {"before", "room", "type"}:
+                    raise ValueError
+                page = self.server.dashboard.state.event_page(before=query.get("before"), room=query.get("room"),
+                                                             kind=query.get("type"))
+            except ValueError:
+                self.json_reply(400, {"error": "Invalid timeline filter or page cursor."})
+            except (sqlite3.Error, OSError):
+                self.json_reply(503, {"error": "The history archive is temporarily unavailable."})
+            else:
+                self.json_reply(200, page)
         elif match := re.fullmatch(r"/api/events/([0-9a-f]{24})/image", self.path):
             jpeg = self.server.dashboard.state.event_image(match[1])
             if jpeg is None:
@@ -409,6 +426,7 @@ def main():
     mode.add_argument("--config", type=Path, help="private hub source configuration")
     parser.add_argument("--settings", type=Path, help="private source display settings file")
     parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
+    parser.add_argument("--history", type=Path, help="private 15-day SQLite archive (configured cameras default to the settings directory)")
     parser.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
@@ -420,21 +438,28 @@ def main():
             base = private_directory()
             settings = private_path(args.settings or base / f"{config_key}-settings.json")
             token_file = private_path(args.viewer_token_file or base / f"{config_key}-viewer-key")
+            history = private_path(args.history) if args.history else (
+                None if args.demo else settings.with_suffix(".history.sqlite3"))
             paths = [settings, token_file] + ([args.config.resolve()] if args.config else [])
+            if history:
+                paths.extend([history, *(Path(str(history) + suffix) for suffix in ("-journal", "-wal", "-shm"))])
             if len(paths) != len(set(paths)):
-                raise ValueError("Use separate paths for source configuration, settings and viewer pairing.")
+                raise ValueError("Use separate paths for source configuration, settings, history and viewer pairing.")
             sources = demo_sources(stack) if args.demo else read_config(args.config)
             environment_token = os.environ.get("AMBIENTGUARDIAN_VIEWER_TOKEN")
             if args.viewer_token_file and environment_token is not None:
                 raise ValueError("Choose either a viewer token file or AMBIENTGUARDIAN_VIEWER_TOKEN.")
             token = check_token(environment_token) if environment_token is not None else viewer_token(token_file)
-            dashboard = Dashboard(sources, settings, args.demo)
+            dashboard = Dashboard(sources, settings, args.demo, history_path=history)
+            stack.callback(dashboard.state.close)
             server = stack.enter_context(DashboardServer(args.port, dashboard, token))
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            parser.exit(2, f"Dashboard setup failed ({type(e).__name__}). Check private paths, sources, settings, viewer token and port.\n")
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as e:
+            parser.exit(2, f"Dashboard setup failed ({type(e).__name__}). Check private paths, archive, sources, settings, viewer token and port.\n")
         print(f"GuardianHub dashboard: http://127.0.0.1:{server.server_port}/", flush=True)
         if environment_token is None:
             print(f"Private viewer pairing file: {token_file}", flush=True)
+        if history is not None:
+            print(f"Private 15-day event history: {history}", flush=True)
         poller = threading.Thread(target=dashboard.poll, args=(stop,), daemon=True)
         try:
             poller.start()

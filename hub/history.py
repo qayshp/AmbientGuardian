@@ -1,0 +1,310 @@
+"""Private, rolling SQLite event archive. Event lists never select image blobs."""
+import argparse
+import base64
+import hmac
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import sqlite3
+import struct
+import time
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+
+DAYS = 15
+PAGE_SIZE = 100
+BUDGET = 10 * 1024**3
+RESERVE = 1024**3
+MAX_JPEG = 2_097_152
+TYPES = {"person_detected", "view_brighter", "view_darker", "motion_in_view", "doorway_motion"}
+APP_ID = 0x41474831
+
+
+def millis(stamp):
+    dt = datetime.fromisoformat(stamp)
+    if dt.tzinfo is None:
+        raise ValueError("An event time needs a UTC offset.")
+    return round(dt.timestamp()*1000)
+
+
+def iso(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="milliseconds")
+
+
+class PageCursor:
+    def __init__(self, key):
+        self.key = key
+
+    def make(self, ms, event_id, room, kind):
+        raw = struct.pack(">q", ms) + bytes.fromhex(event_id)
+        scope = json.dumps([room, kind], ensure_ascii=True).encode()
+        tag = hmac.digest(self.key, raw + scope, "sha256")[:16]
+        return base64.urlsafe_b64encode(raw + tag).decode()
+
+    def parse(self, before, room, kind):
+        if room is not None and (not isinstance(room, str) or not 1 <= len(room) <= 64):
+            raise ValueError("Invalid room filter.")
+        if kind is not None and kind not in TYPES:
+            raise ValueError("Invalid event type.")
+        if before is None:
+            return None
+        if not isinstance(before, str) or not re.fullmatch(r"[A-Za-z0-9_-]{48}", before):
+            raise ValueError("Invalid event cursor.")
+        raw = base64.urlsafe_b64decode(before)
+        ms, = struct.unpack(">q", raw[:8])
+        event_id = raw[8:20].hex()
+        if not hmac.compare_digest(before, self.make(ms, event_id, room, kind)):
+            raise ValueError("Invalid event cursor.")
+        return ms, event_id
+
+
+class History:
+    """One serialized writer/reader. Independent importers use SQLite transactions."""
+    def __init__(self, path):
+        self.path = Path(path).expanduser().resolve()
+        if self.path.is_relative_to(Path(__file__).resolve().parents[1]):
+            raise ValueError("Keep the private event archive outside the repository.")
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix" and (self.path.parent.stat().st_mode & 0o077):
+            raise PermissionError("Choose an owner-only directory for the private event archive.")
+        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        if os.name == "posix" and self.path.stat().st_mode & 0o077:
+            raise PermissionError("The event archive must be readable only by its owner.")
+        self.db = sqlite3.connect(self.path, timeout=.5, check_same_thread=False)
+        self.evicted_images = self.evicted_events = self.skipped_images = 0
+        try:
+            app = self.scalar("PRAGMA application_id")
+            if app != APP_ID and (app != 0 or self.scalar("SELECT count(*) FROM sqlite_master")):
+                raise ValueError("This file is not an AmbientGuardian event archive.")
+            self.db.execute("PRAGMA foreign_keys=ON")
+            self.db.execute("PRAGMA secure_delete=ON")
+            if app != APP_ID:
+                self.db.execute("PRAGMA auto_vacuum=FULL")
+            with self.db:
+                self.db.execute(f"PRAGMA application_id={APP_ID}")
+                self.db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value BLOB NOT NULL)")
+                self.db.execute("INSERT OR IGNORE INTO settings VALUES ('cursor',?)", (secrets.token_bytes(32),))
+                self.db.execute("""CREATE TABLE IF NOT EXISTS events (
+                    id TEXT PRIMARY KEY, ms INTEGER NOT NULL, type TEXT NOT NULL, source_id TEXT NOT NULL,
+                    label TEXT NOT NULL, room TEXT NOT NULL, direction TEXT)""")
+                self.db.execute("""CREATE TABLE IF NOT EXISTS images (
+                    id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE, jpeg BLOB NOT NULL)""")
+                for name, columns in (("time", "ms,id"), ("room", "room,ms,id"), ("kind", "type,ms,id"), ("source", "source_id")):
+                    self.db.execute(f"CREATE INDEX IF NOT EXISTS events_{name} ON events({columns})")
+            self.cursor = PageCursor(self.scalar("SELECT value FROM settings WHERE key='cursor'"))
+            self.page_bytes = self.scalar("PRAGMA page_size")
+            self.db.execute(f"PRAGMA max_page_count={max(1, BUDGET//self.page_bytes)}")
+            self.last_prune = -float("inf")
+            self.prune()
+        except BaseException:
+            self.db.close()
+            raise
+
+    def scalar(self, sql, args=()):
+        return self.db.execute(sql, args).fetchone()[0]
+
+    @staticmethod
+    def cutoff():
+        return int((time.time() - DAYS*86400) * 1000)
+
+    def prune(self):
+        now = time.monotonic()
+        if now-self.last_prune >= 60:
+            cutoff = self.cutoff()
+            while True:
+                with self.db:
+                    count = self.db.execute("""DELETE FROM events WHERE id IN (
+                        SELECT id FROM events WHERE ms<=? ORDER BY ms,id LIMIT 32)""", (cutoff,)).rowcount
+                if count < 32:
+                    break
+            self.last_prune = now
+
+    def _make_space(self, needed, keep_metadata=False):
+        # FULL auto-vacuum truncates the main DB at commit. Count reusable pages
+        # once, both as available capacity and as pages needing no new disk space.
+        if needed >= BUDGET:
+            return False
+        while True:
+            free_pages = self.scalar("PRAGMA freelist_count") * self.page_bytes
+            used = self.scalar("PRAGMA page_count") * self.page_bytes - free_pages
+            free = shutil.disk_usage(self.path.parent).free
+            if free + used + free_pages < RESERVE + needed:
+                return False  # Evicting the entire archive could not make this write viable.
+            deficit = max(used + needed - BUDGET, RESERVE + needed - free - free_pages)
+            if deficit <= 0:
+                return True
+            batch = self.db.execute("""SELECT i.id,length(i.jpeg) FROM events e JOIN images i ON i.id=e.id
+                                     ORDER BY e.ms,e.id LIMIT 8""").fetchall()
+            if batch:
+                keys, reclaimed = [], 0
+                for key, size in batch:
+                    keys.append((key,))
+                    reclaimed += size
+                    if reclaimed >= deficit:
+                        break
+                with self.db:
+                    self.db.executemany("DELETE FROM images WHERE id=?", keys)
+                self.evicted_images += len(keys)
+            elif used + needed > BUDGET and not keep_metadata:
+                with self.db:
+                    removed = self.db.execute("""DELETE FROM events WHERE id IN (
+                        SELECT id FROM events ORDER BY ms,id LIMIT 100)""").rowcount
+                self.evicted_events += removed
+                if not removed:
+                    return False
+            else:
+                # The volume is full of other files. Preserve the existing metadata.
+                return False
+
+    def import_event(self, event, jpeg=None):
+        key, ms = event["id"], millis(event["at"])
+        if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{24}", key) or event["type"] not in TYPES:
+            raise ValueError("Invalid event identity.")
+        if ms <= self.cutoff():
+            return False
+        if jpeg is not None and (not isinstance(jpeg, bytes) or not 0 < len(jpeg) <= MAX_JPEG):
+            raise ValueError("Invalid event image length.")
+        fields = (key, ms, event["type"], event["source_id"], event["label"], event["room"], event.get("direction"))
+        self.prune()
+        existing = self.db.execute("SELECT * FROM events WHERE id=?", (key,)).fetchone()
+        if existing:
+            if existing != fields:
+                raise ValueError("Conflicting event identity.")
+            if jpeg and not self.scalar("SELECT EXISTS(SELECT 1 FROM images WHERE id=?)", (key,)):
+                self.attach(key, jpeg)
+            return True
+        if not self._make_space(self.page_bytes*3):
+            raise OSError("Insufficient space for event history.")
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO events VALUES (?,?,?,?,?,?,?)", fields)
+        if jpeg is not None:
+            self.attach(key, jpeg)
+        return True
+
+    def attach(self, key, jpeg):
+        if len(jpeg) > MAX_JPEG:
+            raise ValueError("Invalid event image length.")
+        if not self._make_space(len(jpeg) + self.page_bytes*2, keep_metadata=True):
+            self.skipped_images += 1
+            return False
+        with self.db:
+            self.db.execute("""INSERT OR IGNORE INTO images SELECT id,? FROM events
+                               WHERE id=? AND ms>?""", (jpeg, key, self.cutoff()))
+        return True
+
+    def purge(self, source):
+        while True:
+            with self.db:
+                count = self.db.execute("""DELETE FROM images WHERE id IN (SELECT i.id FROM events e JOIN images i
+                    ON e.id=i.id WHERE e.source_id=? LIMIT 32)""", (source,)).rowcount
+            if count < 32:
+                break
+
+    def reconcile(self, allowed):
+        existing = self.db.execute("SELECT DISTINCT e.source_id FROM events e JOIN images i ON i.id=e.id")
+        for source in {s for s, in existing} - set(allowed):
+            self.purge(source)
+
+    def page(self, before=None, room=None, kind=None, *, include_rooms=True):
+        cursor = self.cursor.parse(before, room, kind)
+        where, args = ["e.ms>?"], [self.cutoff()]
+        if cursor is not None:
+            where.append("(e.ms,e.id)<(?,?)")
+            args.extend(cursor)
+        for column, value in (("room", room), ("type", kind)):
+            if value is not None:
+                where.append(f"e.{column}=?")
+                args.append(value)
+        rows = self.db.execute("""SELECT e.id,e.ms,e.type,e.source_id,e.label,e.room,e.direction,
+            EXISTS(SELECT 1 FROM images i WHERE i.id=e.id) FROM events e WHERE """
+            + " AND ".join(where) + " ORDER BY e.ms DESC,e.id DESC LIMIT ?", (*args, PAGE_SIZE+1)).fetchall()
+        events = [dict(id=k, at=iso(ms), type=t, source_id=s, label=l, room=r, direction=d, has_image=bool(im))
+                  for k, ms, t, s, l, r, d, im in rows[:PAGE_SIZE]]
+        token = self.cursor.make(rows[-2][1], rows[-2][0], room, kind) if len(rows) > PAGE_SIZE else None
+        rooms = [r for r, in self.db.execute("SELECT DISTINCT room FROM events WHERE ms>? ORDER BY room",
+                                             (args[0],))] if include_rooms else []
+        return dict(events=events, next_cursor=token, rooms=rooms)
+
+    def image(self, key, allowed=None):
+        sql = "SELECT i.jpeg FROM images i JOIN events e ON i.id=e.id WHERE i.id=? AND e.ms>?"
+        args = [key, self.cutoff()]
+        if allowed is not None:
+            if not allowed:
+                return None
+            sql += " AND e.source_id IN (" + ",".join("?" for _ in allowed) + ")"
+            args.extend(allowed)
+        row = self.db.execute(sql, args).fetchone()
+        return row[0] if row else None
+
+    def close(self):
+        self.db.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+def import_dashboard(base, token_file, database):
+    address = urlsplit(base)
+    if (address.scheme != "http" or address.hostname not in ("127.0.0.1", "::1") or address.username
+            or address.password or address.path not in ("", "/") or address.query or address.fragment):
+        raise ValueError("Use the numeric loopback origin of the existing dashboard.")
+    token = Path(token_file).read_text(encoding="ascii").strip()
+    def fetch(path, limit):
+        conn = http.client.HTTPConnection(address.hostname, address.port or 80, timeout=4)
+        try:
+            conn.request("GET", path, headers={"Authorization": "Bearer "+token, "Cache-Control": "no-store"})
+            response = conn.getresponse()
+            data = response.read(limit+1)
+            if len(data) > limit:
+                raise ValueError("Dashboard response exceeded its size limit.")
+            return response.status, response.getheader("Content-Type", "").split(";")[0], data
+        finally:
+            conn.close()
+    status, mime, data = fetch("/api/state", 2*1024*1024)
+    if status != 200 or mime != "application/json":
+        raise ValueError("The existing dashboard did not return an authenticated state.")
+    state = json.loads(data)
+    allowed = {s["id"] for s in state["sources"] if s["enabled"] and s.get("event_images")}
+    count = available = missing = 0
+    with History(database) as history:
+        history.reconcile(allowed)
+        for event in state.get("events", []):
+            jpeg = None
+            if not re.fullmatch(r"[a-f0-9]{24}", event["id"]):
+                raise ValueError("Invalid event ID in dashboard response.")
+            if event["source_id"] in allowed and event.get("has_image"):
+                code, kind, body = fetch("/api/events/"+event["id"]+"/image", MAX_JPEG)
+                if code == 200 and kind == "image/jpeg" and body.startswith(b"\xff\xd8"):
+                    jpeg = body
+                elif code == 404:
+                    missing += 1
+                else:
+                    raise OSError("Could not verify an event image from the existing dashboard.")
+            if history.import_event(event, jpeg):
+                count += 1
+                if jpeg is not None:
+                    if history.image(event["id"], allowed) != jpeg:
+                        raise OSError("Imported event image did not pass verification.")
+                    available += 1
+    return count, available, missing
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Copy the existing local dashboard's retained events into private history.")
+    parser.add_argument("--import-from", required=True)
+    parser.add_argument("--viewer-token-file", type=Path, required=True)
+    parser.add_argument("--database", type=Path, required=True)
+    options = parser.parse_args()
+    try:
+        events, images, expired = import_dashboard(options.import_from, options.viewer_token_file, options.database)
+    except (OSError, sqlite3.Error, ValueError, KeyError, http.client.HTTPException) as error:
+        parser.exit(1, f"History import failed ({type(error).__name__}). Check local pairing, storage and connectivity.\n")
+    print(f"Events processed: {events}. Matched images verified: {images}. Images no longer available: {expired}.")

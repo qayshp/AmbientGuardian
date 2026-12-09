@@ -3,6 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 import re
 import secrets
+import sqlite3
+
+from .history import DAYS, PAGE_SIZE, History, PageCursor, millis
 
 
 TTL = 15 * 60
@@ -48,20 +51,102 @@ class Event:
     jpeg: bytes | None
     evidence: tuple | None
     attempted: bool = False
+    archived: bool = False
 
 
 class Timeline:
-    def __init__(self, sources, now):
+    def __init__(self, sources, now, history_path=None):
         self.events = {}
         self.since = dict.fromkeys(sources, now)
         self.sessions = {}
         self.last_event_id = {}
         self.person = {}
+        self.history_path = history_path
+        self.archive = None
+        self.cursor = PageCursor(secrets.token_bytes(32))
+        self.allowed = {s for s, setting in sources.items() if setting["enabled"] and setting.get("event_images")}
+        self.pending_purge = set()
+        self.check_consent = True
+        self.problem = None
+        self.unsaved_dropped = 0
+        self.retry_at = now
+        self._maintenance(now)
+
+    def _maintenance(self, now):
+        if self.history_path is None or now < self.retry_at:
+            return
+        self.retry_at = now + 30
+        try:
+            if self.archive is None:
+                self.archive = History(self.history_path)
+                self.cursor = self.archive.cursor
+            if self.check_consent:
+                self.archive.reconcile(self.allowed-self.pending_purge)
+                self.check_consent = False
+            for source in self.pending_purge:
+                self.archive.purge(source)
+            self.pending_purge.clear()
+            self.archive.prune()
+            pending = [event for event in self.events.values() if not event.archived]
+            for event in pending[:4]:
+                self._write(event)
+            self.problem = None if len(pending) <= 4 else "Recent events are waiting to be saved."
+        except (OSError, sqlite3.Error):
+            self.problem = "Local history storage is unavailable. Recent activity may only be in memory."
+
+    def _write(self, event):
+        self.archive.import_event(event.data, event.jpeg)
+        event.archived = True
+        event.jpeg = None
+
+    def health(self):
+        pressure = bool(self.archive and (self.archive.evicted_images or self.archive.evicted_events or
+                                          self.archive.skipped_images))
+        message = self.problem
+        if message is None and self.unsaved_dropped:
+            message = "Some events expired from memory before local storage recovered."
+        if message is None and pressure:
+            message = "Storage pressure limited saved history or stills."
+        return dict(persistent=self.history_path is not None, retention_days=DAYS if self.history_path else None,
+                    status="degraded" if message else "ok", message=message, unsaved_dropped=self.unsaved_dropped)
+
+    def close(self):
+        if self.archive:
+            self.archive.close()
+
+    def prepare_settings(self, settings):
+        if self.history_path is None:
+            return
+        for source, item in settings.items():
+            enabling = item["enabled"] and item["event_images"] and source not in self.allowed
+            if not enabling or not (self.check_consent or source in self.pending_purge):
+                continue
+            try:
+                if self.archive is None:
+                    self.archive = History(self.history_path)
+                    self.cursor = self.archive.cursor
+                self.archive.purge(source)
+                self.pending_purge.discard(source)
+            except (sqlite3.Error, OSError) as error:
+                self.problem = "Previous image removal must finish before new stills can be enabled."
+                raise OSError(self.problem) from error
 
     def reconfigure(self, source, now, purge, reset_person):
         self.since[source] = now
         if reset_person:
             self.person.pop(source, None)
+        if purge:
+            self.allowed.discard(source)
+            if self.history_path is not None:
+                self.pending_purge.add(source)
+            if self.archive:
+                try:
+                    self.archive.purge(source)
+                    self.pending_purge.discard(source)
+                except (sqlite3.Error, OSError):
+                    self.problem = "Source images are hidden. Their removal from local storage is pending."
+        else:
+            self.allowed.add(source)
         for event in self.events.values():
             if event.data["source_id"] == source:
                 event.evidence = None
@@ -70,7 +155,13 @@ class Timeline:
 
     def expire(self, now):
         for key in [key for key, event in self.events.items() if now-event.time >= TTL]:
-            del self.events[key]
+            self._forget(key)
+        self._maintenance(now)
+
+    def _forget(self, key):
+        event = self.events.pop(key)
+        if self.history_path is not None and not event.archived:
+            self.unsaved_dropped += 1
 
     def _add(self, source, setting, kind, direction, when, wall, jpeg, evidence=None):
         key = secrets.token_hex(12)
@@ -79,8 +170,13 @@ class Timeline:
                     room=setting["room"], direction=direction)
         self.events[key] = Event(when, data, jpeg if setting["event_images"] else None,
                                  evidence if setting["event_images"] and jpeg is None else None)
+        if self.archive:
+            try:
+                self._write(self.events[key])
+            except (sqlite3.Error, OSError):
+                self.problem = "An event could not be saved to local history."
         if len(self.events) > MAX_EVENTS:
-            del self.events[min(self.events, key=lambda k: self.events[k].time)]
+            self._forget(min(self.events, key=lambda k: self.events[k].time))
         self._bound_images()
 
     def _bound_images(self):
@@ -133,14 +229,59 @@ class Timeline:
                 and now-event.time <= MAX_SCENE_AGE):
             event.jpeg = jpeg
             event.evidence = None
+            if self.archive and event.archived:
+                try:
+                    self.archive.attach(key, jpeg)
+                    event.jpeg = None
+                except (sqlite3.Error, OSError):
+                    self.problem = "An event image could not be saved to local history."
+                    event.archived = False
             self._bound_images()
 
     def snapshot(self, now):
+        return self.page(now, include_rooms=False)["events"]
+
+    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True):
         self.expire(now)
-        return [dict(e.data, has_image=e.jpeg is not None)
-                for e in sorted(self.events.values(), key=lambda e: e.time, reverse=True)]
+        boundary = self.cursor.parse(before, room, kind)
+        rows, rooms, more = {}, set(), False
+        if self.archive:
+            try:
+                page = self.archive.page(before, room, kind, include_rooms=include_rooms)
+                rows = {e["id"]:e for e in page["events"]}
+                rooms.update(page["rooms"])
+                more = bool(page["next_cursor"])
+            except (sqlite3.Error, OSError):
+                self.problem = "Local event history could not be read."
+        for event in self.events.values():
+            if event.archived:
+                continue
+            data = event.data
+            if self.history_path is not None and millis(data["at"]) <= History.cutoff():
+                continue
+            rooms.add(data["room"])
+            if (room is None or data["room"] == room) and (kind is None or data["type"] == kind):
+                if boundary is None or (millis(data["at"]),data["id"]) < boundary:
+                    rows[data["id"]] = dict(data, has_image=event.jpeg is not None)
+        result = sorted(rows.values(), key=lambda e:(e["at"],e["id"]), reverse=True)
+        for item in result:
+            if item["source_id"] not in self.allowed or item["source_id"] in self.pending_purge:
+                item["has_image"] = False
+        more = more or len(result) > PAGE_SIZE
+        result = result[:PAGE_SIZE]
+        token = self.cursor.make(millis(result[-1]["at"]),result[-1]["id"], room, kind) if result and more else None
+        return dict(events=result, rooms=sorted(rooms) if include_rooms else [], next_cursor=token)
 
     def image(self, key, now):
         self.expire(now)
         event = self.events.get(key)
-        return event.jpeg if event else None
+        allowed = self.allowed-self.pending_purge
+        if (event and event.jpeg is not None and event.data["source_id"] in allowed and
+                (self.history_path is None or millis(event.data["at"]) > History.cutoff())):
+            return event.jpeg
+        if self.archive:
+            try:
+                return self.archive.image(key, allowed)
+            except (sqlite3.Error, OSError):
+                self.problem = "A local event image could not be read."
+        return None
