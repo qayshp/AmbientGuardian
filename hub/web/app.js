@@ -387,12 +387,15 @@ async function poll(id) {
     if (id !== session) return;
     const first = !latest, previous = latest;
     const settingsChanged = previous && data.settings_version !== previous.settings_version;
-    const refreshArchive = previous && (settingsChanged || (previous.history?.status === "degraded" &&
-      data.history?.status === "ok"));
+    const archiveRecovered = previous?.history?.status === "degraded" && data.history?.status === "ok";
+    const accessChanged = settingsChanged && data.sources.some((source, index) => {
+      const prior = previous.sources[index];
+      return source.id !== prior?.id || source.enabled !== prior.enabled || source.event_images !== prior.event_images;
+    });
     latest = data; received = started; disconnected = false;
     liveSignature = JSON.stringify(data.events || []);
-    if (refreshArchive) {
-      pageAnchor = null;
+    if (accessChanged || archiveRecovered) pageAnchor = null;
+    if (settingsChanged || archiveRecovered) {
       if (settingsChanged) closePreview();
       if (!el("settings").hidden) {
         for (const checkbox of el("editor").querySelectorAll('input[name="event_images"]')) {
