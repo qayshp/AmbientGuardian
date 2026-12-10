@@ -50,13 +50,15 @@ class SightingGroupTests(unittest.TestCase):
                 self.add(timeline, 11, label="renamed", room="East", at=249_001)
                 page = timeline.page(self.now, grouped=True)
                 self.assertEqual(page["rooms"], ["East", "West"])
-                self.assertEqual([r["count"] for r in page["events"]], [1, 2, 1, 1, 1, 1, 1, 3])
+                self.assertEqual([r["count"] for r in page["events"]], [1, 2, 2, 1, 1, 1, 3])
                 group = page["events"][-1]
                 self.assertEqual((group["at"], group["id"]), (latest["at"], latest["id"]))
                 self.assertEqual((group["image_at"], group["image_id"]), (first["at"], first["id"]))
                 self.assertEqual(group["first_at"], iso(self.base + 1000))
                 self.assertEqual(timeline.image(group["image_id"], self.now), b"second frame")
-                self.assertEqual(len(timeline.page(self.now)["events"]), 11)
+                raw = timeline.page(self.now)["events"]
+                self.assertEqual(len(raw), 11)
+                self.assertEqual([row["label"] for row in raw[3:5]], ["renamed", "a"])
                 timeline.reconfigure("a", self.now, purge=True, reset_person=False)
                 group = timeline.page(self.now, grouped=True)["events"][-1]
                 self.assertEqual((group["count"], group["image_id"], group["image_at"], group["has_image"]),

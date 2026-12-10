@@ -325,7 +325,7 @@ class Timeline:
             group = groups[-1] if groups else None
             if (group and group["type"] == event_type == "person_detected"
                     and group["source_id"] == source and group["room"] == room_name
-                    and group["label"] == label and oldest[0] - ms <= SIGHTING_GAP_MS
+                    and oldest[0] - ms <= SIGHTING_GAP_MS
                     and (not filtered or not interrupted(order, oldest, neighbor))):
                 group["count"] += 1
                 group["first_at"] = ms

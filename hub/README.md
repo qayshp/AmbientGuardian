@@ -32,6 +32,8 @@ To set up a passkey, sign in with the viewer key at `http://localhost:8765/`, th
 
 For paired clocks, use `python -m hub.dashboard --config .private/nodes.json` with the source format above. Open **Device settings** to name each device, assign its room and include it in the pilot. **Save settings** persists this configuration on the computer. Excluding a device stops future reads from it. Stop an active camera on the device itself. When using multiple browsers, reopen settings if another viewer saved a change first.
 
+The event timeline looks up a device's current name by its configured source ID. Renaming a device also updates past entries and still captions. Each entry keeps the room assigned when the event occurred. If a source is removed from the configuration, its events display the device name recorded at the time.
+
 The hub samples the enabled cameras together every two seconds. Device cards update as results arrive. The room summary waits for the sampling round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Both rooms positive, or neither positive, yields **Current location unknown**.
 
 The **Motion and light feed** column shows whether the device is reporting fresh scene measurements. A room can show **Reporting** while the person detector reports **Too little contrast**.

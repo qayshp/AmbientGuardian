@@ -106,11 +106,17 @@ function eventName(event) {
   const name = eventNames[event.type] || "Room activity";
   return directions[event.direction] ? name + " · " + directions[event.direction] : name;
 }
+function deviceLabel(event) {
+  return latest.sources.find(source => source.id === event.source_id)?.label ?? event.label;
+}
+function eventDeviceCaption(event) {
+  return event.room + " · " + deviceLabel(event);
+}
 async function viewStill(event) {
   closePreview();
   const version = previewVersion;
   openEvent = event.image_id || event.id;
-  text("preview-caption", [eventName(event), event.room, event.label, dateFormat.format(new Date(event.image_at || event.at))].join(" · "));
+  text("preview-caption", [eventName(event), eventDeviceCaption(event), dateFormat.format(new Date(event.image_at || event.at))].join(" · "));
   el("event-preview").hidden = false;
   el("close-preview").focus();
   text("preview-message", "Loading still…");
@@ -120,7 +126,7 @@ async function viewStill(event) {
     if (blob.type !== "image/jpeg") throw new Error();
     previewUrl = URL.createObjectURL(blob);
     el("preview-image").src = previewUrl;
-    el("preview-image").alt = "Event still from " + event.label + " in " + event.room;
+    el("preview-image").alt = "Event still from " + deviceLabel(event) + " in " + event.room;
     el("preview-image").hidden = false; text("preview-message", "");
   } catch (error) {
     if (version === previewVersion && [401, 403].includes(error.status)) { reset(); return; }
@@ -225,6 +231,7 @@ function updateTimelineRows() {
   const policy = latest.settings_version + "/" + days;
   const now = performance.now();
   if (!page || (page === renderedPage && policy === renderedPolicy && now < nextExpiry)) return;
+  const updateCaptions = policy !== renderedPolicy;
   renderedPage = page; renderedPolicy = policy; nextExpiry = Infinity;
   // Expiry follows the hub clock even while the viewer keeps a loaded batch open.
   const archiveTime = page.serverTime + now - page.receivedAt;
@@ -244,14 +251,20 @@ function updateTimelineRows() {
       : {...event, has_image: hasImage, count: clipped ? 1 : event.count});
   }
   if (openEvent && !events.some(e => (e.image_id || e.id) === openEvent && e.has_image)) closePreview();
-  renderTimelineRows(events);
+  renderTimelineRows(events, updateCaptions);
 }
 
-function renderTimelineRows(events) {
+function renderTimelineRows(events, updateCaptions) {
   const container = el("events");
   const append = events.length >= renderedRows.length && renderedRows.every((row, index) => row === events[index]);
   const start = append ? renderedRows.length : 0;
   renderedRows = events;
+  if (append && updateCaptions) {
+    container.querySelectorAll(".event-device").forEach((node, index) => {
+      const caption = eventDeviceCaption(events[index]);
+      if (node.textContent !== caption) node.textContent = caption;
+    });
+  }
   if (append && start === events.length) return;
   const groups = document.createDocumentFragment();
   let list = start ? container.lastElementChild : null;
@@ -268,7 +281,7 @@ function renderTimelineRows(events) {
     const row = document.createElement("li"), details = document.createElement("div");
     const when = element("time", timeFormat.format(at), "event-time");
     when.dateTime = event.at;
-    details.append(element("strong", eventName(event)), element("span", event.room + " · " + event.label, "sub"));
+    details.append(element("strong", eventName(event)), element("span", eventDeviceCaption(event), "sub event-device"));
     if (event.count > 1) {
       const first = new Date(event.first_at);
       const start = dayFormat.format(first) === day ? timeFormat.format(first) : dateFormat.format(first);
