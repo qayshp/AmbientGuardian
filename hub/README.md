@@ -46,7 +46,7 @@ Localized movement and sustained brightening or dimming of the view each keep th
 
 The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
 
-The configured hub stores its timeline in a private SQLite file on the computer. Event records and their opted-in stills expire on a rolling 15-day schedule. Page back through older entries or apply room and event-type filters across the archive. Restarting the hub preserves the timeline. The archive has a 10 GiB budget and targets at least 1 GiB of free space on its volume. Under storage pressure the hub evicts the oldest stills first so more of the text timeline can survive.
+The configured hub stores its timeline in a private SQLite file on the computer. Event records and their opted-in stills expire on a rolling 15-day schedule. **Load older events** adds the next batch below the entries already on screen. New events wait while you scroll through history. Select **Show new events** to return to the latest entries. Room and event-type filters apply across the archive. Restarting the hub preserves the timeline. The archive has a 10 GiB budget and targets at least 1 GiB of free space on its volume. Under storage pressure the hub evicts the oldest stills first so more of the text timeline can survive.
 
 Under **Device settings**, enable stills for each device whose event frames may be saved. **View still** opens the matching JPEG. Disabling stills or excluding a source removes its retained images. The event records remain subject to the same rotation.
 

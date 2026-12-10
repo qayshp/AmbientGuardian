@@ -29,14 +29,16 @@ const eventNames = {
 };
 const directions = {left_to_right: "left to right", right_to_left: "right to left",
   top_to_bottom: "top to bottom", bottom_to_top: "bottom to top"};
-let eventSignature = "", roomSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
-let archiveEpoch = 0, page = null, pageCursors = [null], archiveRooms = [], pageError = false, loadingPage = false;
-let liveSignature = "", pageAnchor = null, retryCursors = [null], pageExpires = Infinity;
+let roomSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
+let archiveEpoch = 0, page = null, archiveRooms = [], pageError = null, loadingPage = false, extended = false;
+let liveSignature = "", pageAnchor = null;
+let renderedRows = [], renderedPage = null, renderedPolicy = "", nextExpiry = Infinity;
 
 function clearPage() {
   ++archiveEpoch;
-  page = null; pageCursors = [null]; pageError = false; loadingPage = false; pageAnchor = null;
-  pageExpires = Infinity; closePreview();
+  page = null; pageError = null; loadingPage = false; extended = false; pageAnchor = null;
+  renderedRows = []; renderedPage = null; renderedPolicy = ""; nextExpiry = Infinity;
+  el("events").replaceChildren(); closePreview();
 }
 
 function clock() { return {mono: performance.now(), wall: Date.now()}; }
@@ -75,7 +77,7 @@ function reset() {
   if (passkeyPrompt) passkeyPrompt.abort();
   latest = null; received = null; editorVersion = null; displayedRows = ""; liveSignature = "";
   clearPage(); archiveRooms = [];
-  eventSignature = ""; roomSignature = ""; el("events").replaceChildren(); text("activity-empty", "");
+  roomSignature = ""; text("activity-empty", ""); text("timeline-message", "");
   text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
@@ -142,72 +144,120 @@ function updateRooms() {
     roomSignature = roomKey;
   }
 }
-async function loadPage(cursors, navigate = false) {
+function readingHistory() {
+  return extended || window.scrollY > 8;
+}
+
+async function loadPage(before = null, jumpToNewest = false) {
   const epoch = ++archiveEpoch, id = session, anchor = liveSignature;
   const params = new URLSearchParams();
   if (!el("individual-sightings").checked) params.set("group", "sightings");
-  if (cursors.at(-1)) params.set("before", cursors.at(-1));
+  if (before) params.set("before", before);
   if (el("timeline-room").value) params.set("room", el("timeline-room").value);
   if (el("timeline-type").value) params.set("type", el("timeline-type").value);
-  loadingPage = true; pageError = false;
-  if (navigate) closePreview();
+  loadingPage = true; pageError = null;
   render();
   try {
     const data = await request("/api/events" + (params.toString() ? "?" + params : ""));
     if (epoch !== archiveEpoch || id !== session) return;
     if (!Array.isArray(data.events) || !Array.isArray(data.rooms)) throw new Error();
-    page = data; archiveRooms = data.rooms; pageCursors = cursors;
-    pageAnchor = anchor;
-    // Use the hub clock for retention. The viewer can be in another time zone or have clock skew.
-    const oldest = data.events[data.events.length - 1];
-    pageExpires = oldest && latest.history?.persistent && Number.isFinite(data.serverTime)
-      ? performance.now() + Math.max(1000, Date.parse(oldest.first_at || oldest.at) + latest.history.retention_days * 86400000 - data.serverTime)
-      : Infinity;
-    if (navigate) el("activity-title").scrollIntoView();
+    if (before) {
+      const seen = new Set(page.events.map(event => event.id));
+      data.events = page.events.concat(data.events.filter(event => !seen.has(event.id)));
+      archiveRooms = [...new Set([...archiveRooms, ...data.rooms])];
+      extended = true;
+    } else {
+      // A fetch started at the top can finish after the viewer starts scrolling.
+      if (page && !jumpToNewest && (readingHistory() || openEvent)) return;
+      archiveRooms = data.rooms;
+      pageAnchor = anchor;
+      extended = false;
+    }
+    page = {...data, receivedAt: performance.now()};
+    if (jumpToNewest) { closePreview(); window.scrollTo(0, 0); }
   } catch (error) {
     if (epoch !== archiveEpoch || id !== session) return;
     if ([401, 403].includes(error.status)) { reset(); return; }
-    pageError = true; retryCursors = cursors;
+    pageError = {before, jumpToNewest};
   } finally {
     if (epoch === archiveEpoch && id === session) { loadingPage = false; render(); }
   }
 }
 function renderEvents(lost) {
-  const history = latest.history, older = pageCursors.length > 1;
-  if (!lost && !loadingPage && !pageError && (!page || performance.now() >= pageExpires || (!older && pageAnchor !== liveSignature))) {
-    loadPage(pageCursors); return;
+  const history = latest.history;
+  const hasUpdates = page && pageAnchor !== liveSignature;
+  if (!lost && !loadingPage && !pageError && (!page ||
+      (hasUpdates && !readingHistory() && !openEvent && history?.status !== "degraded"))) {
+    loadPage(); return;
   }
   updateRooms();
   text("timeline-range", (history ? history.persistent ? "Last " + history.retention_days + " days" : "This session" : "Recent events")
-    + (older ? " · Older page" : "") + " · Newest first");
-  el("older").hidden = !page?.next_cursor; el("newer").hidden = !older;
+    + " · Newest first");
+  el("older").hidden = !page?.next_cursor;
+  el("newer").hidden = !page || (!readingHistory() && !hasUpdates);
+  text("newer", hasUpdates ? "Show new events" : "Back to newest");
   el("older").disabled = el("newer").disabled = lost || loadingPage;
   el("retry-events").hidden = !pageError; el("retry-events").disabled = lost;
-  const events = page?.events || [];
+  updateTimelineRows();
   if (lost && openEvent) closePreview();
-  if (openEvent && !events.some(e => (e.image_id || e.id) === openEvent && e.has_image)) closePreview();
+  const status = lost ? "Dashboard connection interrupted. Live updates are paused."
+    : pageError ? "Could not load events. Check the connection and try again."
+    : loadingPage && page ? "Loading events…" : "";
+  text("timeline-message", status);
+  el("timeline-message").hidden = !status;
   let message = "";
-  if (lost) message = "Dashboard connection interrupted. Live updates are paused.";
-  else if (pageError) message = "Could not load that timeline page. Check the connection and try again.";
-  else if (loadingPage) message = "Loading events…";
-  else if (!Array.isArray(latest.events) && !page) message = "This hub has no event timeline available.";
-  else if (!events.length && (el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
-  else if (!events.length) {
+  if (!page && loadingPage) message = "Loading events…";
+  else if (page && !renderedRows.length && (el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
+  else if (page && !renderedRows.length) {
     const enabled = latest.sources.filter(s => s.enabled);
-    message = older ? "No older events on this page." : "No events recorded.";
+    message = "No events recorded.";
     if (!enabled.length) message += " No devices are included.";
     else if (enabled.every(s => s.age_s === null || s.age_s + secondsSince(received) >= 2)) {
       message += " Waiting for fresh camera observations.";
     }
   }
   text("activity-empty", message);
-  const signature = JSON.stringify(events);
-  if (signature === eventSignature) return;
-  eventSignature = signature;
+  el("activity-empty").hidden = !message;
+}
+
+function updateTimelineRows() {
+  const days = latest.history?.retention_days;
+  const policy = latest.settings_version + "/" + days;
+  const now = performance.now();
+  if (!page || (page === renderedPage && policy === renderedPolicy && now < nextExpiry)) return;
+  renderedPage = page; renderedPolicy = policy; nextExpiry = Infinity;
+  // Expiry follows the hub clock even while the viewer keeps a loaded batch open.
+  const archiveTime = page.serverTime + now - page.receivedAt;
+  const cutoff = Number.isFinite(archiveTime) && days ? archiveTime - days * 86400000 : -Infinity;
+  const permitted = new Set(latest.sources.filter(s => s.enabled && s.event_images).map(s => s.id));
+  const events = [];
+  function retained(at) {
+    const remaining = Date.parse(at) - cutoff;
+    if (remaining > 0) nextExpiry = Math.min(nextExpiry, now + remaining);
+    return remaining > 0;
+  }
+  for (const event of page.events) {
+    if (!retained(event.at)) continue;
+    const hasImage = event.has_image && permitted.has(event.source_id) && retained(event.image_at || event.at);
+    const clipped = event.count > 1 && !retained(event.first_at);
+    events.push(hasImage === event.has_image && !clipped ? event
+      : {...event, has_image: hasImage, count: clipped ? 1 : event.count});
+  }
+  if (openEvent && !events.some(e => (e.image_id || e.id) === openEvent && e.has_image)) closePreview();
+  renderTimelineRows(events);
+}
+
+function renderTimelineRows(events) {
+  const container = el("events");
+  const append = events.length >= renderedRows.length && renderedRows.every((row, index) => row === events[index]);
+  const start = append ? renderedRows.length : 0;
+  renderedRows = events;
+  if (append && start === events.length) return;
   const groups = document.createDocumentFragment();
-  let previousDay, list;
+  let list = start ? container.lastElementChild : null;
+  let previousDay = list?.getAttribute("aria-label");
   const focusedId = document.activeElement?.dataset.id;
-  for (const event of events) {
+  for (const event of events.slice(start)) {
     const at = new Date(event.at), day = dayFormat.format(at);
     if (day !== previousDay) {
       list = document.createElement("ol");
@@ -235,13 +285,16 @@ function renderEvents(lost) {
     }
     list.append(row);
   }
-  el("events").replaceChildren(groups);
-  if (focusedId) [...el("events").querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
+  if (append) container.append(groups);
+  else container.replaceChildren(groups);
+  if (focusedId && !append) {
+    [...container.querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
+  }
 }
 for (const id of ["timeline-room", "timeline-type", "individual-sightings"]) el(id).addEventListener("change", () => { clearPage(); render(); });
-el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage([...pageCursors, page.next_cursor], true); });
-el("newer").addEventListener("click", () => loadPage(pageCursors.slice(0, -1), true));
-el("retry-events").addEventListener("click", () => loadPage(retryCursors, true));
+el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage(page.next_cursor); });
+el("newer").addEventListener("click", () => loadPage(null, true));
+el("retry-events").addEventListener("click", () => { if (pageError) loadPage(pageError.before, pageError.jumpToNewest); });
 function render() {
   if (!latest) return;
   const issue = latest.history?.status === "degraded" ? latest.history.message || "The local event archive needs attention." : "";
@@ -320,12 +373,14 @@ async function poll(id) {
     const data = await request("/api/state");
     if (id !== session) return;
     const first = !latest, previous = latest;
-    const refreshArchive = previous && (disconnected || data.settings_version !== previous.settings_version
-      || JSON.stringify(data.history) !== JSON.stringify(previous.history));
+    const settingsChanged = previous && data.settings_version !== previous.settings_version;
+    const refreshArchive = previous && (settingsChanged || (previous.history?.status === "degraded" &&
+      data.history?.status === "ok"));
     latest = data; received = started; disconnected = false;
     liveSignature = JSON.stringify(data.events || []);
     if (refreshArchive) {
-      archiveRooms = []; clearPage();
+      pageAnchor = null;
+      if (settingsChanged) closePreview();
       if (!el("settings").hidden) {
         for (const checkbox of el("editor").querySelectorAll('input[name="event_images"]')) {
           checkbox.parentElement.lastChild.textContent = stillsCaption();
@@ -514,7 +569,6 @@ window.addEventListener("pageshow", restoreSession);
 window.addEventListener("online", () => { if (pendingLock || !latest) restoreSession(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) closePreview();
-  else if (latest?.history && !el("timeline").hidden && !loadingPage) loadPage(pageCursors);
   else render();
 });
 window.addEventListener("offline", () => { disconnected = true; render(); });

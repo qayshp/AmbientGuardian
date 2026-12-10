@@ -63,7 +63,8 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #views { display: flex; gap: 1.6rem; margin-bottom: 1.8rem; border-bottom: 1px solid var(--line); }
 #views a { padding: .5rem 0; color: #41554d; text-decoration: none; border-bottom: 3px solid transparent; }
 #views a[aria-current] { border-color: var(--teal); color: var(--teal); font-weight: 700; }
-.timeline-range { margin-top: .55rem; }
+.timeline-bar { position: sticky; top: 0; z-index: 1; background: #f8f8f5; min-height: 3.5rem; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .35rem; border-bottom: 1px solid var(--line); }
+.timeline-bar button { flex-shrink: 0; }
 .timeline-filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1.5rem 0; }
 .timeline-filters label { display: grid; gap: .25rem; min-width: 0; font-weight: 650; }
 .timeline-filters .toggle { display: flex; align-items: center; gap: .45rem; align-self: end; min-height: 2.7rem; font-weight: 500; }
@@ -74,6 +75,7 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #events li::before { content: ""; position: absolute; left: -.32rem; top: 1.4rem; width: .52rem; height: .52rem; border-radius: 50%; background: var(--teal); }
 .event-time { font-variant-numeric: tabular-nums; color: #40554d; }
 #activity-empty { margin-top: .8rem; color: #495f57; }
+#timeline-message { align-self: center; color: #495f57; }
 #event-preview { margin: 1rem 0; border: 1px solid var(--line); border-radius: .5rem; background: white; padding: 1rem; }
 #preview-image { display: block; width: auto; max-width: 100%; max-height: 55vh; object-fit: contain; margin: .75rem auto 0; }
 #preview-caption { font-weight: 650; overflow-wrap: anywhere; }

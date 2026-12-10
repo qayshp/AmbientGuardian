@@ -40,7 +40,6 @@
     </section>
     <section aria-labelledby="activity-title" id="timeline" hidden>
       <h1 id="activity-title">Event timeline</h1>
-      <p id="timeline-range" class="sub timeline-range"></p>
       <div class="timeline-filters">
         <label><span id="room-filter-label">Room</span><select id="timeline-room" aria-labelledby="room-filter-label"><option value="">All rooms</option></select></label>
         <label><span id="type-filter-label">Event type</span><select id="timeline-type" aria-labelledby="type-filter-label">
@@ -53,6 +52,10 @@
         </select></label>
         <label class="toggle"><input type="checkbox" id="individual-sightings">Show individual sightings</label>
       </div>
+      <div class="timeline-bar">
+        <p id="timeline-range" class="sub"></p>
+        <button type="button" id="newer" hidden>Back to newest</button>
+      </div>
       <figure id="event-preview" hidden>
         <div class="section-title"><figcaption id="preview-caption"></figcaption><button type="button" id="close-preview">Close still</button></div>
         <img id="preview-image" alt="" hidden>
@@ -60,10 +63,10 @@
       </figure>
       <p id="activity-empty" role="status"></p>
       <div id="events"></div>
-      <div class="page-actions" aria-label="Timeline pages">
-        <button type="button" id="newer" hidden>Newer events</button>
-        <button type="button" id="older" hidden>Older events</button>
+      <div class="page-actions" aria-label="Timeline actions">
+        <button type="button" id="older" hidden>Load older events</button>
         <button type="button" id="retry-events" hidden>Retry timeline</button>
+        <p id="timeline-message" role="status" hidden></p>
       </div>
     </section>
     <section id="settings" hidden>
