@@ -11,8 +11,9 @@
 <body>
   <header><div class="bar"><strong>AmbientGuardian</strong><button id="lock" hidden>Lock dashboard</button></div></header>
   <main>
-    <section id="pair" class="pair">
+    <section id="pair" class="pair" hidden>
       <h1>Open room dashboard</h1>
+      <button type="button" id="passkey-login" class="primary" hidden>Unlock with a passkey</button>
       <p>Click <strong>Choose key file</strong> and select the private viewer pairing file. On the computer running GuardianHub, its location appears below the dashboard address when the hub starts. On another device, use the copy provided by the hub operator.</p>
       <button type="button" id="open-key" class="primary">Choose key file</button>
       <input id="key-file" type="file" hidden>
@@ -20,6 +21,7 @@
         <input id="key" type="password" autocomplete="off" spellcheck="false" required>
         <button>Unlock dashboard</button>
       </form>
+      <p id="pair-address" hidden><a>Open the passkey sign-in address</a></p>
       <p id="pair-message" role="status"></p>
     </section>
     <nav id="views" aria-label="Dashboard views" hidden>
@@ -49,6 +51,7 @@
           <option value="view_darker">Room dimmed</option>
           <option value="doorway_motion">Doorway movement</option>
         </select></label>
+        <label class="toggle"><input type="checkbox" id="individual-sightings">Show individual sightings</label>
       </div>
       <figure id="event-preview" hidden>
         <div class="section-title"><figcaption id="preview-caption"></figcaption><button type="button" id="close-preview">Close still</button></div>
@@ -67,6 +70,13 @@
       <div class="section-title"><h1>Device settings</h1><button id="cancel">Back to overview</button></div>
       <p>Assign a room to each camera. Excluding a device stops the hub from reading its feed. Use the camera controls on the device to stop capture.</p>
       <form id="settings-form"><div id="editor"></div><button class="primary">Save settings</button></form>
+      <section class="access" aria-labelledby="access-title">
+        <h2 id="access-title">Dashboard access</h2>
+        <p id="access-help"></p>
+        <a id="setup-address" hidden>Open the passkey setup address</a>
+        <button type="button" id="register-passkey" hidden>Add a passkey</button>
+        <p id="passkey-message" role="status"></p>
+      </section>
     </section>
     <p id="notice" role="status"></p>
   </main>

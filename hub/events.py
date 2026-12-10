@@ -1,17 +1,22 @@
 """Bounded camera events for paired dashboard viewers. Caller serializes access."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from bisect import bisect_right
+from heapq import merge
+from itertools import groupby
+from operator import itemgetter
 import re
 import secrets
 import sqlite3
 
-from .history import DAYS, PAGE_SIZE, History, PageCursor, millis
+from .history import DAYS, PAGE_SIZE, History, PageCursor, iso, millis
 
 
 TTL = 15 * 60
 MAX_EVENTS = 100
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
 MAX_SCENE_AGE = 10.
+SIGHTING_GAP_MS = 120_000
 DIRECTIONS = {"left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top"}
 KINDS = {"brightened": "view_brighter", "dimmed": "view_darker", "movement": "motion_in_view",
          **dict.fromkeys(DIRECTIONS, "doorway_motion")}
@@ -241,9 +246,15 @@ class Timeline:
     def snapshot(self, now):
         return self.page(now, include_rooms=False)["events"]
 
-    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True):
+    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True, grouped=False):
         self.expire(now)
-        boundary = self.cursor.parse(before, room, kind)
+        boundary = self.cursor.parse(before, room, kind, grouped=grouped)
+        if grouped:
+            try:
+                return self._sighting_page(self.archive, boundary, room, kind)
+            except (sqlite3.Error, OSError):
+                self.problem = "Local event history could not be read."
+                return self._sighting_page(None, boundary, room, kind)
         rows, rooms, more = {}, set(), False
         if self.archive:
             try:
@@ -271,6 +282,78 @@ class Timeline:
         result = result[:PAGE_SIZE]
         token = self.cursor.make(millis(result[-1]["at"]),result[-1]["id"], room, kind) if result and more else None
         return dict(events=result, rooms=sorted(rooms) if include_rooms else [], next_cursor=token)
+
+    def _sighting_page(self, archive, boundary, room, kind):
+        cutoff = History.cutoff() if self.history_path is not None else None
+        rooms = set(archive.rooms_since(cutoff)) if archive else set()
+        recent, hidden = {}, []
+        for event in self.events.values():
+            if archive and event.archived:
+                continue
+            data = event.data
+            order = (millis(data["at"]), data["id"])
+            if cutoff is not None and order[0] <= cutoff:
+                continue
+            rooms.add(data["room"])
+            if boundary is not None and order >= boundary:
+                continue
+            if (room is None or room == data["room"]) and (kind is None or kind == data["type"]):
+                recent[order] = (*order, data["type"], data["source_id"], data["label"], data["room"],
+                                 data["direction"], event.jpeg is not None, None)
+            else:
+                hidden.append(order)
+        hidden.sort()
+        records = archive.records(cutoff, boundary, room, kind, check_neighbors=True) if archive else ()
+        if recent:
+            records = self._merge_recent(records, recent)
+
+        filtered = room is not None or kind is not None
+        def interrupted(older, newer, archive_neighbor):
+            index = bisect_right(hidden, older)
+            if index < len(hidden) and hidden[index] < newer:
+                return True
+            if archive and (older in recent or newer in recent):
+                return archive.has_event_between(older, newer)
+            return archive and archive_neighbor != newer[1]
+
+        allowed = self.allowed - self.pending_purge
+        groups = []
+        oldest = None
+        token = None
+        for ms, key, event_type, source, label, room_name, direction, image, neighbor in records:
+            order = (ms, key)
+            group = groups[-1] if groups else None
+            if (group and group["type"] == event_type == "person_detected"
+                    and group["source_id"] == source and group["room"] == room_name
+                    and group["label"] == label and oldest[0] - ms <= SIGHTING_GAP_MS
+                    and (not filtered or not interrupted(order, oldest, neighbor))):
+                group["count"] += 1
+                group["first_at"] = ms
+            else:
+                if len(groups) == PAGE_SIZE:
+                    token = self.cursor.make(*oldest, room, kind, grouped=True)
+                    break
+                group = dict(id=key, at=iso(ms), type=event_type, source_id=source, label=label, room=room_name,
+                             direction=direction, count=1, first_at=ms, has_image=False, image_id=None, image_at=None)
+                groups.append(group)
+            if image and source in allowed and not group["has_image"]:
+                group.update(has_image=True, image_id=key, image_at=iso(ms))
+            oldest = order
+        # A long sighting can span thousands of reports. Format only the displayed endpoints.
+        for group in groups:
+            group["first_at"] = iso(group["first_at"])
+        return dict(events=groups, rooms=sorted(rooms), next_cursor=token)
+
+    @staticmethod
+    def _merge_recent(stored, recent):
+        order = itemgetter(0, 1)
+        records = merge(sorted(recent.values(), key=order, reverse=True), stored, key=order, reverse=True)
+        for _, copies in groupby(records, key=order):
+            # A failed still write can leave one observation in both memory and SQLite.
+            first = next(copies)
+            if not first[7] and any(row[7] for row in copies):
+                first = (*first[:7], True, first[8])
+            yield first
 
     def image(self, key, now):
         self.expire(now)

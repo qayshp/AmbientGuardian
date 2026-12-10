@@ -48,6 +48,10 @@ form label { display: block; font-weight: 650; }
 input:not([type="checkbox"]) { padding: .65rem .75rem; border: 1px solid #7c928a; border-radius: .35rem; width: 100%; background: white; color: inherit; }
 .pair input { margin-block: .35rem 1rem; }
 .pair form { margin-top: 1.5rem; }
+.pair > .primary:first-of-type { margin-top: 1.25rem; }
+.access { border-top: 1px solid var(--line); margin-top: 2rem; padding-top: 1.5rem; }
+.access p { margin: .7rem 0; }
+.access a, .pair a { color: var(--teal); font-weight: 650; }
 .page-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.25rem; }
 #history-issue { margin-bottom: 1rem; color: #744407; }
 fieldset { min-width: 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: .5rem; margin: 1.5rem 0; background: white; }
@@ -62,6 +66,7 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .timeline-range { margin-top: .55rem; }
 .timeline-filters { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1.5rem 0; }
 .timeline-filters label { display: grid; gap: .25rem; min-width: 0; font-weight: 650; }
+.timeline-filters .toggle { display: flex; align-items: center; gap: .45rem; align-self: end; min-height: 2.7rem; font-weight: 500; }
 .timeline-filters select { max-width: 100%; border: 1px solid #7c928a; border-radius: .35rem; background: white; color: inherit; padding: .5rem; }
 #events h2 { font-size: 1.1rem; margin: 1.75rem 0 .5rem; }
 #events ol { list-style: none; padding: 0; margin: 0; }
@@ -78,7 +83,10 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
   .section-title { align-items: flex-start; flex-wrap: wrap; gap: .65rem; }
   .summary { margin-top: 1rem; }
   td, th { padding: .65rem; }
-  .timeline-filters { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; }
+  .timeline-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+  .timeline-filters label { grid-template-columns: minmax(0, 1fr); }
+  .timeline-filters select { min-width: 0; width: 100%; }
+  .timeline-filters .toggle { grid-column: 1 / -1; }
   #events li { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .7rem; }
   #events .event-time { grid-column: 1 / -1; font-size: .9rem; }
 }

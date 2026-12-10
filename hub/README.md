@@ -24,7 +24,11 @@ The diagnostic defaults to the bundled NanoDet model. Use `--backend hog` to rep
 
 ## Local room dashboard
 
-Run `python -m hub.dashboard --demo` for a camera-free rehearsal. Open the loopback URL printed at startup. Use **Choose key file** to select the private viewer pairing file listed below the URL, or paste its key. Selecting the correct file unlocks the page immediately. After reloading a tab or choosing **Lock dashboard**, select the file again. The demonstration cycles through eight-second phases with public photographs and a simulated connection loss. It exercises the real detector, overlapping sightings, separate room sightings, usable negatives, both sources unavailable, and recovery.
+Run `python -m hub.dashboard --demo` for a camera-free rehearsal. The demonstration cycles through eight-second phases with public photographs, overlapping and separate room sightings, usable negatives, loss of connection and recovery.
+
+Open [the dashboard on this computer](http://localhost:8765/). On first use, click **Choose key file** and select the private viewer file named in the hub’s startup output, or paste its key. Refreshing the page or opening another tab at that address keeps the browser signed in. **Lock dashboard** revokes that session across tabs. The hub also expires sessions after 12 hours and when it restarts. The original `127.0.0.1` address still supports the key file and refresh. Each address has its own browser session.
+
+To set up a passkey, sign in with the viewer key at `http://localhost:8765/`, then open **Room overview → Device settings → Add a passkey**. Complete your browser’s prompt, for example with Windows Hello or a compatible security key. On later visits, select **Unlock with a passkey** at the same address. Keep the viewer key as a recovery method. Setup and verification take place locally. If your embedded browser cannot open the prompt, open the same address in a standalone browser. [How browsers use passkeys](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API)
 
 For paired clocks, use `python -m hub.dashboard --config .private/nodes.json` with the source format above. Open **Device settings** to name each device, assign its room and include it in the pilot. **Save settings** persists this configuration on the computer. Excluding a device stops future reads from it. Stop an active camera on the device itself. When using multiple browsers, reopen settings if another viewer saved a change first.
 
@@ -34,7 +38,9 @@ The **Motion and light feed** column shows whether the device is reporting fresh
 
 From **Room overview**, select **Event timeline**. It combines events from all rooms, newest first, and shows the observation time, room and device for each event. Use the room and event type filters together to narrow the list, for example to see only dimming events in one room. You can bookmark `/#timeline` on your paired dashboard. [Open the timeline on the default local port](http://127.0.0.1:8765/#timeline)
 
-The timeline includes new person detections, localized movement and sustained brightening or dimming of the view. A stationary person can contribute to the room summary without producing repeated events. Curtains, pets and camera auto-exposure can also change the scene. Direction of travel and who caused a change require further evidence.
+The timeline groups consecutive person detections from the same device and room when each is within two minutes of the previous one. A group shows its first and last detection times and its count. Any intervening event, including one hidden by a filter, or a longer gap starts a new group. **View still** opens the newest available original image in the group. Select **Show individual sightings** for every timestamp and available still. Grouping also applies to earlier history. Each detection is a separate observation, so the time range alone cannot establish continuous presence or the person’s identity.
+
+Localized movement and sustained brightening or dimming of the view each keep their own entries. Curtains, pets and camera auto-exposure can also change the scene. Direction of travel and who caused a change require further evidence.
 
 ![Public fixture rehearsal showing a motion event, its matching still, and the time and room for four recent events.](activity-public.png)
 
@@ -52,9 +58,9 @@ When upgrading a running 15-minute dashboard, use the following command **before
 python -m hub.history --import-from http://127.0.0.1:8765 --viewer-token-file PATH_TO_EXISTING_VIEWER_KEY --database PRIVATE_ARCHIVE_PATH
 ```
 
-**Last seen** shows the room of the last unambiguous positive and the time the hub observed that result, formatted in the viewer's local time zone. A negative, loss of contact, room rename or exclusion cannot move that sighting to another room. Restarting the hub clears it. Locking a tab clears its key and displayed data. The key grants access to view and edit the assignments.
+**Last seen** shows the room of the last unambiguous positive and the time the hub observed that result, formatted in the viewer's local time zone. A negative, loss of contact, room rename or exclusion cannot move that sighting to another room. Restarting the hub clears it. A signed-in viewer can view observations and edit the assignments.
 
-To open the dashboard on another laptop, use an existing authorized SSH connection to the hub computer. On the viewing laptop run the following, replacing the last argument with the usual login and private address for that computer. Then open `http://127.0.0.1:8765/` **on the viewer** and enter the dashboard key. A phone or spare Android can use an SSH client with local port forwarding from its own loopback port 8765 to the hub's loopback port 8765. The SSH connection must remain open. The page loads all its assets locally.
+To open the dashboard on another laptop, use an existing authorized SSH connection to the hub computer. On the viewing laptop run the following, replacing the last argument with the usual login and private address for that computer. An existing Tailscale connection can carry SSH. Then open `http://localhost:8765/` **on the viewer** and unlock the dashboard. A phone or spare Android can use an SSH client with local port forwarding from its own loopback port 8765 to the hub's loopback port 8765. The SSH connection must remain open. The page loads all its assets locally.
 
 ~~~sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@hub-computer

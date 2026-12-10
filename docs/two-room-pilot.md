@@ -10,7 +10,7 @@ From the repository root, run the two-source public-photo demo in the [host Pyth
 python -m hub.dashboard --demo
 ```
 
-Open `http://127.0.0.1:8765/` and pair with the viewer credential from the private file named at startup. This key grants access to the event timeline, retained stills and device settings. Keep the camera credentials on the devices and hub.
+Open `http://localhost:8765/` and pair with the viewer credential from the private file named at startup. This key grants access to the timeline, retained stills, device settings and **Add a passkey**. Refresh the page to verify the browser stays unlocked. Use **Lock dashboard** when stepping away from a shared computer. Keep camera credentials on the devices and hub. [Passkey setup](../hub/#local-room-dashboard)
 
 | Rehearsal check | What to observe |
 | --- | --- |

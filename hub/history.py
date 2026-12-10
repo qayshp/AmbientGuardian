@@ -40,13 +40,13 @@ class PageCursor:
     def __init__(self, key):
         self.key = key
 
-    def make(self, ms, event_id, room, kind):
+    def make(self, ms, event_id, room, kind, *, grouped=False):
         raw = struct.pack(">q", ms) + bytes.fromhex(event_id)
-        scope = json.dumps([room, kind], ensure_ascii=True).encode()
+        scope = json.dumps([room, kind, "sightings"] if grouped else [room, kind], ensure_ascii=True).encode()
         tag = hmac.digest(self.key, raw + scope, "sha256")[:16]
         return base64.urlsafe_b64encode(raw + tag).decode()
 
-    def parse(self, before, room, kind):
+    def parse(self, before, room, kind, *, grouped=False):
         if room is not None and (not isinstance(room, str) or not 1 <= len(room) <= 64):
             raise ValueError("Invalid room filter.")
         if kind is not None and kind not in TYPES:
@@ -58,7 +58,7 @@ class PageCursor:
         raw = base64.urlsafe_b64decode(before)
         ms, = struct.unpack(">q", raw[:8])
         event_id = raw[8:20].hex()
-        if not hmac.compare_digest(before, self.make(ms, event_id, room, kind)):
+        if not hmac.compare_digest(before, self.make(ms, event_id, room, kind, grouped=grouped)):
             raise ValueError("Invalid event cursor.")
         return ms, event_id
 
@@ -210,24 +210,45 @@ class History:
         for source in {s for s, in existing} - set(allowed):
             self.purge(source)
 
-    def page(self, before=None, room=None, kind=None, *, include_rooms=True):
-        cursor = self.cursor.parse(before, room, kind)
-        where, args = ["e.ms>?"], [self.cutoff()]
-        if cursor is not None:
+    def records(self, cutoff, boundary, room, kind, limit=None, *, check_neighbors=False):
+        """Stream matching metadata newest first. An open-ended scan stops when its caller has a full page."""
+        where, args = ["e.ms>?"], [cutoff]
+        if boundary is not None:
             where.append("(e.ms,e.id)<(?,?)")
-            args.extend(cursor)
+            args.extend(boundary)
         for column, value in (("room", room), ("type", kind)):
             if value is not None:
                 where.append(f"e.{column}=?")
                 args.append(value)
-        rows = self.db.execute("""SELECT e.id,e.ms,e.type,e.source_id,e.label,e.room,e.direction,
-            EXISTS(SELECT 1 FROM images i WHERE i.id=e.id) FROM events e WHERE """
-            + " AND ".join(where) + " ORDER BY e.ms DESC,e.id DESC LIMIT ?", (*args, PAGE_SIZE+1)).fetchall()
-        events = [dict(id=k, at=iso(ms), type=t, source_id=s, label=l, room=r, direction=d, has_image=bool(im))
-                  for k, ms, t, s, l, r, d, im in rows[:PAGE_SIZE]]
-        token = self.cursor.make(rows[-2][1], rows[-2][0], room, kind) if len(rows) > PAGE_SIZE else None
-        rooms = [r for r, in self.db.execute("SELECT DISTINCT room FROM events WHERE ms>? ORDER BY room",
-                                             (args[0],))] if include_rooms else []
+        neighbor = "NULL"
+        if check_neighbors and (room is not None or kind is not None):
+            # A filtered-out change still interrupts a run. The time index can
+            # find the immediately newer raw event without scanning skipped rooms.
+            neighbor = """(SELECT n.id FROM events n WHERE (n.ms,n.id)>(e.ms,e.id)
+                           ORDER BY n.ms,n.id LIMIT 1)"""
+        sql = f"""SELECT e.ms,e.id,e.type,e.source_id,e.label,e.room,e.direction,
+            EXISTS(SELECT 1 FROM images i WHERE i.id=e.id), {neighbor} FROM events e WHERE """
+        sql += " AND ".join(where) + " ORDER BY e.ms DESC,e.id DESC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(limit)
+        yield from self.db.execute(sql, args)
+
+    def rooms_since(self, cutoff):
+        return [room for room, in self.db.execute("SELECT DISTINCT room FROM events WHERE ms>? ORDER BY room", (cutoff,))]
+
+    def has_event_between(self, older, newer):
+        return self.scalar("SELECT EXISTS(SELECT 1 FROM events WHERE (ms,id)>(?,?) AND (ms,id)<(?,?))",
+                           (*older, *newer))
+
+    def page(self, before=None, room=None, kind=None, *, include_rooms=True):
+        boundary = self.cursor.parse(before, room, kind)
+        cutoff = self.cutoff()
+        rows = list(self.records(cutoff, boundary, room, kind, limit=PAGE_SIZE+1))
+        events = [dict(id=key, at=iso(ms), type=t, source_id=s, label=label, room=r, direction=d, has_image=bool(im))
+                  for ms, key, t, s, label, r, d, im, _ in rows[:PAGE_SIZE]]
+        token = self.cursor.make(*rows[-2][:2], room, kind) if len(rows) > PAGE_SIZE else None
+        rooms = self.rooms_since(cutoff) if include_rooms else []
         return dict(events=events, next_cursor=token, rooms=rooms)
 
     def image(self, key, allowed=None):

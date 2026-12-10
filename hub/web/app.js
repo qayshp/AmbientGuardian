@@ -12,8 +12,17 @@ const text = (id, value) => {
   if (node.textContent !== value) node.textContent = value;
 };
 const label = {positive: "Person detected", negative: "No person detected", unknown: "Unknown", disabled: "Excluded"};
-let key = "", latest = null, received = null, disconnected = false, timer;
+let latest = null, received = null, disconnected = false, timer;
 let session = 0, editorVersion = null, displayedRows = "";
+let auth = {}, authBusy = false, passkeyPrompt;
+const bindingKey = "ag-browser-binding-v1";
+const pendingLockKey = "ag-pending-lock-v1";
+const newBinding = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+let binding = newBinding(), bindingSaved = false;
+try {
+  if (!/^[0-9a-f]{64}$/.test(localStorage.getItem(bindingKey))) localStorage.setItem(bindingKey, binding);
+  binding = localStorage.getItem(bindingKey); bindingSaved = true;
+} catch { /* One-page pairing remains available when browser storage is disabled. */ }
 const eventNames = {
   person_detected: "Person detected", view_brighter: "Room brightened", view_darker: "Room dimmed",
   motion_in_view: "Movement in view", doorway_motion: "Doorway movement"
@@ -22,12 +31,12 @@ const directions = {left_to_right: "left to right", right_to_left: "right to lef
   top_to_bottom: "top to bottom", bottom_to_top: "bottom to top"};
 let eventSignature = "", roomSignature = "", openEvent = null, previewUrl = null, previewVersion = 0;
 let archiveEpoch = 0, page = null, pageCursors = [null], archiveRooms = [], pageError = false, loadingPage = false;
-let liveAnchor = null, visibleEvents = [], pageDirty = true, retryCursors = [null], pageExpires = Infinity;
+let liveSignature = "", pageAnchor = null, retryCursors = [null], pageExpires = Infinity;
 
 function clearPage() {
   ++archiveEpoch;
-  page = null; pageCursors = [null]; pageError = false; loadingPage = false; liveAnchor = null;
-  visibleEvents = []; pageDirty = true; pageExpires = Infinity; closePreview();
+  page = null; pageCursors = [null]; pageError = false; loadingPage = false; pageAnchor = null;
+  pageExpires = Infinity; closePreview();
 }
 
 function clock() { return {mono: performance.now(), wall: Date.now()}; }
@@ -55,6 +64,7 @@ function show(section) {
 }
 function showRoute() {
   clearPage();
+  if (location.hash === "#settings") { edit(); return; }
   show(location.hash === "#timeline" ? "timeline" : "overview");
   render();
 }
@@ -62,15 +72,19 @@ window.addEventListener("hashchange", () => { if (latest) showRoute(); });
 function reset() {
   ++session;
   clearTimeout(timer);
-  key = ""; latest = null; received = null; editorVersion = null; displayedRows = "";
+  if (passkeyPrompt) passkeyPrompt.abort();
+  latest = null; received = null; editorVersion = null; displayedRows = ""; liveSignature = "";
   clearPage(); archiveRooms = [];
   eventSignature = ""; roomSignature = ""; el("events").replaceChildren(); text("activity-empty", "");
   text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
+  el("individual-sightings").checked = false;
   el("key").value = "";
   el("key-file").value = "";
-  for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","notice","pair-message"]) text(id, "");
+  for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","notice","pair-message","passkey-message"]) text(id, "");
   el("last-time").removeAttribute("datetime");
+  auth = {...auth, authenticated: false, can_register: false};
+  updateAccess();
   show("pair");
 }
 function element(tag, value, className) {
@@ -93,13 +107,13 @@ function eventName(event) {
 async function viewStill(event) {
   closePreview();
   const version = previewVersion;
-  openEvent = event.id;
-  text("preview-caption", [eventName(event), event.room, event.label, dateFormat.format(new Date(event.at))].join(" · "));
+  openEvent = event.image_id || event.id;
+  text("preview-caption", [eventName(event), event.room, event.label, dateFormat.format(new Date(event.image_at || event.at))].join(" · "));
   el("event-preview").hidden = false;
   el("close-preview").focus();
   text("preview-message", "Loading still…");
   try {
-    const blob = await request("/api/events/" + encodeURIComponent(event.id) + "/image", "GET", undefined, true);
+    const blob = await request("/api/events/" + encodeURIComponent(openEvent) + "/image", "GET", undefined, true);
     if (version !== previewVersion) return;
     if (blob.type !== "image/jpeg") throw new Error();
     previewUrl = URL.createObjectURL(blob);
@@ -128,14 +142,10 @@ function updateRooms() {
     roomSignature = roomKey;
   }
 }
-function matchesFilters(event) {
-  return (!el("timeline-room").value || event.room === el("timeline-room").value)
-    && (!el("timeline-type").value || event.type === el("timeline-type").value);
-}
-function newestFirst(a, b) { return Date.parse(b.at) - Date.parse(a.at) || b.id.localeCompare(a.id); }
 async function loadPage(cursors, navigate = false) {
-  const epoch = ++archiveEpoch, id = session;
+  const epoch = ++archiveEpoch, id = session, anchor = liveSignature;
   const params = new URLSearchParams();
+  if (!el("individual-sightings").checked) params.set("group", "sightings");
   if (cursors.at(-1)) params.set("before", cursors.at(-1));
   if (el("timeline-room").value) params.set("room", el("timeline-room").value);
   if (el("timeline-type").value) params.set("type", el("timeline-type").value);
@@ -147,13 +157,12 @@ async function loadPage(cursors, navigate = false) {
     if (epoch !== archiveEpoch || id !== session) return;
     if (!Array.isArray(data.events) || !Array.isArray(data.rooms)) throw new Error();
     page = data; archiveRooms = data.rooms; pageCursors = cursors;
-    liveAnchor = latest.events?.[0]?.id;
+    pageAnchor = anchor;
     // Use the hub clock for retention. The viewer can be in another time zone or have clock skew.
     const oldest = data.events[data.events.length - 1];
-    pageExpires = oldest && latest.history.persistent && Number.isFinite(data.serverTime)
-      ? performance.now() + Math.max(1000, Date.parse(oldest.at) + latest.history.retention_days * 86400000 - data.serverTime)
+    pageExpires = oldest && latest.history?.persistent && Number.isFinite(data.serverTime)
+      ? performance.now() + Math.max(1000, Date.parse(oldest.first_at || oldest.at) + latest.history.retention_days * 86400000 - data.serverTime)
       : Infinity;
-    pageDirty = true;
     if (navigate) el("activity-title").scrollIntoView();
   } catch (error) {
     if (epoch !== archiveEpoch || id !== session) return;
@@ -164,8 +173,8 @@ async function loadPage(cursors, navigate = false) {
   }
 }
 function renderEvents(lost) {
-  const history = latest.history, live = latest.events || [], older = pageCursors.length > 1;
-  if (history && !lost && !loadingPage && !pageError && (!page || performance.now() >= pageExpires)) {
+  const history = latest.history, older = pageCursors.length > 1;
+  if (!lost && !loadingPage && !pageError && (!page || performance.now() >= pageExpires || (!older && pageAnchor !== liveSignature))) {
     loadPage(pageCursors); return;
   }
   updateRooms();
@@ -174,16 +183,9 @@ function renderEvents(lost) {
   el("older").hidden = !page?.next_cursor; el("newer").hidden = !older;
   el("older").disabled = el("newer").disabled = lost || loadingPage;
   el("retry-events").hidden = !pageError; el("retry-events").disabled = lost;
-  if (pageDirty) {
-    // /api/state is authoritative for the newest 100. Keep the archive's part below that boundary.
-    const tail = live.length >= 100 ? live[live.length - 1] : null;
-    visibleEvents = older ? page.events : [...live.filter(matchesFilters),
-      ...(tail && page ? page.events.filter(row => newestFirst(row, tail) > 0) : [])];
-    pageDirty = false;
-  }
-  const events = visibleEvents;
+  const events = page?.events || [];
   if (lost && openEvent) closePreview();
-  if (openEvent && !events.some(e => e.id === openEvent && e.has_image)) closePreview();
+  if (openEvent && !events.some(e => (e.image_id || e.id) === openEvent && e.has_image)) closePreview();
   let message = "";
   if (lost) message = "Dashboard connection interrupted. Live updates are paused.";
   else if (pageError) message = "Could not load that timeline page. Check the connection and try again.";
@@ -217,10 +219,17 @@ function renderEvents(lost) {
     const when = element("time", timeFormat.format(at), "event-time");
     when.dateTime = event.at;
     details.append(element("strong", eventName(event)), element("span", event.room + " · " + event.label, "sub"));
+    if (event.count > 1) {
+      const first = new Date(event.first_at);
+      const start = dayFormat.format(first) === day ? timeFormat.format(first) : dateFormat.format(first);
+      details.append(element("span", event.count + " sightings · First seen " + start, "sub"));
+      when.title = "Most recent sighting";
+      when.setAttribute("aria-label", "Last seen " + timeFormat.format(at));
+    }
     row.append(when, details);
     if (event.has_image) {
       const button = element("button", "View still");
-      button.dataset.id = event.id;
+      button.dataset.id = event.image_id || event.id;
       button.addEventListener("click", () => viewStill(event));
       row.append(button);
     }
@@ -229,7 +238,7 @@ function renderEvents(lost) {
   el("events").replaceChildren(groups);
   if (focusedId) [...el("events").querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
 }
-for (const id of ["timeline-room", "timeline-type"]) el(id).addEventListener("change", () => { clearPage(); render(); });
+for (const id of ["timeline-room", "timeline-type", "individual-sightings"]) el(id).addEventListener("change", () => { clearPage(); render(); });
 el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage([...pageCursors, page.next_cursor], true); });
 el("newer").addEventListener("click", () => loadPage(pageCursors.slice(0, -1), true));
 el("retry-events").addEventListener("click", () => loadPage(retryCursors, true));
@@ -282,14 +291,15 @@ function render() {
     latest.current.room && !known ? "Waiting for fresh evidence." : latest.current.reason);
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
-async function request(path, method = "GET", body, image = false) {
+async function request(path, method = "GET", body, image = false, pairingKey) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2200);
   try {
-    const headers = {Authorization: "Bearer " + key};
+    const headers = {"X-Guardian-Browser": binding};
+    if (pairingKey) headers.Authorization = "Bearer " + pairingKey;
     if (body) headers["Content-Type"] = "application/json";
     const response = await fetch(path, {
-      method, headers, cache: "no-store", credentials: "omit", redirect: "error",
+      method, headers, cache: "no-store", credentials: "same-origin", redirect: "error",
       body: body ? JSON.stringify(body) : undefined, signal: controller.signal
     });
     if (!response.ok) {
@@ -304,7 +314,7 @@ async function request(path, method = "GET", body, image = false) {
   } finally { clearTimeout(timeout); }
 }
 async function poll(id) {
-  if (id !== session || !key) return;
+  if (id !== session || !auth.authenticated) return;
   const started = clock();
   try {
     const data = await request("/api/state");
@@ -313,6 +323,7 @@ async function poll(id) {
     const refreshArchive = previous && (disconnected || data.settings_version !== previous.settings_version
       || JSON.stringify(data.history) !== JSON.stringify(previous.history));
     latest = data; received = started; disconnected = false;
+    liveSignature = JSON.stringify(data.events || []);
     if (refreshArchive) {
       archiveRooms = []; clearPage();
       if (!el("settings").hidden) {
@@ -321,15 +332,6 @@ async function poll(id) {
         }
       }
     }
-    if (!el("timeline").hidden) {
-      pageDirty = true;
-      // When all 100 live rows have rolled over, get a new boundary so paging cannot skip a gap.
-      const live = data.events || [];
-      if (page && pageCursors.length === 1 && !loadingPage && !pageError && live.length >= 100
-          && (!liveAnchor || !live.some(event => event.id === liveAnchor))) clearPage();
-      else if (page && pageCursors.length === 1 && !page.next_cursor && !loadingPage && !pageError
-          && live.length >= 100 && live[0].id !== liveAnchor && visibleEvents.length >= 100) clearPage();
-    }
     if (first) { showRoute(); el("key").value = ""; text("pair-message", ""); }
     render();
   } catch (error) {
@@ -337,21 +339,159 @@ async function poll(id) {
     if (error.status === 401 || error.status === 403 || !latest) {
       reset();
       text("pair-message", error.status === 401 || error.status === 403
-        ? "Check the dashboard key and try again." : "Could not reach the hub. Check the connection and try again.");
+        ? "Your session has ended. Unlock the dashboard to continue." : "Could not reach the hub. Check the connection and refresh.");
       return;
     }
     disconnected = true; render();
   }
   if (id === session) timer = setTimeout(() => poll(id), 450);
 }
-el("unlock-form").addEventListener("submit", event => {
+function updateAccess() {
+  const browserSupports = window.isSecureContext && !!window.PublicKeyCredential && !!navigator.credentials;
+  const supported = auth.passkey_supported && browserSupports;
+  const alternate = location.protocol === "http:" && ["127.0.0.1", "[::1]"].includes(location.hostname);
+  el("passkey-login").hidden = !(supported && auth.passkey_registered);
+  el("open-key").classList.toggle("primary", el("passkey-login").hidden);
+  el("register-passkey").hidden = !(supported && auth.can_register);
+  el("pair-address").hidden = el("setup-address").hidden = !alternate;
+  if (alternate) {
+    const url = new URL(location.href);
+    url.hostname = "localhost";
+    el("pair-address").firstElementChild.href = url.href;
+    url.hash = "settings";
+    el("setup-address").href = url.href;
+  }
+  let help;
+  if (alternate) help = "Use the localhost address for passkeys. Open it, choose your viewer key file once, then add a passkey.";
+  else if (!supported) help = "Passkeys are unavailable in this browser or on this hub. Use the viewer key to sign in.";
+  else if (!auth.can_register) help = "To add another passkey, lock the dashboard and unlock it with the viewer key.";
+  else if (auth.passkey_registered) help = "A passkey is set up. You can add another for this dashboard.";
+  else help = "Add a passkey to unlock this dashboard with your device next time.";
+  if (!bindingSaved) help += " Allow browser storage to stay unlocked after refreshing.";
+  text("access-help", help);
+}
+function setAuthBusy(value) {
+  authBusy = value;
+  for (const id of ["open-key", "passkey-login", "register-passkey"]) el(id).disabled = value;
+  el("unlock-form").querySelector("button").disabled = value;
+}
+let pendingLock = false;
+try { pendingLock = sessionStorage.getItem(pendingLockKey) === "1"; } catch { /* Storage is optional. */ }
+function setPendingLock(value) {
+  pendingLock = value;
+  try {
+    if (value) sessionStorage.setItem(pendingLockKey, "1"); else sessionStorage.removeItem(pendingLockKey);
+  } catch { /* Use the in-memory flag until the connection returns. */ }
+}
+async function lockDashboard() {
+  reset();
+  setPendingLock(true); setAuthBusy(true);
+  text("pair-message", "Locking dashboard…");
+  try {
+    await request("/api/session/logout", "POST", {});
+    setPendingLock(false);
+    text("pair-message", "Dashboard locked.");
+  } catch {
+    text("pair-message", "Reconnect to finish locking the dashboard, then refresh.");
+  } finally {
+    setAuthBusy(pendingLock);
+    if (!pendingLock) el("open-key").focus();
+  }
+}
+async function restoreSession() {
+  if (pendingLock) { await lockDashboard(); return; }
+  const id = ++session;
+  setAuthBusy(true);
+  try {
+    const state = await request("/api/session");
+    if (id !== session) return;
+    auth = state; updateAccess();
+    if (state.authenticated) await poll(id);
+    else show("pair");
+  } catch {
+    if (id !== session) return;
+    reset(); text("pair-message", "Could not reach the hub. Check the connection and refresh.");
+  } finally {
+    if (!pendingLock) setAuthBusy(false);
+  }
+}
+el("unlock-form").addEventListener("submit", async event => {
   event.preventDefault();
-  key = el("key").value.trim();
-  if (!key) return;
+  const value = el("key").value.trim();
+  if (!value || authBusy) return;
+  const id = ++session;
+  setAuthBusy(true); el("key").value = "";
   text("pair-message", "Connecting…");
-  poll(++session);
+  try {
+    const state = await request("/api/session", "POST", {}, false, value);
+    if (id !== session) return;
+    auth = state; updateAccess(); await poll(id);
+  } catch (error) {
+    if (id === session) text("pair-message", error.status === 401
+      ? "Check the dashboard key and try again." : "Could not unlock the dashboard. Check the connection and try again.");
+  } finally { if (!pendingLock) setAuthBusy(false); }
 });
 el("open-key").addEventListener("click", () => el("key-file").click());
+function decodeBuffer(value) {
+  return Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+}
+function encodeBuffer(buffer) {
+  let data = "";
+  for (const byte of new Uint8Array(buffer)) data += String.fromCharCode(byte);
+  return btoa(data).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function publicKeyOptions(json, register) {
+  if (register && PublicKeyCredential.parseCreationOptionsFromJSON) return PublicKeyCredential.parseCreationOptionsFromJSON(json);
+  if (!register && PublicKeyCredential.parseRequestOptionsFromJSON) return PublicKeyCredential.parseRequestOptionsFromJSON(json);
+  const options = {...json, challenge: decodeBuffer(json.challenge)};
+  if (json.user) options.user = {...json.user, id: decodeBuffer(json.user.id)};
+  for (const name of ["allowCredentials", "excludeCredentials"]) {
+    if (json[name]) options[name] = json[name].map(item => ({...item, id: decodeBuffer(item.id)}));
+  }
+  return options;
+}
+function credentialJSON(credential) {
+  if (credential.toJSON) return credential.toJSON();
+  const response = {clientDataJSON: encodeBuffer(credential.response.clientDataJSON)};
+  for (const name of ["attestationObject", "authenticatorData", "signature", "userHandle"]) {
+    if (credential.response[name]) response[name] = encodeBuffer(credential.response[name]);
+  }
+  if (credential.response.getTransports) response.transports = credential.response.getTransports();
+  return {id: credential.id, rawId: encodeBuffer(credential.rawId), type: credential.type,
+    response, clientExtensionResults: credential.getClientExtensionResults()};
+}
+async function usePasskey(register) {
+  if (authBusy) return;
+  const id = session, target = register ? "passkey-message" : "pair-message";
+  const path = "/api/passkeys/" + (register ? "register" : "login");
+  setAuthBusy(true);
+  const prompt = new AbortController();
+  passkeyPrompt = prompt;
+  text(target, "Follow your browser’s passkey prompt.");
+  try {
+    const {challenge_id, publicKey} = await request(path + "/options", "POST", {});
+    if (id !== session) return;
+    const options = {publicKey: publicKeyOptions(publicKey, register), signal: prompt.signal};
+    const credential = register ? await navigator.credentials.create(options) : await navigator.credentials.get(options);
+    if (!credential || id !== session) return;
+    const state = await request(path + "/verify", "POST", {challenge_id, credential: credentialJSON(credential)});
+    if (id !== session) return;
+    auth = state; updateAccess();
+    if (register) text(target, "Passkey added. You can use it next time you unlock this address.");
+    else await poll(++session);
+  } catch (error) {
+    if (id !== session) return;
+    if (error.name === "NotAllowedError" || error.name === "AbortError") text(target, "Passkey prompt dismissed or timed out.");
+    else if (error.name === "InvalidStateError") text(target, "This device already has a passkey for this dashboard.");
+    else if (register && [401,403].includes(error.status)) text(target, "Lock the dashboard and unlock it with the viewer key before adding a passkey.");
+    else text(target, "Passkey verification did not finish. Try again or unlock with the viewer key.");
+  } finally {
+    if (passkeyPrompt === prompt) passkeyPrompt = null;
+    if (!pendingLock) setAuthBusy(false);
+  }
+}
+el("passkey-login").addEventListener("click", () => usePasskey(false));
+el("register-passkey").addEventListener("click", () => usePasskey(true));
 el("key-file").addEventListener("change", async () => {
   const file = el("key-file").files[0];
   if (!file) return;
@@ -368,8 +508,10 @@ el("key-file").addEventListener("change", async () => {
     if (id === session) text("pair-message", "Choose the dashboard pairing file created by GuardianHub.");
   }
 });
-el("lock").addEventListener("click", () => { reset(); el("key").focus(); });
+el("lock").addEventListener("click", lockDashboard);
 window.addEventListener("pagehide", reset);
+window.addEventListener("pageshow", restoreSession);
+window.addEventListener("online", () => { if (pendingLock || !latest) restoreSession(); });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) closePreview();
   else if (latest?.history && !el("timeline").hidden && !loadingPage) loadPage(pageCursors);
@@ -406,10 +548,14 @@ function edit() {
     if ("event_images" in source) field(group, "event_images", stillsCaption(), source.event_images, "checkbox");
     el("editor").append(group);
   }
-  text("notice", ""); show("settings");
+  text("notice", ""); text("passkey-message", ""); updateAccess(); show("settings");
 }
 el("settings-open").addEventListener("click", edit);
-el("cancel").addEventListener("click", () => { text("notice", ""); show("overview"); render(); });
+el("cancel").addEventListener("click", () => {
+  text("notice", "");
+  if (location.hash === "#settings") location.hash = "overview";
+  else { show("overview"); render(); }
+});
 el("settings-form").addEventListener("submit", async event => {
   event.preventDefault();
   const id = session;

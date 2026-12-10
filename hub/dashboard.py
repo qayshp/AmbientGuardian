@@ -19,6 +19,7 @@ from .core import Camera, SourceError
 from .fixture import fixture_node
 from .guardianhub import detector_for, read_config
 from .rooms import RoomState, validate_settings
+from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -227,10 +228,11 @@ class Dashboard:
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, dashboard, token):
+    def __init__(self, port, dashboard, token, *, passkeys_path=None):
         self.dashboard = dashboard
         self.credential = ("Bearer " + check_token(token)).encode("ascii")
         super().__init__(("127.0.0.1", port), DashboardHandler)
+        self.auth = ViewerAuth(token, self.server_port, passkeys_path)
 
     def get_request(self):
         sock, peer = super().get_request()
@@ -246,23 +248,26 @@ def local_origin(headers):
     hosts = headers.get_all("Host", [])
     origins = headers.get_all("Origin", [])
     if len(hosts) != 1 or len(origins) > 1:
-        return False
+        return None
     host = hosts[0].lower()
     if not re.fullmatch(r"(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?", host):
-        return False
+        return None
     try:
         target = urlsplit("http://" + host)
         if target.port == 0:
-            return False
+            return None
         if origins:
             origin = urlsplit(origins[0])
-            return (origin.scheme == "http" and origin.hostname == target.hostname
+            if not (origin.scheme == "http" and origin.hostname == target.hostname
                     and origin.port != 0 and (origin.port or 80) == (target.port or 80)
                     and origin.username is None and origin.password is None
-                    and not origin.path and not origin.query and not origin.fragment)
+                    and not origin.path and not origin.query and not origin.fragment):
+                return None
+        name = "[::1]" if target.hostname == "::1" else target.hostname
+        port = f":{target.port}" if target.port not in (None, 80) else ""
+        return f"http://{name}{port}"
     except ValueError:
-        return False
-    return True
+        return None
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -286,7 +291,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Referrer-Policy", "same-origin")
+        if getattr(self, "set_cookie", None):
+            self.send_header("Set-Cookie", self.set_cookie)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; "
@@ -298,31 +305,43 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.reply(status, json.dumps(obj, ensure_ascii=True, allow_nan=False).encode(),
                    "application/json; charset=utf-8")
 
-    def allowed(self, api):
-        if not local_origin(self.headers):
+    def allowed(self, api, *, browser_post=False):
+        self.origin = local_origin(self.headers)
+        if self.origin is None:
             self.json_reply(403, {"error": "Unrecognized host or origin."})
             return False
-        if api:
-            values = self.headers.get_all("Authorization", [])
-            if len(values) != 1 or not hmac.compare_digest(values[0].encode(), self.server.credential):
-                self.json_reply(401, {"error": "Viewer pairing required."})
+        self.binding = browser_binding(self.headers)
+        auth = self.server.auth
+        self.cookie = auth.read_cookie(self.headers)
+        self.method = auth.method(self.cookie, self.origin, self.binding)
+        values = self.headers.get_all("Authorization", [])
+        self.bearer = len(values) == 1 and hmac.compare_digest(values[0].encode(), self.server.credential)
+        if (values and not self.bearer) or (api and not (self.bearer or self.method)):
+            self.json_reply(401, {"error": "Viewer pairing required."})
+            return False
+        if browser_post or (self.command == "POST" and not self.bearer):
+            if not self.headers.get("Origin") or not self.binding:
+                self.json_reply(403, {"error": "Use the dashboard page to complete this request."})
                 return False
         return True
 
     def do_GET(self):
-        if not self.allowed(self.path.startswith("/api/")):
+        if not self.allowed(self.path.startswith("/api/") and self.path != "/api/session"):
             return
-        if self.path == "/api/state":
+        if self.path == "/api/session":
+            self.session_status()
+        elif self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
         elif self.path.partition("?")[0] == "/api/events":
             try:
-                params = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=3,
+                params = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=4,
                                    keep_blank_values=True, errors="strict")
                 query = dict(params)
-                if len(query) != len(params) or query.keys() - {"before", "room", "type"}:
+                if (len(query) != len(params) or query.keys() - {"before", "room", "type", "group"}
+                    or ("group" in query and query["group"] != "sightings")):
                     raise ValueError
                 page = self.server.dashboard.state.event_page(before=query.get("before"), room=query.get("room"),
-                                                             kind=query.get("type"))
+                                                             kind=query.get("type"), grouped=query.get("group") == "sightings")
             except ValueError:
                 self.json_reply(400, {"error": "Invalid timeline filter or page cursor."})
             except (sqlite3.Error, OSError):
@@ -341,35 +360,88 @@ class DashboardHandler(BaseHTTPRequestHandler):
         else:
             self.json_reply(404, {"error": "Unknown dashboard path."})
 
-    def do_POST(self):
-        if not self.allowed(True):
-            return
-        if self.path != "/api/settings":
-            self.json_reply(404, {"error": "Unknown dashboard path."})
-            return
+    def read_document(self):
         size = self.content_length()
         if size is None:
-            self.json_reply(400, {"error": "Provide a JSON document with a byte length."})
-            return
+            raise AuthError(400, "Provide a JSON document with a byte length.")
         if size > MAX_BODY:
-            self.json_reply(413, {"error": "Settings document is too large."})
-            return
+            raise AuthError(413, "Dashboard document is too large.")
         if self.headers.get_content_type() != "application/json":
-            self.json_reply(415, {"error": "Use application/json for settings."})
+            raise AuthError(415, "Use application/json for dashboard requests.")
+        self.body_read = True
+        raw = self.rfile.read(size)
+        if len(raw) == size:
+            payload = json.loads(raw.decode("utf-8"))
+            if isinstance(payload, dict):
+                return payload
+        raise AuthError(400, "Provide a JSON object.")
+
+    def session_status(self):
+        try:
+            status = self.server.auth.status(self.origin, self.method)
+        except (OSError, sqlite3.Error):
+            # Key pairing remains usable while local passkey storage is unavailable.
+            status = {"authenticated": self.method is not None, "passkey_supported": False,
+                      "passkey_registered": False, "can_register": False}
+        self.json_reply(200, status)
+
+    def update_cookie(self, method):
+        auth = self.server.auth
+        if method:
+            token = auth.start(self.origin, self.binding, method, self.cookie)
+            value = f"{auth.cookie}={token}"
+        else:
+            auth.logout(self.cookie, self.origin, self.binding)
+            value = f"{auth.cookie}=; Max-Age=0"
+        self.method = method
+        self.set_cookie = value + "; Path=/api; HttpOnly; SameSite=Strict; Secure"
+
+    def handle_auth(self, payload):
+        auth = self.server.auth
+        if self.path == "/api/session":
+            if not self.bearer:
+                raise AuthError(401, "Choose or enter the dashboard viewer key.")
+            self.update_cookie("key")
+        elif self.path == "/api/session/logout":
+            self.update_cookie(None)
+        else:
+            purpose, step = PASSKEY_ROUTES[self.path]
+            if purpose == "register" and not (self.bearer or self.method == "key"):
+                raise AuthError(403, "Unlock with the viewer key before adding a passkey.")
+            owner = None
+            if purpose == "register":
+                owner = "viewer-key" if self.bearer else self.cookie
+            if step == "options":
+                self.json_reply(200, auth.options(purpose, self.origin, self.binding, owner))
+                return
+            auth.verify(purpose, self.origin, self.binding, owner, payload)
+            if purpose == "login":
+                self.update_cookie("passkey")
+        self.session_status()
+
+    def do_POST(self):
+        auth_route = self.path in {"/api/session", "/api/session/logout"} or self.path in PASSKEY_ROUTES
+        if not self.allowed(not auth_route, browser_post=auth_route):
             return
         try:
-            self.body_read = True
-            raw = self.rfile.read(size)
-            if len(raw) != size:
-                raise ValueError
-            payload = json.loads(raw.decode("utf-8"))
+            if self.path != "/api/settings" and not auth_route:
+                self.json_reply(404, {"error": "Unknown dashboard path."})
+                return
+            payload = self.read_document()
+            if auth_route:
+                self.handle_auth(payload)
+                return
             result = self.server.dashboard.set_settings(payload)
+        except AuthError as exc:
+            self.json_reply(exc.status, {"error": str(exc)})
         except VersionConflict:
             self.json_reply(409, {"error": "Settings changed. Reload the settings before saving."})
         except (ValueError, RecursionError):
-            self.json_reply(400, {"error": "Invalid settings. Include every known source with a label, room and enabled flag."})
-        except OSError:
-            self.json_reply(500, {"error": "Settings could not be saved."})
+            self.json_reply(400, {"error": "Invalid authentication document." if auth_route else
+                                "Invalid settings. Include every known source with a label, room and enabled flag."})
+        except (OSError, sqlite3.Error):
+            self.json_reply(503 if auth_route else 500, {"error": "Private passkey storage is unavailable." if auth_route
+                                                        else "Settings could not be saved."})
         else:
             self.json_reply(200, result)
 
@@ -440,7 +512,9 @@ def main():
             token_file = private_path(args.viewer_token_file or base / f"{config_key}-viewer-key")
             history = private_path(args.history) if args.history else (
                 None if args.demo else settings.with_suffix(".history.sqlite3"))
-            paths = [settings, token_file] + ([args.config.resolve()] if args.config else [])
+            passkeys = private_path(token_file.with_name(token_file.name + ".passkeys.sqlite3"))
+            paths = [settings, token_file, passkeys, *(Path(str(passkeys) + suffix) for suffix in
+                     ("-journal", "-wal", "-shm"))] + ([args.config.resolve()] if args.config else [])
             if history:
                 paths.extend([history, *(Path(str(history) + suffix) for suffix in ("-journal", "-wal", "-shm"))])
             if len(paths) != len(set(paths)):
@@ -452,10 +526,10 @@ def main():
             token = check_token(environment_token) if environment_token is not None else viewer_token(token_file)
             dashboard = Dashboard(sources, settings, args.demo, history_path=history)
             stack.callback(dashboard.state.close)
-            server = stack.enter_context(DashboardServer(args.port, dashboard, token))
+            server = stack.enter_context(DashboardServer(args.port, dashboard, token, passkeys_path=passkeys))
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as e:
             parser.exit(2, f"Dashboard setup failed ({type(e).__name__}). Check private paths, archive, sources, settings, viewer token and port.\n")
-        print(f"GuardianHub dashboard: http://127.0.0.1:{server.server_port}/", flush=True)
+        print(f"GuardianHub dashboard: http://localhost:{server.server_port}/", flush=True)
         if environment_token is None:
             print(f"Private viewer pairing file: {token_file}", flush=True)
         if history is not None:
