@@ -2,6 +2,8 @@
 
 Start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
 
+Deployment is a separate goal. The [deployment roadmap](deepseek-v4.1-flash-fast-roadmap.md) defines it. The [deployment process](deepseek-v4.1-flash-fast-deployment.md) gives the build, signing, frame transport and recovery steps.
+
 ## What the hardware trials establish
 
 | Trial | Result and implication for the pilot |
