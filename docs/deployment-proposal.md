@@ -1,0 +1,157 @@
+# AmbientGuardian deployment proposal
+
+**Proposed design · December 12, 2026 · Awaiting review**
+
+Run the household system on **one Portal Go and two Fire 7 tablets**. Keep the clocks visible, process images at home and make the dashboard available from an authorized phone. Routine operation, recovery and updates should work without a developer computer or Android Debug Bridge (ADB). A one-time attended installation may use an already authorized ADB connection.
+
+Start with **two camera-free experiments**. Prove that each device can install a second signed version of a test app. In parallel, build a small Portal test harness that processes three streams of bundled public images, serves a sample timeline to a phone and writes a test archive with internet access blocked. Either result could change the design before we commit to release infrastructure.
+
+[Decisions](#decisions-for-review) · [Network and access](#network-and-access) · [Updates](#release-and-update-process) · [History](#moving-history-without-losing-events) · [Tests](#implementation-and-acceptance)
+
+## Decisions for review
+
+This proposal reconciles [FreeBuff’s deployment plan in PR #3](https://github.com/qayshp/AmbientGuardian/pull/3), the [review findings](https://github.com/qayshp/AmbientGuardian/pull/3#pullrequestreview-6312244615) and the [GuardianClock release proposal](guardianclock-updates.md). Use the decisions here where the earlier plans differ. The [current architecture](architecture.md) still uses a computer for the household dashboard.
+
+| Decision | Recommended starting point | When to reconsider |
+| --- | --- | --- |
+| Hub | Give GuardianClock an optional hub role on the Portal. Keep one authoritative timeline. | If three inputs miss deadlines, distribute detection across Android first. Move only a proven bottleneck to an existing local computer. |
+| Network | Carry camera frames over authenticated home Wi-Fi. Use Tailscale for private caregiver access and diagnostics. | Compare a Tailscale-only route with fixtures. Require offline recovery and an acceptable traffic path before changing the default. |
+| Installation | Publish one signed GuardianClock Home APK. Evaluate Obtainium on both manufacturers’ devices. | Build a separate camera-free GuardianUpdater only if the system installer works and existing tools cannot meet a specific requirement. |
+| Release control | Use a reviewed commit, isolated signing and deliberate publication. Update one device at a time. | Add a Portal-hosted cache if direct downloads are unsuitable. Keep software publication independent of the home network. |
+| Recovery | Restore a usable clock first. Keep capture off after installation, update, reboot or a deliberate Stop in the first release. | Evaluate explicit per-device recovery of an interrupted session only after a separate consent and reliability review. |
+| History | Target 15 days of events and per-device opted-in stills. Preserve individual sightings. | Reduce image storage before shortening event history. Show actual retention and any gaps. |
+
+### Proposed data flow
+
+```mermaid
+flowchart TB
+    subgraph Home["Home network · monitoring works without internet"]
+        A["Fire 7 A<br/>Clock, motion and lighting"]
+        B["Fire 7 B<br/>Clock, motion and lighting"]
+        P["Portal Go<br/>Clock and local camera"]
+        H["GuardianHub on Portal<br/>Detection and room evidence"]
+        D["Private dashboard on Portal<br/>Timeline and local archive"]
+        A -->|"Paired HTTPS snapshots"| H
+        B -->|"Paired HTTPS snapshots"| H
+        P -->|"On device"| H
+        H --> D
+    end
+    V["Authorized viewer"] <-->|"Private HTTPS at home<br/>or over Tailscale"| D
+    G["GitHub Releases"] -.->|"Signed APK pulled on demand"| U["Updater on each Android device"]
+```
+
+The arrows show data flow. The Portal requests the latest frames. A viewer reads results from the hub and never needs a camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
+
+Keep Day Clock installed and preserve its data, launcher and startup configuration. Leave the existing pilot in place during validation. Installing software, granting special access, changing network policies and starting a live session are separate operator decisions.
+
+### Evidence and limits
+
+- In [separate one-minute live trials](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence), the Portal returned 30/30 usable results on its own feed. With its camera off and a computer relaying traffic, it returned 30/30 per Fire. The Fires analyzing locally returned 23/30 and 22/30. These counts measure timely, usable results. The scenes had no independent accuracy labels.
+- [Direct Wi-Fi testing](benchmarks.md#sustained-fixture-results) exercised public images. The [three-clock run](experiments.md#three-device-guardianclock-30-minute-run) established clock and frame continuity. Running all three live inputs, the dashboard and storage together on the Portal remains untested.
+- The [current pilot](two-room-pilot.md#pair-two-physical-sources) reads credentials with debug-only `run-as` and creates ADB forwards. A signed production build alone would break that startup path. Qualify pairing and reconnection before moving a live source.
+
+## Network and access
+
+### Local monitoring
+
+Keep the Portal’s own input on-device. Each Fire processes motion and light changes locally and serves the newest frame to the paired Portal. Use the existing [direct Wi-Fi transport](../android/shared/java/com/qayshp/ambientguardian/transport/DirectLink.java) as the starting point. Bind only the selected private Wi-Fi address, restrict the peer and leave the listener closed until an authorized session starts. A separate pairing listener may open briefly with the camera off.
+
+1. **Pair locally.** Display the device certificate fingerprint, endpoint and a short-lived, high-entropy, single-use enrollment secret. Use an attended transfer such as a QR code or manual entry. Verify the fingerprint before sending any secret, confirm the intended hub on the device, rate-limit attempts and close enrollment on success or expiry. A verified private connection can assist with transfer.
+2. **Keep each source distinct.** Replace the [single remote certificate and token](../android/direct_trial.py) with records keyed by stable source ID. Keep private keys in Android Keystore and credentials in app-private storage. [Android 9 external app folders](https://developer.android.com/training/data-storage/app-specific#external) can expose files to other storage-authorized apps. Never export a reusable camera token there.
+3. **Verify every request.** Check the pinned certificate and validity before sending a source-specific bearer for a snapshot or still. Prefer reserved local addresses. Require authenticated rebinding after address changes, explicit certificate renewal and revocation at both ends. Never silently trust a replacement device at an old address. Stop closes the camera endpoint and clears transient frames.
+4. **Contain failures.** Use one request in flight per source and discard stale work. At a two-second sampling interval, enforce the [two-second result age bound](../protocol/) including transfer and analysis. Distinguish a fresh frame, usable detection and unknown result. Darkness, stale data and disconnection cannot establish an empty room. Motion or lighting alone cannot update a person's last confirmed room.
+
+Keep the clock, preview and local Stop responsive if the model, storage or network fails. A Portal outage interrupts central detection, history and viewing. Fire clocks can continue, but brief source journals cannot reconstruct a long gap. Show the missing interval after recovery.
+
+### Where Tailscale helps
+
+Use the existing Tailscale clients to reach the **dashboard**, with remote access optional. Allow only approved viewers to the dashboard port and restrict diagnostics separately. Review the effective policy because [matching grants add together](https://tailscale.com/docs/features/access-control/grants/grants-explained). Test denial from another device. Keep raw camera endpoints private to the paired hub. No public forwarding, Funnel or remote camera-start action.
+
+| Situation | Required behavior |
+| --- | --- |
+| Home Wi-Fi works and internet is down | Local monitoring, archive and authorized local viewing continue. GitHub checks defer. A previously populated local cache can still offer verified packages. |
+| An Android device restarts during that outage | Recover local pairing after Wi-Fi returns without ADB or an online sign-in. Respect the capture setting. Test this separately from unplugging internet during an established session. |
+| Tailscale is unavailable | Report remote access separately. Never interrupt local detection or label the camera offline based only on Tailscale status. |
+| Wi-Fi or the hub fails | Keep clocks usable. Expire unsupported room claims and report which sources were lost. A disconnected viewer must expire its own stale display. |
+
+Tailscale can [maintain existing connections during coordination outages](https://tailscale.com/docs/reference/coordination-server-down). Its [network map caching documentation](https://tailscale.com/docs/reference/client-side-netmap-caching) currently excludes mobile clients, so offline restart is a distinct risk. An [encrypted relay](https://tailscale.com/docs/reference/derp-servers) can also carry traffic outside the home. Keep routine camera transfers on the LAN. Compare direct and relayed routes with public fixtures only. A successful ping from a computer does not establish the Fire-to-Portal route.
+
+### Dashboard and permissions
+
+Reuse the [web interface](../hub/web/) and preserve the existing API behavior. The [server](../hub/dashboard.py) currently accepts loopback traffic and [passkeys](../hub/viewer_auth.py) are tied to `localhost`. For browser access, test a stable private hostname with a trusted certificate, local name resolution during outages and renewal before expiry. Validate the intended host and origin. Enroll new passkeys for the [new relying party](https://www.w3.org/TR/webauthn-3/#relying-party-identifier). Keep explicit Lock, session expiry and authenticated still requests.
+
+[MagicDNS and HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates) require separate setup. The [stock Android client has no supported CLI](https://tailscale.com/docs/reference/tailscale-cli), so this design cannot assume `tailscale serve` or `tailscale cert` on the Portal. First prove private HTTPS from a phone on Wi-Fi and then over Tailscale. If trusted browser access cannot be maintained, retain an on-device viewer and test a paired client with a pinned certificate. Never bypass a certificate warning.
+
+Start with the owner account. Before sharing, enforce permissions in the application as well as on the network.
+
+| Proposed role | Permitted access |
+| --- | --- |
+| Owner | Pair and revoke devices, configure rooms, manage viewers and retention, review history. Camera Start stays local. |
+| Caregiver | Review room status and history. Still access requires a separate grant and source consent. |
+| Limited viewer | Read current status only by default. No settings, images or raw feeds. |
+| Hub | Fetch only paired sources during active sessions. No installer or release-signing authority. |
+
+Add a **Network health** view showing local reachability, remote access, last fresh frame, last usable result, archive status and installed version separately. Show “untested” when a route cannot be observed. A restricted health check should report the running build, model readiness, archive availability and sampling progress without images, tokens or room names. A stopped camera is an expected state. A dead hub needs an independent observer to report its own failure.
+
+## Release and update process
+
+### Publish one Android package
+
+GuardianClock Home embeds the node service. Enable the hub role only on the selected device. Keep the standalone Node, Lab and installer experiment out of the household release. Use the [release contract and Obtainium settings](guardianclock-updates.md#release-contract) for exact names, filters and signing checks.
+
+1. **Build a reviewed commit.** Dispatch from protected `main`, record the full commit and associate it with a unique release tag. Require an increasing [version code](https://developer.android.com/studio/publish/versioning), including test releases distributed in the field. Run read-only PR checks without signing secrets. Build and test a non-debuggable APK covering API 28 and 29 and both ARM architectures on hosted runners. Keep CI outside the home network.
+2. **Approve and sign.** A separate protected job verifies the digest, package, version, permissions and reviewed source before signing. Use a dedicated Home key, isolated from project build scripts, and test restoration from encrypted offline backups. A sole maintainer can explicitly approve where policy permits. With [prevent self-review](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers) enabled, a different eligible reviewer must approve. If the required approval is unavailable, hold publication.
+3. **Publish verified bytes.** Check the final signer with [apksigner](https://developer.android.com/tools/apksigner). Only the publishing job needs release write access. Record the file size, SHA-256, version, source commit, supported hub protocol and recovery instructions. Test one candidate before making those identical bytes stable. Check redistribution rights, including the Portal SDK. Keep credentials, configuration, captures and household information out of public assets.
+4. **Install with a person present.** Verify the updater and Home signer fingerprints independently during setup. Use [Obtainium](https://github.com/ImranR98/Obtainium) with the stable release filter and expected signer. Start with manual checks. Enable periodic checks only by choice. A verified file transfer is the alternative if a browser or picker is unavailable. An ordinary [trusted installer](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()) can still require [Android confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)). Count prompts per changed package. Never promise silent installation or a single tap across packages.
+
+The [verified updater packages](guardianclock-updates.md#evidence-before-a-device-trial) meet the basic Android and processor requirements. A device-specific installer restriction remains possible. If a manufacturer blocks installation, keep its working build and record that device as an exception. A custom updater cannot grant itself system privileges.
+
+### Roll out and recover
+
+- **First enrollment.** Install `com.qayshp.ambientguardian.clock.home` beside the debug clock and [Day Clock](orientation-clock-setup.md). Different [signing certificates](https://developer.android.com/studio/publish/app-signing) prevent an ordinary in-place upgrade. Keep the existing pilot working until direct pairing and recovery pass. Run only one camera owner per device. Preserve existing launchers, startup settings and package verification.
+- **Routine update.** Verify compatibility between old and new versions. Update one Fire, then the other, then the Portal when the mixed versions can interoperate. Otherwise hold the release for a compatible transition. Arrange a coverage gap, stop capture locally and confirm expiry of live evidence. On cancellation, check the old version still opens. On success verify the running build, a clock minute change, pairing, preview and fresh results after an agreed local Start. The Portal update affects every room.
+- **Failed update.** Halt further installs. Restore the orientation display with Day Clock and mark lost coverage. Repair with known-good code, compatible data migrations, the same signing identity and a higher version code. Avoid uninstalling or clearing data. Lost signing authority requires an explicit migration and new enrollment.
+- **Power recovery.** Test clock startup independently from camera startup. First release requires manual Start. A future opt-in resume mode must distinguish an interrupted active session from a deliberate Stop, survive delayed Wi-Fi and honor revoked permissions. Stop cancels resume. Never infer permission from an app update or heartbeat. Record required unlocks or taps.
+
+### Conditional alternatives
+
+**Local software cache.** If internet-isolated clocks need updates, import the verified APK to the Portal from a phone or let an authorized Portal fetch it. A separate camera-free updater may fetch a signed catalog over pinned HTTPS. Bind the channel, package, version, minimum SDK, size and digest to the exact file. Reject unexpected paths, redirects, oversized files, wrong signers and replay. Keep the last good set during a failed sync. An offline check can only offer releases already present.
+
+**Computer fallback.** If measurements require a computer, test an existing always-on host before acquiring hardware. Keep any Python deployment manual initially. Android signatures cannot authenticate Python code. Before automating, sign a separate manifest covering an immutable hub bundle, dependency hashes, version and commit. Verify with an independently pinned key. Never run a fresh download of an unverified tag archive.
+
+Stage all dependencies while the old service runs. Back up private state, switch versions and check the actual running commit and polling health. On failure, stop the candidate, restart and verify the previous service, withhold the device feed and quarantine the failed version until explicit retry. Keep dashboard data in owner-only writable storage separate from the deployment account. Keep schema changes attended.
+
+## Moving history without losing events
+
+The target is one app-private SQLite archive on the Portal, with **15 days of events and opted-in stills** subject to storage. The [desktop limits](privacy.md#what-remains-after-a-check) are 10 GiB with a 1 GiB reserve. A previous [Portal inventory](hardware.md) showed about 13 GiB free. Measure current free space and daily growth, allow for the OS, database maintenance and upgrades, and show projected as well as actual retention. Evict old images first and disclose gaps. Keep source image buffers short-lived and in memory.
+
+1. Rehearse on synthetic data. Before a live transfer, agree on a cutoff, pause the archive writer and take a consistent private backup of the archive, source settings, room registry, aliases and authentication state. **Never pause by excluding a source or turning off still retention.** Either action can delete its saved photographs. Use a verified transfer and keep the original protected through acceptance.
+2. Restore source IDs, room mappings and still consent **before opening the copied archive for normal use**. [Startup reconciliation](../hub/events.py) can [purge images](../hub/history.py) when a source is missing or excluded. If the consent mapping is incomplete, stop migration. Never revive a revoked permission.
+3. Compare event IDs, timestamps, types, source and room IDs, plus hashes of stills eligible at the same cutoff. Verify paging, filters and individual sightings beneath grouped notices. A rename updates historical captions. A device move changes future events only. A room merge combines views while preserving original records.
+4. Keep the original writer paused. Switch one source at a time and verify a hub restart, viewer re-enrollment and the first new events. If validation fails, stop the new writer and reconcile any new events by stable ID before reopening the original. Keep backups private and respect consent and expiry during cleanup.
+
+## Implementation and acceptance
+
+The milestones below preserve the [original D1–D14 checks](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-roadmap.md#acceptance-checks) with revised ordering. Every row is proposed. A build passing CI alone does not establish device readiness.
+
+| Phase | Original checks | Evidence required to proceed |
+| --- | --- | --- |
+| M0 · Installer and capacity experiments | D7, D12 | Build two increasing test versions in the same job using one test key. On Portal and both Fires, cancel, retry, upgrade and retain a setting. Exercise self-update and an updater installing a **different** harmless app. Record actual prompts and installed versions. Run the three-stream fixture trial independently. |
+| M1 · Release identity | D1–D3, D8–D9 | Match the reviewed commit, version, signer and published hash. A wrong signer, package, corrupted file, unintended prerelease or non-increasing version cannot replace Home. Keep test secrets separate. |
+| M2 · Direct pairing | D6 | Pair both Fires with cameras off. Test swapped endpoints, wrong pins, invalid tokens, replay, revocation and address changes. Send no bearer on pin mismatch. Restart from saved pairing without ADB. |
+| M3 · Portal hub and archive | D4–D5, D14 | Rehearse side-by-side enrollment and archive transfer. Verify the phone dashboard, access denial, history and restore. For a computer fallback also test a mismatched bundle, dependency failure and unhealthy running process across two sync cycles. |
+| M4 · Attended rollout | D7, D12–D13 | Test candidate then stable delivery, mixed versions, storage pressure and higher-code repair. Pairing, consent, settings and history survive. Confirm GuardianClock and Day Clock both open on each device. |
+| M5 · Outages and recovery | D6, D10–D11 | Test Tailscale loss, internet loss, cold start without internet, delayed Wi-Fi, screen lock and a separately approved physical reboot. Stop stays off. Measure clock and coverage recovery separately. Test any future opt-in resume in its own approved trial. |
+| M6 · Sustained operation | D1–D14 | Run the combined trial below and a seven-day fixture soak. Record exceptions by device, maintenance gaps, recovery steps and an explicit decision on each fallback. |
+
+Before using [FreeBuff’s M0 app](https://github.com/qayshp/AmbientGuardian/tree/8ae211e6902c4a235b4610655b252d923b7dfe44/android/m0test), distinguish a requested prompt from an observed prompt and completed install. Refresh results on screen, stop retrying denied notification permission, and restrict the receiver to the intended system actions. Count reboots and package replacements separately. Its test service cannot establish camera recovery.
+
+### Combined trial
+
+Start with public fixtures, then use separately agreed, attended live windows under the [privacy rules](privacy.md). Keep all three clocks visible, open the dashboard on a phone, enable test archive writes and remove desktop services and ADB from the path. Run for 30 minutes, then repeat with internet blocked and home Wi-Fi available.
+
+- **Continuity.** Check every clock minute and all 180 fixed ten-second windows per source. Require at least one fresh, distinct result per window under normal load. Separately report usable detections out of 900 scheduled checks per source, stale results, duplicates, skipped checks, low contrast and longest gaps. Count deliberate outage intervals separately.
+- **Capacity.** Record capture rate separately from sampling rate, age basis, request and inference latency, dashboard response, CPU, memory, thermal behavior and storage growth. Measure the impact of a slow peer. Use public fixtures to test 15-day expiry and eviction without waiting for real household history.
+- **Decision.** If the Portal falls behind, first stagger requests and test local Fire inference triggered by fresh frame publication. Compare the same inputs and deadlines. Shift work only when the alternative improves measured freshness without degrading the clocks. If storage alone fails, adjust still size or frequency with agreement before moving the archive.
+
+This trial evaluates deployment reliability. [Room transitions, prolonged stillness, possible floor-level posture and caregiver notifications](roadmap.md) require separate validation. Keep audio, facial identification, continuous recording, cloud inference and automatic external alerts out of this pilot.

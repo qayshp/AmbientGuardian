@@ -1,6 +1,6 @@
 # Updating GuardianClock without a developer computer
 
-**Proposal for the two Fire 7 tablets and Portal Go.** No release channel or device changes are enabled by this document.
+**Release design notes for the two Fire 7 tablets and Portal Go.** Start with the [consolidated deployment proposal](deployment-proposal.md) for the recommended design, network policy, rollout order and acceptance tests. This document provides the [release contract](#release-contract) and [Obtainium configuration](#enrollment-and-the-update-experience). No release channel or device changes are enabled by this document.
 
 ## Decision
 

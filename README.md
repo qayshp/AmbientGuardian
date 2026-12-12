@@ -45,7 +45,7 @@ Open the local address printed by the hub and choose the private key file it lis
 
 The feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
 
-The [proposal for GuardianClock updates without ADB](docs/guardianclock-updates.md) covers signed GitHub releases, on-device installation and the separate work needed to reconnect the dashboard without a developer computer. The release channel is still a proposal.
+The [consolidated deployment proposal](docs/deployment-proposal.md) describes how the Portal could host the dashboard and history, how the Fires could connect over home Wi-Fi, and where Tailscale fits. It includes [acceptance tests](docs/deployment-proposal.md#implementation-and-acceptance) and [signed Android update details](docs/guardianclock-updates.md#release-contract). These changes are proposed for review.
 
 ## Test a change
 
