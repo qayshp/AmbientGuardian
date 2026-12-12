@@ -78,10 +78,11 @@ def check_token(value):
     return value
 
 
-def settings_from_document(document, ids):
+def settings_from_document(document, ids, *, editing=False):
     if not isinstance(document, dict) or not isinstance(document.get("sources"), list):
         raise ValueError("A settings document must contain a sources list.")
-    if set(document) - {"sources", "version", "rooms"}:
+    extra = "merge_room" if editing else "room_aliases"
+    if set(document) - {"sources", "version", "rooms", extra}:
         raise ValueError("Unexpected settings field.")
     result = {}
     for entry in document["sources"]:
@@ -110,8 +111,32 @@ def room_text(value, *, is_id=False):
     return trimmed
 
 
-def write_settings(path, settings, rooms):
+def room_aliases(document, rooms):
+    raw = document.get("room_aliases", {})
+    if not isinstance(raw, dict):
+        raise ValueError("Room aliases must be keyed by stable room IDs.")
+    aliases = {room_text(key, is_id=True): room_text(target, is_id=True) for key, target in raw.items()}
+    if set(aliases) - rooms.keys() or any(target not in rooms or target in aliases for target in aliases.values()):
+        raise ValueError("Room aliases must point directly to an existing room.")
+    return aliases
+
+
+def merge_room_aliases(aliases, rooms, action):
+    if not isinstance(action, dict) or action.keys() != {"from", "into"}:
+        raise ValueError("Choose the room to merge and the room to keep.")
+    source = room_text(action["from"], is_id=True)
+    target = room_text(action["into"], is_id=True)
+    if source == target or any(room not in rooms or room in aliases for room in (source, target)):
+        raise ValueError("Choose two distinct rooms that have not already been merged.")
+    updated = {old: target if current == source else current for old, current in aliases.items()}
+    updated[source] = target
+    return updated
+
+
+def write_settings(path, settings, rooms, aliases):
     data = {"sources": [{"id": key, **entry} for key, entry in settings.items()], "rooms": rooms}
+    if aliases:
+        data["room_aliases"] = aliases
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     f = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
     tmp = Path(f.name)
@@ -146,38 +171,52 @@ class Dashboard:
             initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2,
                               "event_images": demo}
                        for i, name in enumerate(self.ids)}
-        self.settings = initial
         self.rooms = {item["room"]: item["room"] for item in initial.values()} | room_names(document)
+        self.room_aliases = room_aliases(document, self.rooms)
+        for source in initial.values():
+            source["room"] = self.room_aliases.get(source["room"], source["room"])
+        self.settings = initial
         self.state = RoomState(initial, history_path=private_path(history_path) if history_path is not None else None)
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
         for room in self.state.event_page()["rooms"]:
             self.rooms.setdefault(room, room)
-        self.version = self.revision(initial, self.rooms)
+        self.version = self.revision(initial, self.rooms, self.room_aliases)
 
     @staticmethod
-    def revision(settings, rooms):
-        encoded = json.dumps({"sources": settings, "rooms": rooms}, sort_keys=True, ensure_ascii=True).encode()
+    def revision(settings, rooms, aliases):
+        encoded = json.dumps({"sources": settings, "rooms": rooms, "room_aliases": aliases},
+                             sort_keys=True, ensure_ascii=True).encode()
         return hashlib.sha256(encoded).hexdigest()
 
     def snapshot(self):
         with self.lock:
             return {**self.state.snapshot(), "rooms": dict(self.rooms), "demo": self.demo,
+                    "room_aliases": dict(self.room_aliases),
                     "settings_version": self.version}
 
+    def event_page(self, **filters):
+        with self.lock:
+            return self.state.event_page(**filters, room_aliases=self.room_aliases)
+
     def set_settings(self, document):
-        settings = settings_from_document(document, self.ids)
+        settings = settings_from_document(document, self.ids, editing=True)
         labels = room_names(document)
         with self.lock:
             if "version" in document and document["version"] != self.version:
                 raise VersionConflict
             rooms = self.rooms | labels
-            ids_by_name = {name: key for key, name in rooms.items()}
-            if len(ids_by_name) != len(rooms):
+            aliases = self.room_aliases
+            if "merge_room" in document:
+                aliases = merge_room_aliases(aliases, rooms, document["merge_room"])
+            active_names = [(name, key) for key, name in rooms.items() if key not in aliases]
+            ids_by_name = dict(active_names)
+            if len(ids_by_name) != len(active_names):
                 raise ValueError("Room names must be unique.")
             for source in settings.values():
                 room = source["room"]
                 if room in rooms:
+                    source["room"] = aliases.get(room, room)
                     continue
                 if "rooms" in document:
                     raise ValueError("Every device must be assigned to a configured room.")
@@ -188,12 +227,13 @@ class Dashboard:
             sources_changed = settings != self.settings
             if sources_changed:
                 self.state.prepare_settings(settings)
-            write_settings(self.path, settings, rooms)
+            write_settings(self.path, settings, rooms, aliases)
             if sources_changed:
                 self.state.configure(settings)
             self.settings = settings
             self.rooms = rooms
-            self.version = self.revision(settings, rooms)
+            self.room_aliases = aliases
+            self.version = self.revision(settings, rooms, aliases)
             return self.snapshot()
 
     def sample(self, source, cameras, revision, poll_round, stop):
@@ -385,8 +425,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if (len(query) != len(params) or query.keys() - {"before", "room", "type", "group"}
                     or ("group" in query and query["group"] != "sightings")):
                     raise ValueError
-                page = self.server.dashboard.state.event_page(before=query.get("before"), room=query.get("room"),
-                                                             kind=query.get("type"), grouped=query.get("group") == "sightings")
+                page = self.server.dashboard.event_page(before=query.get("before"), room=query.get("room"),
+                                                       kind=query.get("type"), grouped=query.get("group") == "sightings")
             except ValueError:
                 self.json_reply(400, {"error": "Invalid timeline filter or page cursor."})
             except (sqlite3.Error, OSError):
@@ -483,7 +523,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.json_reply(409, {"error": "Settings changed. Reload the settings before saving."})
         except (ValueError, RecursionError):
             self.json_reply(400, {"error": "Invalid authentication document." if auth_route else
-                                "Invalid settings. Check the device assignments and use distinct, printable room names."})
+                                "Invalid settings. Check room names, room merge selection and device assignments."})
         except (OSError, sqlite3.Error):
             self.json_reply(503 if auth_route else 500, {"error": "Private passkey storage is unavailable." if auth_route
                                                         else "Settings could not be saved."})

@@ -246,19 +246,25 @@ class Timeline:
     def snapshot(self, now):
         return self.page(now, include_rooms=False)["events"]
 
-    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True, grouped=False):
+    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True, grouped=False, room_aliases=None):
         self.expire(now)
         boundary = self.cursor.parse(before, room, kind, grouped=grouped)
+        aliases = room_aliases or {}
+        room_ids = None
+        if room is not None:
+            canonical = aliases.get(room, room)
+            room_ids = {key for key, target in aliases.items() if target == canonical}
+            room_ids.add(canonical)
         if grouped:
             try:
-                return self._sighting_page(self.archive, boundary, room, kind)
+                return self._sighting_page(self.archive, boundary, room, room_ids, kind, aliases)
             except (sqlite3.Error, OSError):
                 self.problem = "Local event history could not be read."
-                return self._sighting_page(None, boundary, room, kind)
+                return self._sighting_page(None, boundary, room, room_ids, kind, aliases)
         rows, rooms, more = {}, set(), False
         if self.archive:
             try:
-                page = self.archive.page(before, room, kind, include_rooms=include_rooms)
+                page = self.archive.page(before, room, kind, include_rooms=include_rooms, room_ids=room_ids)
                 rows = {e["id"]:e for e in page["events"]}
                 rooms.update(page["rooms"])
                 more = bool(page["next_cursor"])
@@ -271,7 +277,7 @@ class Timeline:
             if self.history_path is not None and millis(data["at"]) <= History.cutoff():
                 continue
             rooms.add(data["room"])
-            if (room is None or data["room"] == room) and (kind is None or data["type"] == kind):
+            if (room_ids is None or data["room"] in room_ids) and (kind is None or data["type"] == kind):
                 if boundary is None or (millis(data["at"]),data["id"]) < boundary:
                     rows[data["id"]] = dict(data, has_image=event.jpeg is not None)
         result = sorted(rows.values(), key=lambda e:(e["at"],e["id"]), reverse=True)
@@ -283,7 +289,7 @@ class Timeline:
         token = self.cursor.make(millis(result[-1]["at"]),result[-1]["id"], room, kind) if result and more else None
         return dict(events=result, rooms=sorted(rooms) if include_rooms else [], next_cursor=token)
 
-    def _sighting_page(self, archive, boundary, room, kind):
+    def _sighting_page(self, archive, boundary, room, room_ids, kind, aliases):
         cutoff = History.cutoff() if self.history_path is not None else None
         rooms = set(archive.rooms_since(cutoff)) if archive else set()
         recent, hidden = {}, []
@@ -297,17 +303,17 @@ class Timeline:
             rooms.add(data["room"])
             if boundary is not None and order >= boundary:
                 continue
-            if (room is None or room == data["room"]) and (kind is None or kind == data["type"]):
+            if (room_ids is None or data["room"] in room_ids) and (kind is None or kind == data["type"]):
                 recent[order] = (*order, data["type"], data["source_id"], data["label"], data["room"],
                                  data["direction"], event.jpeg is not None, None)
             else:
                 hidden.append(order)
         hidden.sort()
-        records = archive.records(cutoff, boundary, room, kind, check_neighbors=True) if archive else ()
+        records = archive.records(cutoff, boundary, room_ids, kind, check_neighbors=True) if archive else ()
         if recent:
             records = self._merge_recent(records, recent)
 
-        filtered = room is not None or kind is not None
+        filtered = room_ids is not None or kind is not None
         def interrupted(older, newer, archive_neighbor):
             index = bisect_right(hidden, older)
             if index < len(hidden) and hidden[index] < newer:
@@ -320,11 +326,13 @@ class Timeline:
         groups = []
         oldest = None
         token = None
+        group_room = None
         for ms, key, event_type, source, label, room_name, direction, image, neighbor in records:
             order = (ms, key)
             group = groups[-1] if groups else None
+            canonical = aliases.get(room_name, room_name)
             if (group and group["type"] == event_type == "person_detected"
-                    and group["source_id"] == source and group["room"] == room_name
+                    and group["source_id"] == source and group_room == canonical
                     and oldest[0] - ms <= SIGHTING_GAP_MS
                     and (not filtered or not interrupted(order, oldest, neighbor))):
                 group["count"] += 1
@@ -336,6 +344,7 @@ class Timeline:
                 group = dict(id=key, at=iso(ms), type=event_type, source_id=source, label=label, room=room_name,
                              direction=direction, count=1, first_at=ms, has_image=False, image_id=None, image_at=None)
                 groups.append(group)
+                group_room = canonical
             if image and source in allowed and not group["has_image"]:
                 group.update(has_image=True, image_id=key, image_at=iso(ms))
             oldest = order

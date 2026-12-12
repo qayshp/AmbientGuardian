@@ -63,6 +63,10 @@ legend { font-weight: 700; padding-inline: .4rem; }
 .room-name label { overflow-wrap: anywhere; }
 .room-names #room-editor { margin: .9rem 0; }
 .room-name button { margin-top: .45rem; }
+#merge-rooms { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+#merge-rooms summary { width: fit-content; cursor: pointer; color: var(--teal); font-weight: 650; }
+#merge-rooms .fields { margin: .75rem 0 .55rem; }
+#merge-summary { overflow-wrap: anywhere; }
 .enable { display: inline-flex; align-items: center; gap: .5rem; margin-top: .9rem; }
 input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal); }
 #views { display: flex; gap: 1.6rem; margin-bottom: 1.8rem; border-bottom: 1px solid var(--line); }

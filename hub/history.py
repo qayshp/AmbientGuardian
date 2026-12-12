@@ -210,18 +210,20 @@ class History:
         for source in {s for s, in existing} - set(allowed):
             self.purge(source)
 
-    def records(self, cutoff, boundary, room, kind, limit=None, *, check_neighbors=False):
+    def records(self, cutoff, boundary, room_ids, kind, limit=None, *, check_neighbors=False):
         """Stream matching metadata newest first. An open-ended scan stops when its caller has a full page."""
         where, args = ["e.ms>?"], [cutoff]
         if boundary is not None:
             where.append("(e.ms,e.id)<(?,?)")
             args.extend(boundary)
-        for column, value in (("room", room), ("type", kind)):
-            if value is not None:
-                where.append(f"e.{column}=?")
-                args.append(value)
+        if room_ids is not None:
+            where.append("e.room IN (" + ",".join("?" for _ in room_ids) + ")")
+            args.extend(room_ids)
+        if kind is not None:
+            where.append("e.type=?")
+            args.append(kind)
         neighbor = "NULL"
-        if check_neighbors and (room is not None or kind is not None):
+        if check_neighbors and (room_ids is not None or kind is not None):
             # A filtered-out change still interrupts a run. The time index can
             # find the immediately newer raw event without scanning skipped rooms.
             neighbor = """(SELECT n.id FROM events n WHERE (n.ms,n.id)>(e.ms,e.id)
@@ -241,10 +243,12 @@ class History:
         return self.scalar("SELECT EXISTS(SELECT 1 FROM events WHERE (ms,id)>(?,?) AND (ms,id)<(?,?))",
                            (*older, *newer))
 
-    def page(self, before=None, room=None, kind=None, *, include_rooms=True):
+    def page(self, before=None, room=None, kind=None, *, include_rooms=True, room_ids=None):
         boundary = self.cursor.parse(before, room, kind)
         cutoff = self.cutoff()
-        rows = list(self.records(cutoff, boundary, room, kind, limit=PAGE_SIZE+1))
+        if room is not None and room_ids is None:
+            room_ids = (room,)
+        rows = list(self.records(cutoff, boundary, room_ids, kind, limit=PAGE_SIZE+1))
         events = [dict(id=key, at=iso(ms), type=t, source_id=s, label=label, room=r, direction=d, has_image=bool(im))
                   for ms, key, t, s, label, r, d, im, _ in rows[:PAGE_SIZE]]
         token = self.cursor.make(*rows[-2][:2], room, kind) if len(rows) > PAGE_SIZE else None

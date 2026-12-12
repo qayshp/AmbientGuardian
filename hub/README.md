@@ -36,6 +36,8 @@ In **Device settings**, edit the room's name under **Room names** to rename it. 
 
 The dashboard looks up current room and device names by their IDs. Older archive entries use their recorded room names as the initial room IDs. Each distinct recorded name starts as a separate room. If a source is removed from the configuration, its events display the device name recorded at the time.
 
+When two room names refer to the same physical room, open **Device settings → Merge rooms**. Select the **Old room** and the **Keep room**, then choose **Merge rooms and save settings**. The timeline filter for the kept room includes events recorded under either ID. The kept name appears on those events and any still captions. Devices assigned to the old room join the kept room. The archive retains the original room IDs, timestamps and stills.
+
 The hub samples the enabled cameras together every two seconds. Device cards update as results arrive. The room summary waits for the sampling round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Both rooms positive, or neither positive, yields **Current location unknown**.
 
 The **Motion and light feed** column shows whether the device is reporting fresh scene measurements. A room can show **Reporting** while the person detector reports **Too little contrast**.

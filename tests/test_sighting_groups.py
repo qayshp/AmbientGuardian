@@ -82,6 +82,34 @@ class SightingGroupTests(unittest.TestCase):
             self.assertEqual(len(recent["events"]), 2)
             self.assertEqual(timeline.health()["status"], "degraded")
 
+    def test_merged_rooms_share_filters_and_groups_without_rewriting_records(self):
+        aliases = {"Old West": "West"}
+        for persistent in (False, True):
+            with self.subTest(persistent=persistent):
+                timeline = self.timeline(persistent)
+                first = self.add(timeline, 1, image=b"original")
+                second = self.add(timeline, 2, room="Old West")
+                self.add(timeline, 3, room="East")  # Different room still interrupts the run.
+                fourth = self.add(timeline, 4, room="Old West", memory=True)
+                newest = self.add(timeline, 5)
+                original = timeline.snapshot(self.now)
+
+                for room in ("West", "Old West"):
+                    with patch("hub.events.PAGE_SIZE", 2), patch("hub.history.PAGE_SIZE", 2):
+                        recent = timeline.page(self.now, room=room, room_aliases=aliases)
+                        older = timeline.page(self.now, recent["next_cursor"], room=room, room_aliases=aliases)
+                        rows = recent["events"] + older["events"]
+                        self.assertEqual([(row["id"], row["room"]) for row in rows],
+                                         [(e["id"], e["room"]) for e in (newest, fourth, second, first)])
+                        self.assertIsNone(older["next_cursor"])
+                    result = timeline.page(self.now, room=room, grouped=True, room_aliases=aliases)
+                    self.assertEqual([(row["id"], row["count"]) for row in result["events"]],
+                                     [(newest["id"], 2), (second["id"], 2)])
+                    self.assertEqual(result["events"][-1]["image_id"], first["id"])
+
+                self.assertEqual(timeline.snapshot(self.now), original)
+                self.assertEqual(timeline.image(first["id"], self.now), b"original")
+
     def test_group_larger_than_raw_page_survives_restart_and_group_cursor_uses_oldest_member(self):
         timeline = self.timeline()
         for seq in range(1, 155):

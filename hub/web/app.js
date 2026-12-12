@@ -83,7 +83,9 @@ function reset() {
   el("individual-sightings").checked = false;
   el("key").value = "";
   el("key-file").value = "";
-  for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","room-editor","notice","pair-message","passkey-message"]) text(id, "");
+  for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","room-editor","merge-summary","notice","pair-message","passkey-message"]) text(id, "");
+  for (const id of ["merge-from", "merge-into"]) el(id).replaceChildren();
+  el("merge-rooms").open = false;
   el("last-time").removeAttribute("datetime");
   auth = {...auth, authenticated: false, can_register: false};
   updateAccess();
@@ -109,7 +111,12 @@ function eventName(event) {
 function deviceLabel(event) {
   return latest.sources.find(source => source.id === event.source_id)?.label ?? event.label;
 }
+function roomId(id) {
+  const aliases = latest.room_aliases;
+  return aliases && Object.hasOwn(aliases, id) ? aliases[id] : id;
+}
 function roomLabel(id) {
+  id = roomId(id);
   const rooms = latest.rooms;
   return rooms && Object.hasOwn(rooms, id) ? rooms[id] : id;
 }
@@ -144,15 +151,15 @@ el("close-preview").addEventListener("click", () => {
 });
 function knownRoomIds() {
   return new Set([...Object.keys(latest.rooms || {}), ...latest.sources.map(s => s.room),
-    ...archiveRooms, ...(latest.events || []).map(e => e.room)]);
+    ...archiveRooms, ...(latest.events || []).map(e => e.room)].map(roomId));
 }
 function updateRooms() {
   const roomSelect = el("timeline-room"), ids = knownRoomIds();
-  if (roomSelect.value) ids.add(roomSelect.value);
+  const previous = roomId(roomSelect.value);
+  if (previous) ids.add(previous);
   const rooms = Array.from(ids, id => [id, roomLabel(id)]).sort((a,b) => a[1].localeCompare(b[1]));
   const roomKey = JSON.stringify(rooms);
   if (roomSignature !== roomKey) {
-    const previous = roomSelect.value;
     roomSelect.replaceChildren(new Option("All rooms", ""), ...rooms.map(([id, name]) => new Option(name, id)));
     if (ids.has(previous)) roomSelect.value = previous;
     roomSignature = roomKey;
@@ -167,7 +174,7 @@ async function loadPage(before = null, jumpToNewest = false) {
   const params = new URLSearchParams();
   if (!el("individual-sightings").checked) params.set("group", "sightings");
   if (before) params.set("before", before);
-  if (el("timeline-room").value) params.set("room", el("timeline-room").value);
+  if (el("timeline-room").value) params.set("room", roomId(el("timeline-room").value));
   if (el("timeline-type").value) params.set("type", el("timeline-type").value);
   loadingPage = true; pageError = null;
   render();
@@ -340,7 +347,7 @@ function render() {
     } else if (["positive", "negative"].includes(status) && expired) {
       status = "unknown"; detail = "Waiting for fresh evidence";
     }
-    if (status === "positive" && source.room === latest.current.room) freshRoom = true;
+    if (status === "positive" && roomId(source.room) === roomId(latest.current.room)) freshRoom = true;
     let scene = "Waiting for a fresh reading";
     if (!source.enabled) scene = "Excluded";
     else if (!lost && !expired && source.scene_supported === true) scene = "Reporting";
@@ -395,6 +402,7 @@ async function poll(id) {
     if (id !== session) return;
     const first = !latest, previous = latest;
     const settingsChanged = previous && data.settings_version !== previous.settings_version;
+    const roomsMerged = settingsChanged && JSON.stringify(previous.room_aliases || {}) !== JSON.stringify(data.room_aliases || {});
     const archiveRecovered = previous?.history?.status === "degraded" && data.history?.status === "ok";
     const accessChanged = settingsChanged && data.sources.some((source, index) => {
       const prior = previous.sources[index];
@@ -402,6 +410,7 @@ async function poll(id) {
     });
     latest = data; received = started; disconnected = false;
     liveSignature = JSON.stringify(data.events || []);
+    if (roomsMerged) clearPage();
     if (accessChanged || archiveRecovered) pageAnchor = null;
     if (settingsChanged || archiveRecovered) {
       if (settingsChanged) closePreview();
@@ -623,6 +632,34 @@ function updateAssignments() {
     select.replaceChildren(new Option("Choose a room", ""), ...rooms.map(([id, name]) => new Option(name || "New room", id)));
     select.value = rooms.some(([id]) => id === previous) ? previous : "";
   }
+  const known = knownRoomIds();
+  const mergeRooms = rooms.filter(([id]) => known.has(id));
+  el("merge-rooms").hidden = !latest.room_aliases || mergeRooms.length < 2;
+  for (const id of ["merge-from", "merge-into"]) {
+    const select = el(id), previous = select.value;
+    select.replaceChildren(new Option("Choose a room", ""), ...mergeRooms.map(([id, name]) => new Option(name, id)));
+    select.value = mergeRooms.some(([id]) => id === previous) ? previous : "";
+  }
+  updateMergeSummary();
+}
+function pendingRoomMerge() {
+  if (el("merge-rooms").hidden || !el("merge-rooms").open) return null;
+  const from = el("merge-from").value, into = el("merge-into").value;
+  return from || into ? {from, into} : null;
+}
+function validRoomMerge(merge) {
+  return merge?.from && merge.into && merge.from !== merge.into;
+}
+function updateMergeSummary() {
+  const merge = pendingRoomMerge(), ready = validRoomMerge(merge);
+  text("save-settings", ready ? "Merge rooms and save settings" : "Save settings");
+  if (!ready) {
+    text("merge-summary", merge ? "Choose two different rooms." : "Combine names for the same physical room.");
+    return;
+  }
+  const names = new Map(draftRooms());
+  text("merge-summary", "Events and devices from “" + names.get(merge.from) + "” will appear under “"
+     + names.get(merge.into) + "”. The archive keeps the saved events and stills.");
 }
 function roomNameField(id, name) {
   const row = element("div", "", "room-name");
@@ -645,6 +682,8 @@ function roomNameField(id, name) {
 function edit() {
   editorVersion = latest.settings_version;
   el("room-editor").replaceChildren();
+  el("merge-rooms").open = false;
+  for (const id of ["merge-from", "merge-into"]) el(id).replaceChildren();
   const rooms = Array.from(knownRoomIds(), id => [id, roomLabel(id)]).sort((a,b) => a[1].localeCompare(b[1]));
   for (const [id, name] of rooms) roomNameField(id, name);
   el("editor").replaceChildren();
@@ -658,17 +697,25 @@ function edit() {
     select.name = "room";
     select.required = true;
     for (const [id, name] of rooms) select.add(new Option(name, id));
-    select.value = source.room;
+    select.value = roomId(source.room);
     assignment.append(select);
     fields.append(assignment);
     field(group, "enabled", "Include in pilot", source.enabled, "checkbox");
     if ("event_images" in source) field(group, "event_images", stillsCaption(), source.event_images, "checkbox");
     el("editor").append(group);
   }
+  updateAssignments();
   text("notice", ""); text("passkey-message", ""); updateAccess(); show("settings");
 }
 el("settings-open").addEventListener("click", edit);
 el("room-editor").addEventListener("input", updateAssignments);
+for (const id of ["merge-from", "merge-into"]) el(id).addEventListener("change", updateMergeSummary);
+el("merge-rooms").addEventListener("toggle", () => {
+  if (!el("merge-rooms").open) {
+    el("merge-from").value = el("merge-into").value = "";
+  }
+  updateMergeSummary();
+});
 el("add-room").addEventListener("click", () => {
   const input = roomNameField(crypto.randomUUID(), "");
   updateAssignments();
@@ -681,6 +728,12 @@ el("cancel").addEventListener("click", () => {
 });
 el("settings-form").addEventListener("submit", async event => {
   event.preventDefault();
+  const merge = pendingRoomMerge();
+  if (merge && !validRoomMerge(merge)) {
+    text("notice", "Choose two different rooms to merge, or close Merge rooms to save your other settings.");
+    el(merge.from ? "merge-into" : "merge-from").focus();
+    return;
+  }
   const id = session;
   const sources = [...el("editor").children].map(group => ({
     id: group.dataset.id, label: group.elements.label.value.trim(),
@@ -692,11 +745,15 @@ el("settings-form").addEventListener("submit", async event => {
   try {
     const started = clock();
     const rooms = Object.fromEntries(draftRooms());
-    const data = await request("/api/settings", "POST", {sources, rooms, version: editorVersion});
+    const data = await request("/api/settings", "POST", {sources, rooms, version: editorVersion,
+      ...(merge ? {merge_room: merge} : {})});
     if (id !== session) return;
     clearTimeout(timer); ++session;
     latest = data; received = started; disconnected = false;
-    show("overview"); render(); text("notice", "Device settings saved."); poll(session);
+    if (merge) clearPage();
+    show("overview"); render();
+    text("notice", merge ? "Rooms merged. Their events now appear together in the timeline." : "Device settings saved.");
+    poll(session);
   } catch (error) {
     if (id !== session) return;
     text("notice", error.status === 409 ? "Settings changed in another browser. Go back and reopen Device settings to review them." :

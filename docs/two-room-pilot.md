@@ -16,6 +16,7 @@ Open `http://localhost:8765/` and pair with the viewer credential from the priva
 | --- | --- |
 | Rename and toggle a source | Both viewers show the change. An excluded source stops contributing evidence. |
 | Rename a room, then move one device | The room’s new name appears on prior events and in the room filter. The moved device’s prior events stay associated with their original room, and the next event from the device appears in its new room. |
+| Merge two names for the same room | The kept room's filter includes events and stills from both original rooms. Devices assigned to the old room appear in the kept room, and earlier records retain their original room IDs. |
 | Six public-photo phases | A only, both positive, B only, both negative, both unavailable, then A only. Compare the current room to the fresh source cards. Ambiguity and loss of coverage preserve the last unambiguous sighting and its time. |
 | Viewer disconnect | Current evidence expires and the last-sighting time stays fixed. Reconnect to fetch current metadata. |
 | Hub restart | Use the same settings file. Labels, rooms and inclusion persist. Reuse the same history file to retain the event timeline and stills. The overview’s live sighting starts empty until a new unambiguous detection. |

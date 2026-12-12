@@ -216,9 +216,9 @@ class RoomState:
         with self._lock:
             return self._timeline.image(key, time.monotonic() if now is None else now)
 
-    def event_page(self, *, before=None, room=None, kind=None, grouped=False):
+    def event_page(self, *, before=None, room=None, kind=None, grouped=False, room_aliases=None):
         with self._lock:
-            return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped)
+            return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases)
 
     def close(self):
         with self._lock:

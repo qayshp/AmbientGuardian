@@ -217,6 +217,67 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(restored.snapshot()["rooms"], renamed["rooms"])
         self.assertEqual(restored.snapshot()["events"], [later, original])
 
+    def test_room_merge_preserves_events_and_uses_target_for_future_observations(self):
+        from hub.fixture import FIXTURES
+
+        history = self.path.with_suffix(".sqlite3")
+        dashboard = Dashboard(self.sources, self.path, False, history_path=history)
+        self.addCleanup(dashboard.state.close)
+        self.server.dashboard = dashboard
+        document = self.document()
+        document["sources"][0]["event_images"] = True
+        dashboard.set_settings(document)
+        base_wall = time.time() - 60
+
+        def publish(sequence, person, image=None):
+            poll_round, revisions = dashboard.state.begin_round({"left", "right"})
+            for source in ("left", "right"):
+                observation = dict(fixture_observation(sequence), age_upper_ms=0, person_visible=source == person)
+                dashboard.state.observe(source, observation, generation=revisions[source], poll_round=poll_round,
+                                        wall=base_wall + sequence, jpeg=image if source == person else None)
+
+        image = (FIXTURES / "upright.jpg").read_bytes()
+        publish(1, "right")
+        publish(2, "left", image)
+        original = dashboard.snapshot()
+        old_event = original["events"][0]
+        self.assertEqual(old_event["room"], "West room")
+        self.assertEqual(original["last_seen"]["room"], "West room")
+
+        merge = {**document, "version": original["settings_version"],
+                 "merge_room": {"from": "West room", "into": "East room"}}
+        code, _, body = self.request("POST", "/api/settings", token=self.token, data=merge)
+        self.assertEqual(code, 200)
+        merged = json.loads(body)
+        self.assertEqual(merged["room_aliases"], {"West room": "East room"})
+        self.assertEqual(merged["events"], original["events"])
+        self.assertEqual(merged["last_seen"], original["last_seen"])
+        self.assertEqual([source["room"] for source in merged["sources"]], ["East room", "East room"])
+        self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=merge)[0], 409)
+
+        for source, target in (("West room", "East room"), ("East room", "West room"),
+                               ("East room", "East room"), ("East room", "Absent room")):
+            invalid = {**document, "merge_room": {"from": source, "into": target}}
+            self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=invalid)[0], 400)
+        self.assertEqual(json.loads(self.path.read_text())["room_aliases"], merged["room_aliases"])
+        self.assertEqual(self.request("GET", f"/api/events/{old_event['id']}/image", token=self.token)[2], image)
+        publish(3, "left")
+        newest = dashboard.snapshot()["events"][0]
+        self.assertNotEqual(newest["id"], old_event["id"])
+        self.assertEqual(newest["room"], "East room")
+        for room in ("East+room", "West+room"):
+            code, _, data = self.request("GET", f"/api/events?room={room}", token=self.token)
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(data)["events"], [newest, *original["events"]])
+
+        further_merge = {**document, "merge_room": {"from": "East room", "into": "Room A"}}
+        remapped = dashboard.set_settings(further_merge)
+        self.assertEqual(remapped["room_aliases"], {"West room": "Room A", "East room": "Room A"})
+        restored = Dashboard(self.sources, self.path, False, history_path=history)
+        self.addCleanup(restored.state.close)
+        self.assertEqual(restored.snapshot()["room_aliases"], remapped["room_aliases"])
+        self.assertEqual(restored.event_page(room="Room A")["events"], [newest, *original["events"]])
+
     def test_reconfiguration_cannot_publish_an_inflight_old_reading(self):
         entered, release, stop = threading.Event(), threading.Event(), threading.Event()
 
