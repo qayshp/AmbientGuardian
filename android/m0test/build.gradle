@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+
+def m0Code = (findProperty('m0VersionCode') ?: '1') as int
+def m0Name = findProperty('m0VersionName') ?: '0.1'
+
+android {
+    namespace 'com.qayshp.ambientguardian.m0test'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.qayshp.ambientguardian.m0test'
+        minSdk 24
+        targetSdk 35
+        versionCode m0Code
+        versionName m0Name
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

@@ -1,6 +1,6 @@
 # Working on AmbientGuardian
 
-Keep original investigation notes, reproducible measurements and changes in this private repository. Keep field notes, addresses, ADB serials, credentials and identifiable observations outside the worktree. Only deliberately selected public or synthetic fixtures with recorded provenance belong in Git.
+Keep original investigation notes, reproducible measurements and changes in this repository. The repository is public, so the same rules protect the household. Keep field notes, addresses, ADB serials, credentials and identifiable observations outside the worktree. Only deliberately selected public or synthetic fixtures with recorded provenance belong in Git.
 
 Use explicit ADB serials held in local variables. Inspect current state before a device test and restore the original clock surface afterward unless the operator requests an ongoing GuardianClock deployment. Preserve Day Clock data, launcher, boot configuration, connectivity and package verification. Use ordinary permissions from a visible setup flow. Obtain explicit approval for special access or security changes.
 
