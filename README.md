@@ -43,7 +43,9 @@ python -m venv .venv
 
 Open the local address printed by the hub and choose the private key file it lists. The two public-photo sources simulate a person appearing in either room, overlap, loss of coverage and recovery. Ctrl+C ends the demo. For the earlier per-camera diagnostic window, run `python -m hub.guardianhub --demo --window`. [Computer setup and longer soak](hub/) · [Android build, deploy, benchmark and rollback](android/)
 
-The private feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
+The feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
+
+The [proposal for GuardianClock updates without ADB](docs/guardianclock-updates.md) covers signed GitHub releases, on-device installation and the separate work needed to reconnect the dashboard without a developer computer. The release channel is still a proposal.
 
 ## Test a change
 
