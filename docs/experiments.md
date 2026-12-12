@@ -1,5 +1,17 @@
 # Investigation journal
 
+## Installer lab and handoff verification
+
+**December 12, 2026 · [Reviewed merge of PR #3](https://github.com/qayshp/AmbientGuardian/commit/62f966291afbac1c781b0036b4e286171555f12c) · Camera-free**
+
+The [M0 lab](../android/m0test/README.md) produced versions 0.1 (code 1) and 0.2 (code 2) locally. Android Build Tools 35.0.0 confirmed the same package and signing certificate on both and no camera, microphone or internet permission. M0 lint reported no issues. All 22 Android unit tests passed, including six M0 tests covering boot versus replacement, notification denial, installer status, package and signer checks, and the size limit.
+
+[Android run 49035337778](https://github.com/qayshp/AmbientGuardian/actions/runs/49035337778) installed version 1 and then version 2 with ADB on an API 35 emulator. The installed code advanced and a file in private app storage survived. The downloaded `m0-install-test-pair` contained only the two test APKs. Both declared minimum API 28 and passed `apksigner verify --min-sdk-version 28 --max-sdk-version 29 --verbose --print-certs` with the same single signer. This checks the two files in this run. A fresh build can use a different debug certificate. Always take both versions from one job.
+
+All 61 local host tests passed. The [demo instructions](handoff.md#reproduce-without-hardware) were exercised with an isolated settings directory and bundled fixtures. The state endpoint rejected an unauthenticated request, the paired client saw two rooms, and the grouped timeline returned events. The demo was stopped. [GuardianHub photo and pose tests](https://github.com/qayshp/AmbientGuardian/actions/runs/49035337783) also passed on Windows and Ubuntu.
+
+**Open questions.** Can each physical device display the installer, handle cancellation and complete an in-place upgrade with settings intact? Can a separate updater install a different package? Will the Portal meet the combined three-input deadline while serving a viewer and writing history? No physical app installation, reboot, permission change, camera check or archive migration was part of this verification.
+
 ## December 9, 2026 · Three-device room activity deployment
 
 Installed the signed GuardianClock update in place on a Portal Go and two Fire tablets. Each device started capture through the camera controls, showed a full-frame preview and returned to its orientation clock. All three displays advanced across a natural minute boundary while their camera sessions stayed active. The Portal delivered 1280 × 720 JPEGs with fixed wide framing. Both Fires delivered 640 × 480 JPEGs. Two four-sample checks per device returned 8/8 advancing frames on each. The largest observed upper age bounds were 622 ms on the Portal and 1,053 ms and 776 ms on the Fires. Day Clock remained installed on all three.

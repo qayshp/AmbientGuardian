@@ -6,7 +6,7 @@ AmbientGuardian turns existing Android clocks into supervised, local room monito
 
 ## Pick up the next task
 
-Start from `main`. Read [the roadmap](roadmap.md) for priorities, [the deployment plan](deployment-proposal.md) for the agreed direction and tests, and [the privacy rules](privacy.md) before working with devices. The implementation is still at the first feasibility milestone. A merged planning document does not establish that the corresponding hardware experiment passed.
+Start from `main`. Read [the roadmap](roadmap.md) for priorities, [the deployment plan](deployment-proposal.md) for the agreed direction and tests, and [the privacy rules](privacy.md) before working with devices. The [latest verification](experiments.md#installer-lab-and-handoff-verification) covers software checks. Both physical feasibility questions remain open.
 
 | Work item | Starting point | Completion evidence |
 | --- | --- | --- |
