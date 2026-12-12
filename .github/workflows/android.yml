@@ -51,8 +51,39 @@ jobs:
             tools/portal-framing/*.gradle
       - name: Install the compile SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
-      - name: Build and test the lab, camera node and integrated clock
-        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :clock:assembleDebug :clock:assembleDebugAndroidTest :node:testDebugUnitTest :clock:testDebugUnitTest :app:lintDebug :node:lintDebug :clock:lintDebug
+      - name: Build and test the lab, camera node, integrated clock and M0 test app
+        run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :clock:assembleDebug :m0test:assembleDebug :clock:assembleDebugAndroidTest :node:testDebugUnitTest :clock:testDebugUnitTest :m0test:testDebugUnitTest :app:lintDebug :node:lintDebug :clock:lintDebug :m0test:lintDebug
+      - name: Build and verify two versions of the camera-free installer test
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=android/m0test/build/outputs/apk/debug/m0test-debug.apk
+          pair=android/m0test/build/test-pair
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p "$pair"
+          cp "$apk" "$pair/m0test-1.apk"
+          ./android/gradlew -p android :m0test:assembleDebug -Pm0VersionCode=2 -Pm0VersionName=0.2
+          cp "$apk" "$pair/m0test-2.apk"
+          for version in 1 2; do
+            file="$pair/m0test-$version.apk"
+            info=$("$tools/aapt2" dump badging "$file")
+            grep -F "package: name='com.qayshp.ambientguardian.m0test' versionCode='$version'" <<< "$info"
+            if grep -Eq "android\.permission\.(CAMERA|INTERNET|RECORD_AUDIO)'" <<< "$info"; then
+              echo "The installer test must remain camera, microphone and network free."
+              exit 1
+            fi
+            certs=$("$tools/apksigner" verify --print-certs "$file")
+            signer=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<< "$certs")
+            [[ -n "$signer" && "$signer" == "${first_signer:-$signer}" ]]
+            first_signer="$signer"
+          done
+      - name: Keep the installer test pair separate from clock builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m0-install-test-pair
+          retention-days: 5
+          if-no-files-found: error
+          path: android/m0test/build/test-pair/*.apk
       - name: Build the Portal framing helper and test Day Clock
         run: |
           ./android/gradlew -p tools/portal-framing assembleDebug

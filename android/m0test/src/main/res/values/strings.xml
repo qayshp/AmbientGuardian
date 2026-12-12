@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">M0 install test</string>
+    <string name="notice">M0 test app. It installs a newer copy of itself and records a boot start. It has no camera, no network and no account. Use it only for the deployment tests.</string>
+    <string name="install">Choose a newer APK and install</string>
+    <string name="allow">Allow installs from this app</string>
+    <string name="start_on_boot">Start the test service after boot (default off)</string>
+    <string name="start">Start the test service</string>
+    <string name="stop">Stop the test service</string>
+    <string name="clear">Clear the recorded log</string>
+</resources>

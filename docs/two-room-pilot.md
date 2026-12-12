@@ -1,6 +1,6 @@
 # Supervised two-room dashboard
 
-The top card shows the **last unambiguous sighting**, its room, the hub observation time in the viewer's local time zone, and its age. If exactly one enabled room has a fresh positive, that room can be current even if its peer is unavailable. With zero positive rooms or positives in two rooms, current location is unknown and the last sighting retains its room and time. A negative describes one camera frame. The pilot assumes one consenting volunteer.
+The top card shows the **last unambiguous sighting**, its room, the hub observation time in the viewer's local time zone, and its age. If exactly one enabled room has a fresh positive, that room can be current even if its peer is unavailable. With zero or multiple distinct positive rooms, current location is unknown and the last sighting retains its room and time. A negative describes one camera frame. The pilot assumes one consenting volunteer.
 
 ## Rehearse without cameras
 
@@ -64,7 +64,7 @@ With both cameras off, a new session should show two unavailable sources, curren
 
 ## View from a second device
 
-On a viewer with existing SSH access, substitute its authorized hub alias. Keep the session open, visit `http://127.0.0.1:8765/` on the viewer and pair with the viewer credential.
+On a viewer with existing SSH access, substitute its authorized hub alias. Keep the session open, visit `http://localhost:8765/` on the viewer and pair with the viewer credential.
 
 ```shell
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@hub

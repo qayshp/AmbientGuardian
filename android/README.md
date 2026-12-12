@@ -14,6 +14,8 @@ The GuardianClock prototype requires Android 9 (API 28) or newer. From the `andr
 
 The initial screen shows the device's local time and date. Open the camera controls and press Start to begin a session. On the Portal the clock requests fixed-wide framing at 1280 × 720. The preview fits the delivered image inside the available area with its aspect ratio preserved. Return to the clock to keep capture running, or use Stop to release the camera. Open the **Day Clock** launcher entry to resume the original clock after stopping.
 
+For the household pilot, follow the [integrated clock pairing steps](../docs/two-room-pilot.md#pair-two-physical-sources). The developer scripts `live_hub.py` and `direct_trial.py --started-camera` target the standalone Node package.
+
 The integrated clock and the standalone node use the same authenticated snapshot protocol and default loopback port 18774. Start only one of them on a device. For developer pairing with the integrated clock, the per-install bearer token belongs to `com.qayshp.ambientguardian.clock` in its private `files/node-token`. A computer hub can use the established private tunnel. [Hub configuration](../hub/)
 
 ### Local scene events during capture
@@ -42,6 +44,10 @@ In PowerShell, set `$adbTool` to an installed platform-tools ADB executable. Ins
 ~~~
 
 Skip the capture APK if running only fixtures. Inspect any preexisting package with these application IDs before using `install -r` for a project update. No Day Clock package, user data, startup setting or launcher change is necessary.
+
+## M0 install and boot test app
+
+The [debug-only M0 lab](m0test/README.md) tests a user-confirmed self-update and records boot and replacement separately. It has no camera or network permission. The test service is opt-in. The Android workflow builds a same-signer pair separately from GuardianClock. Physical installer prompts and reboot recovery require attended verification. Keep M0 out of household releases.
 
 ## Camera-free CPU measurements
 

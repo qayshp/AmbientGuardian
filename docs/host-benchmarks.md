@@ -53,7 +53,7 @@ The normal computer GuardianHub CLI polled both Android lab publishers simultane
 | Fire, person | 20 / 20 | 20 | 118.0 / 1,072.2 | 166.2 / 1,155.1 | 206.2 / 1,321.5 | 793,920 B |
 | Portal, cat | 20 / 20 | 0 | 83.0 / 110.0 | 125.0 / 216.9 | 566.5 / 637.9 | 556,660 B |
 
-This verifies per-source isolation, both physical transports and concurrent host inference with known inputs. The lab publishers produced new fixture timestamps independent of host polling. Reproduce with both public source endpoints in the private config and `python -m hub.guardianhub --config .private/nodes.json --backend nanodet --count 20 --interval 2`. [Private setup and rollback](../hub/README.md), [physical network topology](hardware.md)
+This verifies per-source isolation, both physical transports and concurrent host inference with known inputs. The lab publishers produced new fixture timestamps independent of host polling. Reproduce with both public source endpoints in the private config and `python -m hub.guardianhub --config ../private/nodes.json --backend nanodet --count 20 --interval 2`. [Private setup and rollback](../hub/README.md), [physical network topology](hardware.md)
 
 ## Functional checks
 

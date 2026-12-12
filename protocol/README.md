@@ -52,4 +52,16 @@ A successful negative expresses what the model found in a particular frame. The 
 
 `source_id` identifies one camera. Each observation describes that view at one capture time. If a caregiver assigns the source a room name, a fresh negative still allows a person to be outside the view or missed by the model. Likewise, a positive can come from a person depicted on a screen. The live observation carries no bounding box, body landmarks, calibrated floor zone or person identity. The optional scene-change duration alone cannot establish that a person's body stayed still. [Screen-in-room fixture results](../docs/host-benchmarks.md)
 
-The computer dashboard combines these observations with private room assignments. Its metadata endpoint reports current room evidence, the most recent unambiguous sighting and per-source health. It expires current evidence between polls. The authenticated dashboard endpoint `GET /api/events` pages the local 15-day event archive. Optional `room` and `type` query parameters filter the complete archive; pass `next_cursor` back as `before` to fetch older events. Each response includes `events`, `rooms` and a nullable `next_cursor`. A separate authenticated request fetches a retained JPEG. Room-level display data is separate from the v1 camera observation. Zones, floor posture, transition events and caregiver notifications need additional evidence. [Room dashboard and caregiver review](../docs/architecture.md#room-dashboard-and-caregiver-review)
+## Dashboard history
+
+The paired dashboard combines camera observations with private room assignments. Its authenticated endpoints serve display data separately from the v1 camera protocol.
+
+| Request | Contract |
+| --- | --- |
+| `GET /api/state` | Returns current evidence, the last unambiguous sighting, per-source health, the room ID to name map `rooms`, and merged IDs in `room_aliases`. Expire stale evidence even when a viewer disconnects. |
+| `GET /api/events` | Pages individual observations newest first. Filter by `room` ID and `type`. Add `group=sightings` for consecutive person notices. Reuse `next_cursor` as `before` with the same filters and grouping until null. Restart pagination on a room merge. |
+| `GET /api/events/{id}/image` | Returns the matching retained JPEG if available. Missing, expired or evicted images can return 404 while the event remains. |
+
+Resolve each event's stored room ID through `room_aliases` before looking up its current name. Filters include merged room IDs. A move affects future observations only. Use the stable source ID for the device's current label. Grouping changes presentation without rewriting the archive. [Dashboard operation and retention](../hub/README.md#local-room-dashboard)
+
+Zones, floor posture, transition events and caregiver notifications need additional evidence. [Room dashboard and caregiver review](../docs/architecture.md#room-dashboard-and-caregiver-review)

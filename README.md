@@ -1,8 +1,10 @@
 # AmbientGuardian
 
+[**Continue the project**](docs/handoff.md) · [Current architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Deployment plan](docs/deployment-proposal.md) · [Privacy](docs/privacy.md)
+
 AmbientGuardian is an experimental home monitoring system for repurposed Android devices. The goal is to give a caregiver useful signals about where a person was recently seen, when they may have moved to another room, and whether a visible person appears to have stayed still for an extended time or may be at floor level.
 
-The target is to run on devices in the home with the internet disconnected. One device can process its own frames or send them to a paired computer or Portal on the home network. The privacy defaults are visible camera controls, a local Stop action, in-memory frames, and no cloud inference, audio recording, facial recognition or recognition of a particular household member. Caregiver notifications are planned as optional local messages containing the event and room label. [Privacy and data handling](docs/privacy.md)
+The current dashboard runs on a computer. The chosen design moves the hub, dashboard and archive to the Portal Go, with two Fire 7 tablets as additional sources. Home Wi-Fi carries paired camera traffic. Tailscale is optional for private viewing. The full Android-only design still needs testing without internet access. The privacy defaults are visible camera controls, a local Stop action, in-memory frames, and no cloud inference, audio recording, facial recognition or recognition of a particular household member. Caregiver notifications are planned as optional local messages containing the event and room label. [Privacy and data handling](docs/privacy.md)
 
 ## What exists today
 
@@ -27,7 +29,9 @@ Motion or a brighter view can appear on the timeline even when the person detect
 
 ## What to build next
 
-Use the dashboard in a **two-room supervised pilot**. Check coverage of the usual chair, doorway and floor in ordinary lighting and with the lights off. Have an observer label where one consenting adult is, when they cross rooms, and when they leave camera coverage. Compare these labels with the display, including periods when the doorway appears in both views. The dashboard reports sightings. A reliable room-change event still needs validation. [Feature request and pilot scope](https://github.com/qayshp/AmbientGuardian/issues/1)
+Start with two camera-free tests. Use the [M0 installer lab](android/m0test/) to test updates on each device, and measure whether the Portal can process three bundled image streams while serving a phone dashboard and writing a test archive. [Milestones and acceptance checks](docs/deployment-proposal.md#implementation-and-acceptance)
+
+For the separate **two-room supervised pilot**, start with public fixtures. Check coverage of the usual chair, doorway and floor in ordinary lighting and with the lights off. Have an observer label where one consenting adult is, when they cross rooms, and when they leave camera coverage. Compare these labels with the display, including periods when the doorway appears in both views. The dashboard reports sightings. A reliable room-change event still needs validation. [Feature request and pilot scope](https://github.com/qayshp/AmbientGuardian/issues/1)
 
 Run candidate events in the local dashboard before enabling notifications. Build visible stillness and possible floor-level posture as separate events. Qualify both with continuous usable evidence and test ordinary seated rest, movement behind furniture and intentional floor-level activities. Send a local **please check** notice only after measuring false alerts, missed events, delivery delay and recovery with the intended placement and lighting. Repeat the pilot with the internet disconnected and the home network intact. [Pilot roadmap and acceptance checks](docs/roadmap.md)
 
@@ -45,7 +49,7 @@ Open the local address printed by the hub and choose the private key file it lis
 
 The feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
 
-The [consolidated deployment proposal](docs/deployment-proposal.md) describes how the Portal could host the dashboard and history, how the Fires could connect over home Wi-Fi, and where Tailscale fits. It includes [acceptance tests](docs/deployment-proposal.md#implementation-and-acceptance) and [signed Android update details](docs/guardianclock-updates.md#release-contract). These changes are proposed for review.
+Use the [deployment plan](docs/deployment-proposal.md) and [signed Android release design](docs/guardianclock-updates.md#release-contract) for the intended upgrade path. No production Home release channel is active.
 
 ## Test a change
 
@@ -64,7 +68,9 @@ python -m experiments.pose.regression --tiles
 
 | Record | Contents |
 |---|---|
-| [Roadmap](docs/roadmap.md) | Room coverage, labeled trials, event logic and local caregiver notifications |
+| [Project handoff](docs/handoff.md) | Current milestone, next tasks, known limits and how to resume without the chat |
+| [Roadmap](docs/roadmap.md) | Deployment and monitoring validation in priority order |
+| [Deployment plan](docs/deployment-proposal.md) and [release design](docs/guardianclock-updates.md) | Android hub, network and update decisions, migration and acceptance checks |
 | [Architecture](docs/architecture.md) and [protocol](protocol/) | Component roles, transport, polling, stale frames, health and experimental activity |
 | [Hardware](docs/hardware.md) and [device experiments](docs/device-experiments.md) | Verified devices, private-network topology, clock probes and release trials |
 | [Experiment log](docs/experiments.md), [device benchmarks](docs/benchmarks.md) and [computer benchmarks](docs/host-benchmarks.md) | Reproducible tests, failures and timing boundaries |

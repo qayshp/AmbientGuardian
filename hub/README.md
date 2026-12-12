@@ -12,7 +12,7 @@ Close the window to stop. For a short terminal run use `python -m hub.guardianhu
 
 ![Actual public fixture diagnostics](diagnostics-public.png)
 
-For an authorized private node, configure a per-node token in your process environment and put the following JSON in an ignored `.private/nodes.json`. Substitute the loopback port of your established private forward. Use `python -m hub.guardianhub --config .private/nodes.json --window`.
+For an authorized private node, configure a per-node token in your process environment and save the following JSON outside the repository in a private folder. The examples use `../private/nodes.json` relative to the repository root. Substitute the loopback port of your established private forward. Use `python -m hub.guardianhub --config ../private/nodes.json --window`.
 
 ~~~json
 {"sources":[{"id":"clock-a","url":"http://127.0.0.1:18191/v1/frame","token_env":"AMBIENTGUARDIAN_NODE_TOKEN"}]}
@@ -30,7 +30,7 @@ Open [the dashboard on this computer](http://localhost:8765/). On first use, cli
 
 To set up a passkey, sign in with the viewer key at `http://localhost:8765/`, then open **Room overview → Device settings → Add a passkey**. Complete your browser’s prompt, for example with Windows Hello or a compatible security key. On later visits, select **Unlock with a passkey** at the same address. Keep the viewer key as a recovery method. Setup and verification take place locally. If your embedded browser cannot open the prompt, open the same address in a standalone browser. [How browsers use passkeys](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API)
 
-For paired clocks, use `python -m hub.dashboard --config .private/nodes.json` with the source format above. Open **Device settings** to name each device, assign its room and include it in the pilot. **Save settings** persists this configuration on the computer. Excluding a device stops future reads from it. Stop an active camera on the device itself. When using multiple browsers, reopen settings if another viewer saved a change first.
+For paired clocks, use `python -m hub.dashboard --config ../private/nodes.json` with the source format above. Open **Device settings** to name each device, assign its room and include it in the pilot. **Save settings** persists this configuration on the computer. Excluding a device stops future reads from it. Stop an active camera on the device itself. When using multiple browsers, reopen settings if another viewer saved a change first.
 
 In **Device settings**, edit the room's name under **Room names** to rename it. To move a device, choose a different room in that device’s room selector. Use **Add room** if the destination is new, then **Save settings**. A rename updates the room name on earlier timeline entries, filters and still captions. Moving a device changes the room on future events. Each earlier entry stays linked to the room where it occurred.
 
@@ -38,11 +38,11 @@ The dashboard looks up current room and device names by their IDs. Older archive
 
 When two room names refer to the same physical room, open **Device settings → Merge rooms**. Select the **Old room** and the **Keep room**, then choose **Merge rooms and save settings**. The timeline filter for the kept room includes events recorded under either ID. The kept name appears on those events and any still captions. Devices assigned to the old room join the kept room. The archive retains the original room IDs, timestamps and stills.
 
-The hub samples the enabled cameras together every two seconds. Device cards update as results arrive. The room summary waits for the sampling round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Both rooms positive, or neither positive, yields **Current location unknown**.
+The hub samples the enabled cameras together every two seconds. Device cards update as results arrive. The room summary waits for the sampling round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Zero or multiple distinct rooms with fresh positives yield **Current location unknown**. Multiple devices in the same room count as one room.
 
 The **Motion and light feed** column shows whether the device is reporting fresh scene measurements. A room can show **Reporting** while the person detector reports **Too little contrast**.
 
-From **Room overview**, select **Event timeline**. It combines events from all rooms, newest first, and shows the observation time, room and device for each event. Use the room and event type filters together to narrow the list, for example to see only dimming events in one room. You can bookmark `/#timeline` on your paired dashboard. [Open the timeline on the default local port](http://127.0.0.1:8765/#timeline)
+From **Room overview**, select **Event timeline**. It combines events from all rooms, newest first, and shows the observation time, room and device for each event. Use the room and event type filters together to narrow the list, for example to see only dimming events in one room. You can bookmark `/#timeline` on your paired dashboard. [Open the timeline on the default local port](http://localhost:8765/#timeline)
 
 The timeline groups consecutive person detections from the same device and room when each is within two minutes of the previous one. A group shows its first and last detection times and its count. Any intervening event, including one hidden by a filter, or a longer gap starts a new group. **View still** opens the newest available original image in the group. Select **Show individual sightings** for every timestamp and available still. Grouping also applies to earlier history. Each detection is a separate observation, so the time range alone cannot establish continuous presence or the person’s identity.
 
@@ -80,7 +80,7 @@ The server binds only to the computer's loopback address. Default private settin
 python -m unittest discover -s tests -p 'test_hub*.py' -v
 python -m hub.bench --seconds 1800 --interval 2 --checkpoint runs/fixture-soak.json
 python -m hub.bench --seconds 28800 --interval 2 --checkpoint runs/fixture-soak.json
-python -m hub.bench --backend nanodet --config .private/single-node.json --seconds 1800 --interval 2 --checkpoint runs/node-soak.json
+python -m hub.bench --backend nanodet --config ../private/single-node.json --seconds 1800 --interval 2 --checkpoint runs/node-soak.json
 ~~~
 
 The second fixture command extends the same configuration to eight hours of measured active time. The final command benchmarks one authorized external node through its configured endpoint, using a separate checkpoint. A checkpoint contains aggregate histogram counts, configuration and metrics. It excludes individual observations, addresses, credentials, images and session identifiers. Reuse the same command after interruption. Atomic replace roughly every ten seconds bounds lost progress on a hard stop. A resumed run is reported as another segment and should be referred to as cumulative active time. Choose a new checkpoint for an independent continuous run. Keep live checkpoints in the ignored runs directory.

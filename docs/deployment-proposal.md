@@ -1,16 +1,22 @@
-# AmbientGuardian deployment proposal
+# AmbientGuardian deployment plan
 
-**Proposed design · December 12, 2026 · Awaiting review**
+**Selected architecture · December 12, 2026 · M0 in progress**
+
+[Start here](handoff.md) · [Current implementation](architecture.md) · [Roadmap](roadmap.md)
+
+This is the agreed engineering direction. Production signing, device installation, private networking changes and migration of the running pilot remain separate steps.
 
 Run the household system on **one Portal Go and two Fire 7 tablets**. Keep the clocks visible, process images at home and make the dashboard available from an authorized phone. Routine operation, recovery and updates should work without a developer computer or Android Debug Bridge (ADB). A one-time attended installation may use an already authorized ADB connection.
 
 Start with **two camera-free experiments**. Prove that each device can install a second signed version of a test app. In parallel, build a small Portal test harness that processes three streams of bundled public images, serves a sample timeline to a phone and writes a test archive with internet access blocked. Either result could change the design before we commit to release infrastructure.
 
-[Decisions](#decisions-for-review) · [Network and access](#network-and-access) · [Updates](#release-and-update-process) · [History](#moving-history-without-losing-events) · [Tests](#implementation-and-acceptance)
+[Decisions](#design-decisions) · [Network and access](#network-and-access) · [Updates](#release-and-update-process) · [History](#moving-history-without-losing-events) · [Tests](#implementation-and-acceptance)
 
-## Decisions for review
+<a id="decisions-for-review"></a>
 
-This proposal reconciles [FreeBuff’s deployment plan in PR #3](https://github.com/qayshp/AmbientGuardian/pull/3), the [review findings](https://github.com/qayshp/AmbientGuardian/pull/3#pullrequestreview-6312244615) and the [GuardianClock release proposal](guardianclock-updates.md). Use the decisions here where the earlier plans differ. The [current architecture](architecture.md) still uses a computer for the household dashboard.
+## Design decisions
+
+This plan reconciles [FreeBuff’s deployment plan in PR #3](https://github.com/qayshp/AmbientGuardian/pull/3), the [review findings](https://github.com/qayshp/AmbientGuardian/pull/3#pullrequestreview-6312244615) and the [GuardianClock release notes](guardianclock-updates.md). Use the decisions here where the earlier plans differ. The [current architecture](architecture.md) still uses a computer for the household dashboard.
 
 | Decision | Recommended starting point | When to reconsider |
 | --- | --- | --- |
@@ -132,7 +138,7 @@ The target is one app-private SQLite archive on the Portal, with **15 days of ev
 
 ## Implementation and acceptance
 
-The milestones below preserve the [original D1–D14 checks](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-roadmap.md#acceptance-checks) with revised ordering. Every row is proposed. A build passing CI alone does not establish device readiness.
+The milestones below preserve the [original D1–D14 checks](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-roadmap.md#acceptance-checks) with revised ordering. The rows are acceptance criteria. The [handoff](handoff.md) records progress. A build passing CI alone does not establish device readiness.
 
 | Phase | Original checks | Evidence required to proceed |
 | --- | --- | --- |
@@ -144,7 +150,7 @@ The milestones below preserve the [original D1–D14 checks](https://github.com/
 | M5 · Outages and recovery | D6, D10–D11 | Test Tailscale loss, internet loss, cold start without internet, delayed Wi-Fi, screen lock and a separately approved physical reboot. Stop stays off. Measure clock and coverage recovery separately. Test any future opt-in resume in its own approved trial. |
 | M6 · Sustained operation | D1–D14 | Run the combined trial below and a seven-day fixture soak. Record exceptions by device, maintenance gaps, recovery steps and an explicit decision on each fallback. |
 
-Before using [FreeBuff’s M0 app](https://github.com/qayshp/AmbientGuardian/tree/8ae211e6902c4a235b4610655b252d923b7dfe44/android/m0test), distinguish a requested prompt from an observed prompt and completed install. Refresh results on screen, stop retrying denied notification permission, and restrict the receiver to the intended system actions. Count reboots and package replacements separately. Its test service cannot establish camera recovery.
+The [reviewed M0 lab](../android/m0test/README.md) isolates the original experiment from production. It records installer requests, boot and package replacement separately. Verify that the actual system prompt is visible and the installed version advances. An emulator ADB upgrade or a test service starting on boot cannot establish OEM installer support or camera recovery.
 
 ### Combined trial
 

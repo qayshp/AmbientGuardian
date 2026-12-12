@@ -1,12 +1,27 @@
-# Components and deployment
+# Current architecture
 
-This page describes the current implementation. The [deployment proposal](deployment-proposal.md) covers the planned Android hub, offline operation, private dashboard access and signed updates.
+This page describes the current implementation. The [selected deployment plan](deployment-proposal.md) covers the planned Android hub, offline operation, private dashboard access and signed updates.
 
-**GuardianClock** now has a standalone Android prototype (`com.qayshp.ambientguardian.clock`) that shares the GuardianNode capture implementation. Its foreground activity displays the local time, weekday, date and a short time-of-day description. The caregiver can switch between the clock and a full-frame preview inside that activity. One capture session supplies both the preview and the authenticated snapshot endpoint. Camera errors leave the clock available. Day Clock 5.02 (`net.salisburys.dayclock`) remains separately installed and provided the orientation display in the earlier benchmarks. [Build and use the clock](../android/#guardianclock-prototype)
+## Running pilot
 
-**GuardianNode** has a small Android camera APK in the `com.qayshp.ambientguardian` namespace. Its caregiver screen starts and stops a declared foreground camera service. Starting requires ordinary camera permission. A foreground notification provides a stop action. On a handler thread the service chooses a front YUV output up to VGA, requests the lowest supported upper AE frame rate, and takes the newest delivered image. It honors plane and crop strides, encodes a JPEG with rotation metadata, and replaces a single immutable RAM slot. This avoids an unbounded stream queue. A distinct, camera-free developer APK can publish a clocked stream of public JPEG fixtures or analyze an already running node on the same device. No native inference runtime is required by the capture APK.
+```text
+GuardianClock on each device
+  -> local motion and lighting events + latest frame in memory
+  -> authenticated loopback endpoint, privately forwarded with ADB
+  -> computer GuardianHub, person detection and room evidence
+  -> local SQLite timeline and optional event stills
+  -> authenticated browser dashboard on localhost
+```
 
-**GuardianHub** has two implementations. The Python computer runner polls each configured node independently, one request/inference in flight per source. Its caregiver window displays the most recent result, freshness, age basis and health, and expires results even when a worker stops responding. The Android lab runs HOG or NanoDet on CPU and supports both a remote source and a local one. It polls its inputs sequentially, keeps their histories separate and drops missed cycles. A slow peer can therefore delay the next local poll on Android. The Android lab is bounded developer instrumentation. Installation and pairing are assisted by the developer computer; the project does not yet provide an unattended boot-time Portal hub.
+The pilot reads credentials from the debug clock at startup. Keep the dashboard private. The Portal inference trials used a separate Android lab. The [Android-only target](deployment-proposal.md#proposed-data-flow) still needs a persistent hub, private browser origin, archive migration and offline restart tests.
+
+## Android and computer components
+
+**GuardianClock** has a standalone Android prototype (`com.qayshp.ambientguardian.clock`) that shares the GuardianNode capture implementation. Its foreground activity displays the local time, weekday, date and a short time-of-day description. The caregiver can switch between the clock and a full-frame preview inside that activity. One capture session supplies both the preview and the authenticated snapshot endpoint. Camera errors leave the clock available. Day Clock 5.02 (`net.salisburys.dayclock`) remains separately installed and provided the orientation display in the earlier benchmarks. [Build and use the clock](../android/#guardianclock-prototype)
+
+**GuardianNode** has a small Android camera APK in the `com.qayshp.ambientguardian.node` namespace. Its caregiver screen starts and stops a declared foreground camera service. Starting requires ordinary camera permission. A foreground notification provides a stop action. On a handler thread the service chooses a front YUV output up to VGA, requests the lowest supported upper AE frame rate, and takes the newest delivered image. It honors plane and crop strides, encodes a JPEG with rotation metadata, and replaces a single immutable RAM slot. This avoids an unbounded stream queue. A distinct, camera-free developer APK can publish a clocked stream of public JPEG fixtures or analyze an already running node on the same device. No native inference runtime is required by the capture APK.
+
+**GuardianHub** has two implementations. The Python computer runner polls each configured node independently, one request/inference in flight per source. Its caregiver window displays the most recent result, freshness, age basis and health, and expires results even when a worker stops responding. The Android lab runs HOG or NanoDet on CPU and supports both a remote source and a local one. It polls its inputs sequentially, keeps their histories separate and drops missed cycles. A slow peer can therefore delay the next local poll on Android. The Android lab is bounded developer instrumentation. Installation and pairing are assisted by the developer computer. The project does not yet provide an unattended boot-time Portal hub.
 
 **Android packaging.** GuardianClock and the standalone GuardianNode are two ways to run the capture service. Start one camera source per device. Each package has its own permission grant, app data and pairing token. Both omit OpenCV. The separate GuardianHub Lab APK contains the native inference runtime and can analyze a source on the same device or a private peer.
 

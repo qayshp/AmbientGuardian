@@ -1,6 +1,6 @@
 # Feasibility measurements and role decisions
 
-The cross-device timing and sustained-load comparisons used public or synthetic inputs. A later, separately authorized Fire-only camera check used transient live frames. “Go” below means the evidence supports that particular experimental role. The household occupancy application still needs a supervised optical and semantic test.
+The initial cross-device timing and sustained-load comparisons used public or synthetic inputs. Later [attended live trials](#live-capture-and-person-detection-at-a-two-second-cadence) measured the two Fires and Portal individually, then measured the Portal processing both Fire feeds. “Go” below means the evidence supports that particular experimental role. The household occupancy application still needs a supervised optical and semantic test.
 
 ## Short CPU comparison
 

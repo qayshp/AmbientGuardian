@@ -7,6 +7,27 @@ import time
 import xml.etree.ElementTree as ET
 
 
+def check_m0_upgrade(adb):
+    """Check that both lab APKs can be installed in sequence on the CI emulator."""
+    package = "com.qayshp.ambientguardian.m0test"
+    pair = "android/m0test/build/test-pair"
+
+    def command(*args):
+        return subprocess.run([*adb, *args], check=True, capture_output=True,
+                              text=True, timeout=60).stdout
+
+    for version in (1, 2):
+        command("install", "-r", f"{pair}/m0test-{version}.apk")
+        info = command("shell", "dumpsys", "package", package)
+        if not re.search(rf"\bversionCode={version}\b", info):
+            raise RuntimeError(f"Expected M0 version {version} after emulator installation")
+        if version == 1:
+            command("shell", "run-as", package, "touch", "m0-retention-check")
+        else:
+            command("shell", "run-as", package, "ls", "m0-retention-check")
+    print("M0 emulator ADB upgrade preserved private data. Device installer UI remains untested.", flush=True)
+
+
 def check_clock(adb):
     package = "com.qayshp.ambientguardian.clock"
     def command(*args):
@@ -79,6 +100,7 @@ def main():
     if not re.fullmatch(r"emulator-\d+", serial):
         raise RuntimeError("Expected the CI emulator serial")
     adb = ["adb", "-s", serial]
+    check_m0_upgrade(adb)
     check_clock(adb)
     subprocess.run([*adb, "install", "android/app/build/outputs/apk/debug/app-debug.apk"],
                    check=True, timeout=90)

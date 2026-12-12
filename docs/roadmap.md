@@ -1,6 +1,24 @@
-# Roadmap for supervised home monitoring
+# AmbientGuardian roadmap
 
-Start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
+**Current priority · M0, camera-free feasibility.** Start with the [handoff](handoff.md) for the latest checkpoint. The [architecture](architecture.md) describes the software that exists. The [deployment plan](deployment-proposal.md) records the target and detailed acceptance tests.
+
+## Deployment sequence
+
+| Milestone | Work and decision |
+| --- | --- |
+| M0 · Prove the two unknowns | Run the [installer lab](../android/m0test/) on the Portal and both Fires with permission. In parallel, measure three fixture streams with Portal inference, a phone viewer and archive writes. If a device blocks the installer, record the limitation and keep its current clock. |
+| M1 · Establish release identity | Prepare a [single signed Home APK](guardianclock-updates.md#release-contract). Demonstrate a same-key upgrade and rejection of the wrong package, signer and version before moving live sources. |
+| M2 · Remove routine ADB | Pair both Fires independently, enforce pinned private HTTPS and test a hub restart and revocation. |
+| M3 · Move the hub | Qualify a Portal-hosted dashboard and migrate an archive copy with a verified restore path. Preserve source identities, room aliases, history and consent. |
+| M4 · Rehearse maintenance | Roll out to one Fire at a time, then the Portal. Exercise cancellation, a coverage gap and a higher-version repair. |
+| M5 · Check recovery | Test power, delayed Wi-Fi, internet and Tailscale outages separately. A deliberate Stop persists. Require separate approval for reboot and any future camera resume behavior. |
+| M6 · Validate sustained use | Measure the combined 30-minute workload, then a seven-day fixture soak. Keep live windows explicitly agreed and bounded. Record results and exceptions before widening deployment. |
+
+Keep the current computer pilot available until the Android hub passes. First distribute work across Android devices if needed. Only move a measured bottleneck to an existing computer. [D1–D14 acceptance criteria](deployment-proposal.md#implementation-and-acceptance)
+
+## Monitoring validation
+
+Run this track alongside deployment work. Start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
 
 ## What the hardware trials establish
 
@@ -12,7 +30,7 @@ Start with a consented, observer-labelled pilot in **two adjacent rooms with one
 
 ### Portal clock and camera coexistence
 
-Earlier GuardianNode trials tested a different foreground app. The Portal supplied 10/10 fresh frames with GuardianNode's caregiver activity visible and zero in 15 polls after switching to the separate Day Clock. The integrated GuardianClock subsequently captured verified fixed-wide 1280 Ã— 720 frames behind its own clock face and restored the previous automatic framing on Stop. Use its caregiver preview to set up the pilot. Record the build, device, placement and route for each session. The original Day Clock remains the fallback. [Portal framing and shutdown](experiments.md#guardianclock-on-the-physical-portal-go) Â· [GuardianClock controls](../android/README.md#guardianclock-prototype)
+Earlier GuardianNode trials tested a different foreground app. The Portal supplied 10/10 fresh frames with GuardianNode's caregiver activity visible and zero in 15 polls after switching to the separate Day Clock. The integrated GuardianClock subsequently captured verified fixed-wide 1280 × 720 frames behind its own clock face and restored the previous automatic framing on Stop. Use its caregiver preview to set up the pilot. Record the build, device, placement and route for each session. The original Day Clock remains the fallback. [Portal framing and shutdown](experiments.md#guardianclock-on-the-physical-portal-go) · [GuardianClock controls](../android/README.md#guardianclock-prototype)
 
 ## Placement and room transitions
 
@@ -32,7 +50,7 @@ Then compare candidate stillness intervals with an observer's marks for sitting 
 
 Run candidate notifications silently first. Compare would-be notices with observer labels and record missed events, false notices per monitored hour, unknown coverage and delay. Review these with the caregiver before enabling a local notification. Agree on which observations warrant a check, the delay, quiet periods, repeat suppression, acknowledgement and who will review the event. Distinguish a device or coverage problem from a person-related notice. A notice should describe the observation, its room, time and freshness, and offer a human review action. A published camera fall-detection study found substantially worse performance and more false alarms in everyday footage than in simulations. Score ordinary activities and operating conditions before relying on any alerts. [Real-world camera validation study](https://homes.esat.kuleuven.be/~konijn/publications/2016/fallcam.pdf)
 
-Before an independent pilot, have a second operator reproduce Start, Back to the clock, Stop and fallback from a tested build. With capture active, exercise a link interruption and recovery on the intended route. In a separately arranged offline run, verify clock display, inference and any enabled local notices with internet access unavailable. Test restart and power loss separately. An older Portal alignment prototype left a session lock and camera grant after an abrupt reboot. Verify the selected build's actual recovery, clock time, camera release, prior permissions and Portal framing. Review the lighting, overlap and unknown-time results with the caregiver before extending duration or adding rooms. [Tested builds](https://github.com/qayshp/AmbientGuardian/actions) Â· [Android rollback](../android/README.md#stop-and-roll-back)
+Before an independent pilot, have a second operator reproduce Start, Back to the clock, Stop and fallback from a tested build. With capture active, exercise a link interruption and recovery on the intended route. In a separately arranged offline run, verify clock display, inference and any enabled local notices with internet access unavailable. Test restart and power loss separately. An older Portal alignment prototype left a session lock and camera grant after an abrupt reboot. Verify the selected build's actual recovery, clock time, camera release, prior permissions and Portal framing. Review the lighting, overlap and unknown-time results with the caregiver before extending duration or adding rooms. [Tested builds](https://github.com/qayshp/AmbientGuardian/actions) · [Android rollback](../android/README.md#stop-and-roll-back)
 
 ## Future clock prompts
 
