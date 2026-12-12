@@ -71,8 +71,19 @@
     </section>
     <section id="settings" hidden>
       <div class="section-title"><h1>Device settings</h1><button id="cancel">Back to overview</button></div>
-      <p>Assign a room to each camera. Excluding a device stops the hub from reading its feed. Use the camera controls on the device to stop capture.</p>
-      <form id="settings-form"><div id="editor"></div><button class="primary">Save settings</button></form>
+      <form id="settings-form">
+        <fieldset class="room-names">
+          <legend>Room names</legend>
+          <p class="sub">Renaming a room updates its name in earlier events.</p>
+          <div class="fields" id="room-editor"></div>
+          <button type="button" id="add-room">Add room</button>
+        </fieldset>
+        <h2>Devices</h2>
+        <p class="sub">To move a device, change its room assignment. Earlier events stay in the room where they happened.</p>
+        <p class="sub">Excluding a device stops the hub from reading its feed. Use the camera controls on the device to stop capture.</p>
+        <div id="editor"></div>
+        <button class="primary">Save settings</button>
+      </form>
       <section class="access" aria-labelledby="access-title">
         <h2 id="access-title">Dashboard access</h2>
         <p id="access-help"></p>

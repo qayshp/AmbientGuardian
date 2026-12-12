@@ -57,7 +57,12 @@ input:not([type="checkbox"]) { padding: .65rem .75rem; border: 1px solid #7c928a
 fieldset { min-width: 0; padding: 1.2rem; border: 1px solid var(--line); border-radius: .5rem; margin: 1.5rem 0; background: white; }
 legend { font-weight: 700; padding-inline: .4rem; }
 .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-.fields input { margin-top: .3rem; font-weight: 400; }
+.fields input, .fields select { margin-top: .3rem; font-weight: 400; }
+.fields select { padding: .65rem .75rem; border: 1px solid #7c928a; border-radius: .35rem; width: 100%; background: white; color: inherit; }
+.fields > label, .room-name { min-width: 0; }
+.room-name label { overflow-wrap: anywhere; }
+.room-names #room-editor { margin: .9rem 0; }
+.room-name button { margin-top: .45rem; }
 .enable { display: inline-flex; align-items: center; gap: .5rem; margin-top: .9rem; }
 input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal); }
 #views { display: flex; gap: 1.6rem; margin-bottom: 1.8rem; border-bottom: 1px solid var(--line); }

@@ -83,7 +83,7 @@ function reset() {
   el("individual-sightings").checked = false;
   el("key").value = "";
   el("key-file").value = "";
-  for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","notice","pair-message","passkey-message"]) text(id, "");
+  for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","room-editor","notice","pair-message","passkey-message"]) text(id, "");
   el("last-time").removeAttribute("datetime");
   auth = {...auth, authenticated: false, can_register: false};
   updateAccess();
@@ -109,8 +109,12 @@ function eventName(event) {
 function deviceLabel(event) {
   return latest.sources.find(source => source.id === event.source_id)?.label ?? event.label;
 }
+function roomLabel(id) {
+  const rooms = latest.rooms;
+  return rooms && Object.hasOwn(rooms, id) ? rooms[id] : id;
+}
 function eventDeviceCaption(event) {
-  return event.room + " · " + deviceLabel(event);
+  return roomLabel(event.room) + " · " + deviceLabel(event);
 }
 async function viewStill(event) {
   closePreview();
@@ -126,7 +130,7 @@ async function viewStill(event) {
     if (blob.type !== "image/jpeg") throw new Error();
     previewUrl = URL.createObjectURL(blob);
     el("preview-image").src = previewUrl;
-    el("preview-image").alt = "Event still from " + deviceLabel(event) + " in " + event.room;
+    el("preview-image").alt = "Event still from " + deviceLabel(event) + " in " + roomLabel(event.room);
     el("preview-image").hidden = false; text("preview-message", "");
   } catch (error) {
     if (version === previewVersion && [401, 403].includes(error.status)) { reset(); return; }
@@ -138,15 +142,19 @@ el("close-preview").addEventListener("click", () => {
   closePreview();
   [...el("events").querySelectorAll("button")].find(button => button.dataset.id === id)?.focus();
 });
+function knownRoomIds() {
+  return new Set([...Object.keys(latest.rooms || {}), ...latest.sources.map(s => s.room),
+    ...archiveRooms, ...(latest.events || []).map(e => e.room)]);
+}
 function updateRooms() {
-  const roomSelect = el("timeline-room");
-  const rooms = [...new Set([...latest.sources.map(s => s.room), ...archiveRooms,
-    ...(latest.events || []).map(e => e.room), ...(roomSelect.value ? [roomSelect.value] : [])])].sort((a,b) => a.localeCompare(b));
+  const roomSelect = el("timeline-room"), ids = knownRoomIds();
+  if (roomSelect.value) ids.add(roomSelect.value);
+  const rooms = Array.from(ids, id => [id, roomLabel(id)]).sort((a,b) => a[1].localeCompare(b[1]));
   const roomKey = JSON.stringify(rooms);
   if (roomSignature !== roomKey) {
     const previous = roomSelect.value;
-    roomSelect.replaceChildren(new Option("All rooms", ""), ...rooms.map(room => new Option(room, room)));
-    if (rooms.includes(previous)) roomSelect.value = previous;
+    roomSelect.replaceChildren(new Option("All rooms", ""), ...rooms.map(([id, name]) => new Option(name, id)));
+    if (ids.has(previous)) roomSelect.value = previous;
     roomSignature = roomKey;
   }
 }
@@ -317,7 +325,7 @@ function render() {
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
   const seen = latest.last_seen;
-  text("last-room", seen ? seen.room : "No sighting yet");
+  text("last-room", seen ? roomLabel(seen.room) : "No sighting yet");
   text("last-time", seen ? dateFormat.format(new Date(seen.at)) : "");
   if (seen) el("last-time").dateTime = seen.at;
   else el("last-time").removeAttribute("datetime");
@@ -337,7 +345,7 @@ function render() {
     if (!source.enabled) scene = "Excluded";
     else if (!lost && !expired && source.scene_supported === true) scene = "Reporting";
     else if (!lost && !expired && source.scene_supported === false) scene = "Unsupported by source";
-    rows.push([source.room, source.label, status, status === "unknown" ? detail : "", scene]);
+    rows.push([roomLabel(source.room), source.label, status, status === "unknown" ? detail : "", scene]);
   }
   const rowKey = JSON.stringify(rows);
   if (displayedRows !== rowKey) {
@@ -352,7 +360,7 @@ function render() {
     }));
   }
   const known = !lost && latest.current.room && freshRoom;
-  text("location", known ? latest.current.room : "Current location unknown");
+  text("location", known ? roomLabel(latest.current.room) : "Current location unknown");
   text("explanation", lost ? "Dashboard connection interrupted." :
     latest.current.room && !known ? "Waiting for fresh evidence." : latest.current.reason);
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
@@ -605,15 +613,54 @@ function stillsCaption() {
   return latest.history?.persistent ? "Save event stills on this hub for up to " + latest.history.retention_days + " days"
     : "Keep event stills in memory for this session";
 }
+function draftRooms() {
+  return [...el("room-editor").querySelectorAll("input")].map(input => [input.dataset.roomId, input.value.trim()]);
+}
+function updateAssignments() {
+  const rooms = draftRooms();
+  for (const select of el("editor").querySelectorAll('select[name="room"]')) {
+    const previous = select.value;
+    select.replaceChildren(new Option("Choose a room", ""), ...rooms.map(([id, name]) => new Option(name || "New room", id)));
+    select.value = rooms.some(([id]) => id === previous) ? previous : "";
+  }
+}
+function roomNameField(id, name) {
+  const row = element("div", "", "room-name");
+  field(row, "room-name", name ? "Rename " + name : "New room name", name);
+  const input = row.querySelector("input");
+  input.dataset.roomId = id;
+  if (!name) {
+    const remove = element("button", "Cancel adding");
+    remove.type = "button";
+    remove.addEventListener("click", () => {
+      row.remove();
+      updateAssignments();
+      el("add-room").focus();
+    });
+    row.append(remove);
+  }
+  el("room-editor").append(row);
+  return input;
+}
 function edit() {
   editorVersion = latest.settings_version;
+  el("room-editor").replaceChildren();
+  const rooms = Array.from(knownRoomIds(), id => [id, roomLabel(id)]).sort((a,b) => a[1].localeCompare(b[1]));
+  for (const [id, name] of rooms) roomNameField(id, name);
   el("editor").replaceChildren();
   for (const source of latest.sources) {
     const group = document.createElement("fieldset"), fields = element("div", "", "fields");
     group.dataset.id = source.id;
     group.append(element("legend", source.label), fields);
     field(fields, "label", "Device name", source.label);
-    field(fields, "room", "Room name", source.room);
+    const assignment = element("label", "Room assignment");
+    const select = document.createElement("select");
+    select.name = "room";
+    select.required = true;
+    for (const [id, name] of rooms) select.add(new Option(name, id));
+    select.value = source.room;
+    assignment.append(select);
+    fields.append(assignment);
     field(group, "enabled", "Include in pilot", source.enabled, "checkbox");
     if ("event_images" in source) field(group, "event_images", stillsCaption(), source.event_images, "checkbox");
     el("editor").append(group);
@@ -621,6 +668,12 @@ function edit() {
   text("notice", ""); text("passkey-message", ""); updateAccess(); show("settings");
 }
 el("settings-open").addEventListener("click", edit);
+el("room-editor").addEventListener("input", updateAssignments);
+el("add-room").addEventListener("click", () => {
+  const input = roomNameField(crypto.randomUUID(), "");
+  updateAssignments();
+  input.focus();
+});
 el("cancel").addEventListener("click", () => {
   text("notice", "");
   if (location.hash === "#settings") location.hash = "overview";
@@ -631,14 +684,15 @@ el("settings-form").addEventListener("submit", async event => {
   const id = session;
   const sources = [...el("editor").children].map(group => ({
     id: group.dataset.id, label: group.elements.label.value.trim(),
-    room: group.elements.room.value.trim(), enabled: group.elements.enabled.checked,
+    room: group.elements.room.value, enabled: group.elements.enabled.checked,
     ...(group.elements.event_images ? {event_images: group.elements.event_images.checked} : {})
   }));
   const button = event.submitter || el("settings-form").querySelector("button");
   button.disabled = true;
   try {
     const started = clock();
-    const data = await request("/api/settings", "POST", {sources, version: editorVersion});
+    const rooms = Object.fromEntries(draftRooms());
+    const data = await request("/api/settings", "POST", {sources, rooms, version: editorVersion});
     if (id !== session) return;
     clearTimeout(timer); ++session;
     latest = data; received = started; disconnected = false;
@@ -646,6 +700,6 @@ el("settings-form").addEventListener("submit", async event => {
   } catch (error) {
     if (id !== session) return;
     text("notice", error.status === 409 ? "Settings changed in another browser. Go back and reopen Device settings to review them." :
-      error.status === 400 ? "Check each device and room name, then try again." : "Could not confirm the save. Check the connection and reopen settings.");
+      error.status === 400 ? "Give each room a distinct name and check each device assignment." : "Could not confirm the save. Check the connection and reopen settings.");
   } finally { button.disabled = false; }
 });

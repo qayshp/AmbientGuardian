@@ -140,7 +140,8 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([s["room"] for s in state["sources"]], ["West room", "East room"])
         self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=doc)[0], 409)
         saved = json.loads(self.path.read_text())
-        self.assertEqual(saved, {"sources": [dict(s, event_images=False) for s in doc["sources"]]})
+        self.assertEqual(saved["sources"], [dict(s, event_images=False) for s in doc["sources"]])
+        self.assertEqual(saved["rooms"], {name: name for name in ("Room A", "Room B", "West room", "East room")})
         for invalid in ({"sources": []}, {"sources": [doc["sources"][0], doc["sources"][0]]},
                         {"sources": doc["sources"], "extra": True}):
             self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=invalid)[0], 400)
@@ -163,6 +164,58 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(restarted["sources"], state["sources"])
         self.assertIsNone(restarted["last_seen"])
         self.assertIsNone(restarted["current"]["room"])
+
+    def test_room_registry_rename_and_device_move_survive_restart(self):
+        history = self.path.with_suffix(".sqlite3")
+        dashboard = Dashboard(self.sources, self.path, False, history_path=history)
+        self.addCleanup(dashboard.state.close)
+        self.server.dashboard = dashboard
+
+        def detect(sequence):
+            result = dict(fixture_observation(sequence), age_upper_ms=0)
+            poll_round, revisions = dashboard.state.begin_round({"left", "right"})
+            dashboard.state.observe("left", result, generation=revisions["left"], poll_round=poll_round)
+            dashboard.state.observe("right", dict(result, person_visible=False), generation=revisions["right"],
+                                    poll_round=poll_round)
+            return dashboard.snapshot()["events"][0]
+
+        original = detect(1)
+        self.assertEqual(original["room"], "Room A")
+        old_version = dashboard.snapshot()["settings_version"]
+        sources = [{key: source[key] for key in ("id", "label", "room", "enabled", "event_images")}
+                   for source in dashboard.snapshot()["sources"]]
+        rename = {"sources": sources, "version": old_version, "rooms": {"Room A": "Workshop", "new-room": "Studio"}}
+        code, _, body = self.request("POST", "/api/settings", token=self.token, data=rename)
+        self.assertEqual(code, 200)
+        renamed = json.loads(body)
+        self.assertEqual(renamed["rooms"]["Room A"], "Workshop")
+        self.assertEqual(renamed["last_seen"]["room"], "Room A")
+        self.assertEqual(renamed["events"], [original])
+        self.assertNotEqual(renamed["settings_version"], old_version)
+        self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=rename)[0], 409)
+
+        move_sources = [{**sources[0], "room": "new-room"}, sources[1]]
+        moved = dashboard.set_settings({"sources": move_sources, "rooms": {}})
+        self.assertEqual(moved["rooms"], renamed["rooms"])
+        self.assertEqual(moved["last_seen"]["room"], "Room A")
+        later = detect(2)
+        self.assertEqual(later["room"], "new-room")
+        for url, event in (("/api/events?room=Room+A", original), ("/api/events?room=new-room", later)):
+            code, _, data = self.request("GET", url, token=self.token)
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(data)["events"], [event])
+        invalid = [
+            {"sources": sources, "rooms": {"Room B": "Workshop"}},
+            {"sources": [{**sources[0], "room": "missing"}, sources[1]], "rooms": {}},
+            {"sources": sources, "rooms": []},
+        ]
+        for document in invalid:
+            self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=document)[0], 400)
+
+        restored = Dashboard(self.sources, self.path, False, history_path=history)
+        self.addCleanup(restored.state.close)
+        self.assertEqual(restored.snapshot()["rooms"], renamed["rooms"])
+        self.assertEqual(restored.snapshot()["events"], [later, original])
 
     def test_reconfiguration_cannot_publish_an_inflight_old_reading(self):
         entered, release, stop = threading.Event(), threading.Event(), threading.Event()

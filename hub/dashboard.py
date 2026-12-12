@@ -13,6 +13,7 @@ import sqlite3
 import tempfile
 import threading
 import time
+import unicodedata
 from urllib.parse import parse_qsl, urlsplit
 
 from .core import Camera, SourceError
@@ -80,7 +81,7 @@ def check_token(value):
 def settings_from_document(document, ids):
     if not isinstance(document, dict) or not isinstance(document.get("sources"), list):
         raise ValueError("A settings document must contain a sources list.")
-    if set(document) - {"sources", "version"}:
+    if set(document) - {"sources", "version", "rooms"}:
         raise ValueError("Unexpected settings field.")
     result = {}
     for entry in document["sources"]:
@@ -93,8 +94,24 @@ def settings_from_document(document, ids):
     return validate_settings(result, ids)
 
 
-def write_settings(path, settings):
-    data = {"sources": [{"id": key, **entry} for key, entry in settings.items()]}
+def room_names(document):
+    rooms = document.get("rooms", {})
+    if not isinstance(rooms, dict):
+        raise ValueError("Room names must be keyed by stable room IDs.")
+    return {room_text(key, is_id=True): room_text(name) for key, name in rooms.items()}
+
+
+def room_text(value, *, is_id=False):
+    if not isinstance(value, str) or any(unicodedata.category(c).startswith("C") for c in value):
+        raise ValueError("Room IDs and names must be printable text.")
+    trimmed = value.strip()
+    if not 1 <= len(trimmed) <= 64 or (is_id and trimmed != value):
+        raise ValueError("Room IDs and names must contain 1 to 64 characters.")
+    return trimmed
+
+
+def write_settings(path, settings, rooms):
+    data = {"sources": [{"id": key, **entry} for key, entry in settings.items()], "rooms": rooms}
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     f = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
     tmp = Path(f.name)
@@ -121,34 +138,62 @@ class Dashboard:
         self.demo = demo
         self.lock = threading.RLock()
         self.image_workers = {}
+        document = {}
         if self.path.exists():
-            initial = settings_from_document(json.loads(self.path.read_text(encoding="utf-8-sig")), self.ids)
+            document = json.loads(self.path.read_text(encoding="utf-8-sig"))
+            initial = settings_from_document(document, self.ids)
         else:
             initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2,
                               "event_images": demo}
                        for i, name in enumerate(self.ids)}
         self.settings = initial
+        self.rooms = {item["room"]: item["room"] for item in initial.values()} | room_names(document)
         self.state = RoomState(initial, history_path=private_path(history_path) if history_path is not None else None)
-        self.version = self.revision(initial)
+        # Discover legacy rooms that only exist in history once per startup.
+        # Events created by the running hub always refer to a configured room.
+        for room in self.state.event_page()["rooms"]:
+            self.rooms.setdefault(room, room)
+        self.version = self.revision(initial, self.rooms)
 
     @staticmethod
-    def revision(settings):
-        return hashlib.sha256(json.dumps(settings, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+    def revision(settings, rooms):
+        encoded = json.dumps({"sources": settings, "rooms": rooms}, sort_keys=True, ensure_ascii=True).encode()
+        return hashlib.sha256(encoded).hexdigest()
 
     def snapshot(self):
         with self.lock:
-            return {**self.state.snapshot(), "demo": self.demo, "settings_version": self.version}
+            return {**self.state.snapshot(), "rooms": dict(self.rooms), "demo": self.demo,
+                    "settings_version": self.version}
 
     def set_settings(self, document):
         settings = settings_from_document(document, self.ids)
+        labels = room_names(document)
         with self.lock:
             if "version" in document and document["version"] != self.version:
                 raise VersionConflict
-            self.state.prepare_settings(settings)
-            write_settings(self.path, settings)
-            self.state.configure(settings)
+            rooms = self.rooms | labels
+            ids_by_name = {name: key for key, name in rooms.items()}
+            if len(ids_by_name) != len(rooms):
+                raise ValueError("Room names must be unique.")
+            for source in settings.values():
+                room = source["room"]
+                if room in rooms:
+                    continue
+                if "rooms" in document:
+                    raise ValueError("Every device must be assigned to a configured room.")
+                # Legacy clients submit a name as their assignment and can add
+                # rooms the same way they did before room IDs were editable.
+                source["room"] = ids_by_name.get(room, room)
+                rooms.setdefault(source["room"], room)
+            sources_changed = settings != self.settings
+            if sources_changed:
+                self.state.prepare_settings(settings)
+            write_settings(self.path, settings, rooms)
+            if sources_changed:
+                self.state.configure(settings)
             self.settings = settings
-            self.version = self.revision(settings)
+            self.rooms = rooms
+            self.version = self.revision(settings, rooms)
             return self.snapshot()
 
     def sample(self, source, cameras, revision, poll_round, stop):
@@ -438,7 +483,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.json_reply(409, {"error": "Settings changed. Reload the settings before saving."})
         except (ValueError, RecursionError):
             self.json_reply(400, {"error": "Invalid authentication document." if auth_route else
-                                "Invalid settings. Include every known source with a label, room and enabled flag."})
+                                "Invalid settings. Check the device assignments and use distinct, printable room names."})
         except (OSError, sqlite3.Error):
             self.json_reply(503 if auth_route else 500, {"error": "Private passkey storage is unavailable." if auth_route
                                                         else "Settings could not be saved."})
