@@ -13,9 +13,33 @@ Start with a manual **Check for updates**. Offer periodic checks only by opt-in 
 | Install a GitHub build without ADB after setup | On-device download and user-confirmed installation, independent of the hub. |
 | Install with nobody in the room | Outside this first version. Test managed-device capabilities separately only if the owner wants unattended installation. |
 | Restart monitoring without ADB | A separate pairing and transport change below. It must work before moving a live source to the release build. |
-| Turn off personal computers during monitoring | Requires moving GuardianHub, inference and the archive to an always-on local host. The Portal lab has yet to demonstrate all three roles together. |
+| Turn off personal computers during monitoring | Target the Portal Go for GuardianHub, inference, the web dashboard and history. Qualify the combined workload before moving the live archive. |
 
 A direct download in the device browser is the simplest first experiment. Obtainium adds release selection and an expected signing certificate without giving a camera app installer privileges. If either OEM blocks the installer or the updater cannot run reliably, keep the current clock in service. A custom installer would face the same Android policy. Only build one if we need a dedicated caregiver interface or stricter release selection after proving the install path.
+
+## Preferred deployment on Android
+
+The target is routine operation with **only the three Android devices and the home network**. GitHub builds releases. The updater on each Android device obtains them when requested. Monitoring must still work with internet access blocked. A phone or laptop is an optional dashboard viewer and can disconnect at any time.
+
+| Device | Proposed work |
+| --- | --- |
+| Both Fire tablets | Display the clock, capture when enabled, detect motion and light changes locally, and serve fresh frames to the paired Portal over private HTTPS. |
+| Portal Go | Keep its own clock and camera controls responsive. Process its own feed and both Fire feeds, combine room evidence, serve the dashboard and maintain the local event archive. |
+| Each device | Check for signed updates independently. Update the Portal last in a compatible rollout. A Portal restart interrupts the household dashboard and central detection, so plan that gap separately. |
+
+Make the hub an optional role of the Android release. Keep inference and storage work off the clock UI thread. Isolate a slow or disconnected source, discard stale work and show unknown coverage when fresh evidence runs out. Keep the Fire clocks and their local Stop controls available even when the Portal is offline. A shared power or network outage still interrupts monitoring. Do not imply that missing events can be recovered from the brief source journals.
+
+Reuse the [web interface](../hub/web/) and test the Android implementation against the existing dashboard API. The [Python server](../hub/dashboard.py) currently accepts loopback connections and [passkeys](../hub/viewer_auth.py) use `localhost`. For a phone browser, plan a stable, trusted private HTTPS address, authenticated pairing and new passkey enrollment for that address. Keep the camera endpoints separate. Verify that a paired phone can open the timeline without ADB or a desktop tunnel and that an unpaired viewer cannot read it.
+
+Keep a single authoritative archive on the Portal in app-private storage. Preserve the 15-day target, individual observations, room IDs, aliases and per-device still consent. Measure free space and bytes per day before committing to a still retention period. The [desktop policy](../hub/history.py) allows up to 10 GiB, about 683 MiB per day over 15 days. The [Portal snapshot](hardware.md) had about 13 GiB free. Reserve space for Android and upgrades, evict older stills before events under pressure and show the actual date range. Rehearse migration on a copy, compare event IDs and still references, and retain the original privately until the handover is verified.
+
+### Deciding whether the Portal can carry the workload
+
+In [separate one-minute trials](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence) the Portal returned 30 of 30 usable results on its own feed, then 30 of 30 per Fire over a computer relay with its own camera off. Those results justify trying the combined workload. They do not measure it.
+
+1. Start with three timed public fixture streams, the dashboard open on a phone and archive writes enabled. Test slow and disconnected peers. Verify that the clock advances and stale evidence expires.
+2. After an attended trial is agreed, repeat for 30 minutes with all three live inputs at a two-second cadence, no ADB and no desktop services. Record fresh results and gaps per source, clock ticks, dashboard response, memory, thermal behavior and archive growth. Repeat with internet access blocked. Require a fresh result from every healthy source in each ten-second window and report individual missed two-second checks separately.
+3. If processing falls behind, first test distributing detection to the Fires while the Portal retains the dashboard and history. If storage is the constraint, measure a smaller still budget separately. Validate the chosen design over multiple days, including an approved restart and recovery. Only then consider moving the specific workload that cannot meet the target to an existing local computer. No new hardware is assumed.
 
 ## Why the current builds need a transition
 
@@ -64,9 +88,9 @@ Implement this independently from release delivery. Keep the hub local and the v
 
 ## Optional local distribution
 
-If the clocks must never contact GitHub, a dedicated local host can cache the same signed APKs. A phone can also import the verified file to that cache. Keep the last good version available during internet outages. The client must authenticate the host, verify package identity and signer independently and require a higher version. Use a dedicated camera-free client only if the existing updater cannot enforce those requirements. Never dismiss a TLS warning to enroll a device.
+If the clocks must never contact GitHub, first try a local APK cache on the Portal populated by verified file transfer from a phone. Keep the last good version available during internet outages. The client must authenticate the host, verify package identity and signer independently and require a higher version. Use a dedicated camera-free client only if the existing updater cannot enforce those requirements. Never dismiss a TLS warning to enroll a device.
 
-Keep hub upgrades independent. The first version leaves hub deployment manual. Before any automatic deployment, publish a separately authenticated bundle with a signed manifest covering the exact hub bytes, dependency hashes, protocol version, source commit and release number. Pin its verification key independently of GitHub. Prepare and test the new environment while the old hub runs. Back up and restore-test the archive, settings, viewer credentials and passkeys privately. Change versions only inside a maintenance window, check the running commit and polling health, and restore the old service on failure. Hold failed releases for explicit retry. An Android signature covers only the APK.
+The Android hub role updates with its signed APK. If a computer-hosted Python hub is needed as a fallback, keep its deployment manual initially. Before automating it, publish a separately authenticated bundle with a signed manifest covering the exact hub bytes, dependency hashes, protocol version, source commit and release number. Pin its verification key independently of GitHub. Prepare and test the new environment while the old hub runs. Back up and restore-test the archive, settings, viewer credentials and passkeys privately. Change versions only inside a maintenance window, check the running commit and polling health, and restore the old service on failure. Hold failed releases for explicit retry. An Android signature covers only the APK.
 
 ## Evidence before a device trial
 
