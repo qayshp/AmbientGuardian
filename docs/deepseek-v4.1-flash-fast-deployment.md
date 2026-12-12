@@ -10,7 +10,8 @@ This document is the design behind the [deployment roadmap](deepseek-v4.1-flash-
 | --- | --- |
 | Release | A Git tag `vX.Y.Z` and the signed files built from it. |
 | Build | The GitHub job that compiles the APKs and runs checks. |
-| Sign | The hub job that adds the release signature and publishes the files. |
+| Sign | The GitHub job that adds the release signature and publishes the files. |
+| Sync | The hub timer that downloads, verifies, stages and deploys a release. |
 | Stage | Copy the signed files to the hub update directory. |
 | Deploy | Stop the hub, switch to the new release, start it and check health. |
 | Offer | The device sees a new version in GuardianUpdater. |
@@ -29,14 +30,14 @@ The devices do not share a usable app store.
 | Amazon Appstore, public listing | No | The app would be public. Review is required. The Portal has no Amazon Appstore. |
 | Amazon Live App Testing | No | It supports Fire devices. It sends invitations to testers. It needs an app listing and review. It is a test channel for an app that will go live, not a permanent private deployment. It does not cover the Portal. |
 | Meta Portal store | No | Meta does not offer a public store for Portal apps. Installation is by ADB. |
-| F-Droid | No | It needs public source and a reproducible build. The repository is private. The clock uses a Portal SDK. |
-| Obtainium | Partial | It can track GitHub releases, including a private repository with a token. It still needs a token on the device or a public release repository. It cannot install silently. It cannot help the Portal if in-app install is blocked. |
+| F-Droid | No | It needs a reproducible build from free software only. The source is public, so source is not the blocker. The clock uses a Portal SDK, and the build is not reproducible today. |
+| Obtainium | Partial | It can track the public GitHub releases with no token. It cannot install silently. It cannot help the Portal if in-app install is blocked. It is a fallback for the Fires only. |
 | Device owner or MDM | No | It needs provisioning and a factory reset. Fire and Portal do not support standard Android Enterprise. The project rejects device owner. |
 | Amazon Appstore Beta Hub | No | It is for Fire TV testers, not Fire tablets or Portal. |
 
-Conclusion: no store gives private, automatic, multi-vendor deployment on these devices. The practical intermediary is the hub computer plus a small updater app. The updater is the intermediary app. The hub is the private store for the household.
+Conclusion: no store gives automatic deployment across both vendors on these devices without making the app public. The practical intermediary is the hub computer plus a small updater app. The updater is the intermediary app. The hub update server is the household store, and it stays on the LAN.
 
-If the user accepts public APKs, a public release-only repository plus Obtainium is the lowest-code fallback. It removes the custom updater but keeps the one tap and does not cover the Portal. This proposal does not choose it.
+The repository is public, so the release files are public. That does not weaken the update path: the system installer accepts only a build signed with the release key. Obtainium can track the public releases with no token. It is the lowest-code fallback for the Fires. It removes the custom updater but keeps the one tap, and it does not cover the Portal. This proposal does not choose it.
 
 ## 3. Architecture
 
@@ -44,12 +45,16 @@ If the user accepts public APKs, a public release-only repository plus Obtainium
 Git tag v0.2.0
       |
       v
-GitHub-hosted job: build unsigned clock + node APKs, run tests
-      |  private artifact
+GitHub-hosted build job: build unsigned clock + node APKs, run tests
+      |  workflow artifact
       v
-Self-hosted job on the hub: verify, sign, verify signature, publish
-      |                                   |
-      |                                   +--> GitHub Release (private assets)
+GitHub-hosted sign job: environment `release`, required reviewer
+      |  sign, verify the signer, publish
+      +--> GitHub Release (public APKs, SHA256SUMS, update.json)
+      |
+      v
+guardian-sync.timer on the hub: poll, verify, stage, deploy, health check
+      |
       v
 Hub update directory (stable/)
       |
@@ -93,7 +98,8 @@ Components:
 | Component | Runs on | Job |
 | --- | --- | --- |
 | `release.yml` build job | GitHub-hosted runner | Build unsigned APKs from the tag. Run tests. Upload artifacts. |
-| `release.yml` deploy job | Self-hosted runner on the hub | Verify artifacts. Sign. Publish. Stage. Deploy the hub. |
+| `release.yml` sign job | GitHub-hosted runner in the `release` environment | Verify artifacts. Sign. Verify the signature. Publish the GitHub Release. |
+| `guardian-sync.timer` | Hub | Poll the public release. Verify the checksums and the signer. Stage, deploy and health-check. Roll back on failure. |
 | `guardian-dashboard.service` | Hub | Dashboard and inference. Loopback only. Polls direct device links. |
 | `guardian-updates.service` | Hub | Serve `update.json` and APKs on the LAN with TLS. |
 | `GuardianUpdater` | Each Android device | Check, download, verify and start the installer. |
@@ -121,26 +127,37 @@ Examples: `v0.2.0` gives 2,000. `v0.2.1` gives 2,001. `v1.0.0` gives 1,000,000.
 
 Limits: major 0 to 2099, minor 0 to 999, patch 0 to 999. The result must be at or below 2,100,000,000. The build checks the final value. It fails if the tag does not match the pattern.
 
-The current debug builds use `versionCode 1`. The first signed release is higher. A debug build cannot update a release build because the signer differs. This is intended. The first signed release needs one uninstall on each device. See section 10.3.
+The current debug builds use `versionCode 1`. The first signed release is higher. A debug build cannot update a release build because the signer differs. This is intended. The first signed release needs one uninstall on each device. See section 11.3.
 
 ### 4.3 Release key
 
 - Generate one RSA 4096-bit key with a 25-year validity.
 - Use one alias, for example `ambientguardian-release`.
-- Keep the keystore on the hub at `/etc/ambientguardian/release.jks`, mode 600, owned by `guardian-deploy`.
-- Keep two offline backups. One stays in the house. One stays outside the house.
-- Do not put the keystore or its passwords in Git, in chat or in logs.
+- Build the keystore once on an offline machine.
+- Store it as a base64 value in the GitHub Environment secret `AG_KEYSTORE_B64`. The environment is `release`.
+- Store the store password and the key password in the same environment as `AG_KS_PASS` and `AG_KEY_PASS`.
+- Keep two offline backups of the keystore and its passwords. One stays in the house. One stays outside the house.
+- Do not put the keystore or its passwords in Git, in chat, in a workflow file or in logs.
 - Record the certificate SHA-256 in this document when the key is created. The digest is public. GuardianUpdater pins it.
-- Test a restore before the first release. A lost key means an uninstall and a new pairing on every device.
+- Test a restore from the offline backup before the first release. A lost key means an uninstall and a new pairing on every device.
+- Check that the secret reaches only the sign job. A job must name the environment to read it.
 
 ~~~sh
 keytool -genkeypair -keystore release.jks -alias ambientguardian-release \
   -keyalg RSA -keysize 4096 -validity 9125 -dname "CN=AmbientGuardian Release"
 ~~~
 
+Encode the file as base64. Paste the value into the secret. Delete the local file.
+
 Keep one copy of the certificate digest in the repository and one in the updater source. CI compares them. The digest is public.
 
-If the team chooses the fallback (sign on GitHub), use an environment secret with required reviewers. The key then lives in GitHub. This is simpler but weaker. The target design keeps it on the hub.
+Why the key lives in GitHub:
+
+- A self-hosted runner on a public repository is unsafe. Anyone who can get a workflow onto the runner can read its files, and the runner can reach the key.
+- The key is available only to a job that names the protected environment and passes its rules.
+- The GitHub-hosted machine is disposable. It is destroyed after the job.
+
+Limit: a GitHub account or organization compromise is now part of the key risk. Controls: 2FA, tag protection, required reviewers, prevent self-review and an environment limited to `v*` tags. The offline backups are the recovery path if the secret is lost or exposed. Rotate the key if it is exposed. See section 9.
 
 Key rotation is a migration, not a routine step. The updater pins the release key. A new key needs a new updater signed by the old key, or a manual install on every device. Plan it before it is urgent.
 
@@ -149,25 +166,26 @@ Key rotation is a migration, not a routine step. The updater pins the release ke
 1. The build job checks out the tag. It sets `-PversionCode` and `-PversionName`.
 2. It runs `:clock:assembleRelease`, `:node:assembleRelease` and `:updater:assembleRelease` with no signing config. The APKs are unsigned.
 3. It runs unit tests and lint. It records the SHA-256 of each unsigned APK in `build-info.json`.
-4. It uploads the unsigned APKs and `build-info.json` as a private artifact with a 7-day retention.
-5. The deploy job downloads the artifact. It checks the SHA-256 values.
-6. It aligns and signs each of the three APKs with `zipalign` and `apksigner`.
-7. It runs `apksigner verify --print-certs`. It stops if the signer digest is not the pinned digest.
-8. It computes the signed SHA-256 values.
-9. It writes `update.json` and `SHA256SUMS`.
-10. It stages the files in the hub update directory.
-11. It creates the GitHub Release and uploads the three signed APKs, `SHA256SUMS` and `update.json`.
-12. It deploys the hub code and checks health.
+4. It uploads the unsigned APKs and `build-info.json` as a workflow artifact with a 7-day retention.
+5. The sign job names the `release` environment. It waits for the required reviewer.
+6. It downloads the artifact. It checks the SHA-256 values.
+7. It decodes the keystore from the secret to a temporary file.
+8. It aligns and signs each of the three APKs with `zipalign` and `apksigner`.
+9. It runs `apksigner verify --print-certs`. It stops if the signer digest is not the pinned digest.
+10. It computes the signed SHA-256 values.
+11. It writes `update.json` and `SHA256SUMS`.
+12. It creates the GitHub Release and uploads the three signed APKs, `SHA256SUMS` and `update.json`.
+13. It deletes the keystore and any password file in an `always()` step.
 
-Use `--ks-pass env:AG_KS_PASS` and `--key-pass env:AG_KEY_PASS`. Set the variables from a mode-600 file. Do not put a password on the command line. Clear temporary files in a `trap`.
+Use `--ks-pass env:AG_KS_PASS` and `--key-pass env:AG_KEY_PASS`. Do not put a password on the command line. Clear temporary files in a `trap` or an `always()` step.
 
-Why sign on the hub:
+The hub is not part of this job:
 
-- The release key stays in the house.
-- A GitHub account compromise does not give the key.
-- The same job that signs also stages and deploys, so one approval covers the release.
+- The hub can be off or asleep when a release is published.
+- The sign job needs no access to the household network.
+- The hub picks up the release on its next sync. No host needs to be online at publish time.
 
-Limit: the hub must be online to publish a release. The build artifact can wait, but a rerun is needed if it expires. This is acceptable for a household system.
+Limit: the release files are public. Anyone can download them. Only a build signed with the release key installs as an update. Do not put household data in a release note, a file name or an asset.
 
 ### 4.5 Update manifest
 
@@ -243,7 +261,7 @@ Trigger:
 Permissions:
 
 - Build job: `contents: read`.
-- Deploy job: `contents: write` for the release, `actions: read` for the artifact.
+- Sign job: `contents: write` for the release.
 - No `id-token` unless attestations are used.
 
 Build job steps:
@@ -256,27 +274,29 @@ Build job steps:
 6. Write `build-info.json` with tag, commit, version and SHA-256.
 7. Upload the artifact.
 
-Deploy job steps:
+Sign job steps:
 
-1. Run on `[self-hosted, guardianhub]`.
-2. Use a GitHub Environment `hub-production` if the plan supports it. Otherwise use a separate manual `workflow_dispatch` after the tag build.
+1. Run on `ubuntu-latest`.
+2. Set `environment: release`. The job waits for the required reviewer.
 3. Download the artifact.
 4. Verify the SHA-256 and the tag.
-5. Sign and verify.
-6. Stage the update files.
+5. Decode the keystore. Sign and verify.
+6. Write `update.json` and `SHA256SUMS`.
 7. Create the release and upload the signed files with `gh release create`.
-8. Deploy the hub with the deploy script.
-9. Check `/healthz`.
-10. Roll back on failure.
+8. Delete the keystore in an `always()` step.
 
-Concurrency: one deploy at a time. Use `concurrency: group: deploy, cancel-in-progress: false`.
+The hub is not a workflow runner. It runs `guardian-sync` (section 6.6).
+
+Concurrency: one sign job at a time. Use `concurrency: group: release, cancel-in-progress: false`.
 
 Approval:
 
-- The GitHub Free plan does not offer environment protection on private repositories. Check the plan first.
-- If environments are available, add required reviewers and prevent self-review.
-- If not, use a second manual `workflow_dispatch` for deploy. The tag build is automatic. The deploy is a separate click.
+- The repository is public. On GitHub Free, environments, environment secrets, required reviewers and prevent self-review work on public repositories. They do not work on private repositories on Free.
+- In Settings > Environments, create `release`. Add a required reviewer and turn on prevent self-review.
+- Limit deployment branches and tags to `v*`. A branch or a pull request cannot sign.
 - Do not deploy every green build. A release is a decision.
+- If the settings page does not offer required reviewers, do not put the key in GitHub. Sign on an offline machine and upload the files by hand.
+- Do not rely on a manual second dispatch. The environment approval is the gate. The hub sync is automatic after the release.
 
 Failure handling:
 
@@ -284,16 +304,19 @@ Failure handling:
 - Sign fails: no release, no stage.
 - Stage fails: the previous update directory stays.
 - Hub health fails: restore the previous release and report failure.
-- Release upload fails: the hub update directory can still serve the release. Retry the upload. Do not mark the release complete until both are done.
+- Release upload fails: retry the sign job. Do not mark the release complete until the assets are present.
+- Hub sync fails: the old hub release keeps running. The timer retries. No partial deploy.
 
 Supply chain:
 
 - Protect the tag and the default branch where the plan allows.
 - Require review for changes to `.github/workflows/`.
-- Prefer a reusable deploy workflow on the protected default branch, or a fixed hub-side script with a recorded hash. The tag job passes only the tag and the artifact. A tag cannot change the key-reading step.
-- The deploy job runs on the hub and can read the key. Review the tagged workflow before approval.
-- If runner groups are available, limit this runner to the release workflow. Otherwise, do not use the runner for pull requests.
-- The build job runs on GitHub-hosted runners. It has no access to the hub key.
+- A pull request from a fork cannot read an environment secret. It can run the build job only, which has no secret and `contents: read`.
+- The environment is limited to `v*` tags. A branch cannot sign.
+- The sign job reads the key only after the approval. Read the workflow diff before you approve.
+- Prefer a reusable sign workflow on the protected default branch. The tag job passes only the tag and the artifact.
+- The build job has no access to the release key.
+- Do not add a self-hosted runner. The repository is public.
 
 ## 6. Hub computer
 
@@ -310,7 +333,7 @@ Supply chain:
 
 ```
 guardian          # runs the hub and update server
-guardian-deploy   # runs the self-hosted runner, owns the key
+guardian-deploy   # runs the sync timer and the deploy script
 ```
 
 ```
@@ -318,9 +341,9 @@ guardian-deploy   # runs the self-hosted runner, owns the key
 /srv/ambientguardian/app -> releases/hub/<tag>
 /srv/ambientguardian/updates/stable/       # update.json, signed APKs
 /srv/ambientguardian/updates/previous/     # last good set
+/srv/ambientguardian/staging/              # downloaded release files, cleared after a deploy
 /etc/ambientguardian/nodes.json            # source config
 /etc/ambientguardian/settings.json         # device names, rooms and pilot inclusion
-/etc/ambientguardian/release.jks           # release key, mode 600
 /etc/ambientguardian/tls/                  # update server certificate and key
 /var/lib/ambientguardian/history.sqlite3   # archive
 ```
@@ -333,7 +356,7 @@ Use a per-release virtual environment. A dependency change must not break the ru
 
 `guardian-dashboard.service`:
 
-This service runs `hub.dashboard`. The terminal runner is `hub.guardianhub`; it is not the service.
+This service runs `hub.dashboard`. The terminal client is `hub.guardianhub`; it is not the service.
 
 - Runs `python -m hub.dashboard --config /etc/ambientguardian/nodes.json --settings /etc/ambientguardian/settings.json --viewer-token-file /etc/ambientguardian/viewer-key --history /var/lib/ambientguardian/history.sqlite3`.
 - Binds the dashboard to `127.0.0.1:8765`. Keep it on localhost. The passkey setup uses `rp_id=localhost`; a new hostname would invalidate passkeys.
@@ -352,12 +375,25 @@ This service runs `hub.dashboard`. The terminal runner is `hub.guardianhub`; it 
 - Runs as `guardian`.
 - Does not expose the dashboard.
 
+`guardian-sync.service` and `guardian-sync.timer`:
+
+- Run as `guardian-deploy`.
+- The timer starts the service 5 minutes after boot and every 15 minutes after that. Set `Persistent=true`.
+- The service runs one sync script. The script asks the GitHub API for the newest published release.
+- It downloads the asset files and the tag source archive over public HTTPS. It needs no GitHub token.
+- It checks the tag, the SHA-256 values and the signer digest before it stages anything.
+- It refuses a release older than the running one.
+- It calls the deploy script when the release is new and valid.
+- It records the last result in `/var/lib/ambientguardian/sync.json` for the operator.
+- It has no listening port.
+
 Firewall:
 
 - Allow 18780 from the LAN or Tailscale only.
 - Do not allow 8765 from the LAN.
 - Allow SSH from the admin VLAN or Tailscale only.
-- Allow the runner's outbound HTTPS.
+- Allow outbound HTTPS from the sync service to `api.github.com`, `github.com` and the release asset host.
+- No inbound port for GitHub. No runner.
 
 ### 6.4 Health endpoint
 
@@ -376,7 +412,7 @@ Steps:
 1. Check the tag and the current release.
 2. Back up the archive to a private path outside the checkout. Use the SQLite backup API or the `sqlite3` CLI.
 3. Stop `guardian-dashboard.service`.
-4. Copy the tagged source to `/srv/ambientguardian/releases/hub/<tag>/`. Copy only tracked files. Exclude `.git`, `.private`, `runs` and local data.
+4. Download the tag source archive from the public repository. Copy only tracked files to `/srv/ambientguardian/releases/hub/<tag>/`. Exclude `.git`, `.private`, `runs` and local data.
 5. Create the per-release venv and install the pinned requirements.
 6. Switch the `/srv/ambientguardian/app` symlink.
 7. Start `guardian-dashboard.service`.
@@ -387,23 +423,22 @@ Steps:
 
 The update server is not restarted for a hub code deploy. It serves the staged APKs. A release that changes the archive schema needs a migration and a backup. Do not deploy it unattended.
 
-### 6.6 Why the hub runs the runner
+### 6.6 Why the hub syncs instead of running a runner
 
-- No inbound SSH from GitHub.
-- No public endpoint.
-- The runner pulls jobs over HTTPS.
-- The key stays on the hub.
-- The same job can stage files and restart services.
+- The repository is public. GitHub does not recommend self-hosted runners on public repositories. Anyone who can get a workflow onto the runner can run code there. That code can read the key and the household network.
+- The hub needs no inbound connection, no runner and no GitHub credential.
+- The hub pulls public files over HTTPS. The release is public, so it needs no token.
+- The signature check is the trust gate. The hub verifies the checksums and the signer digest before it stages a file.
 
-Runner hardening:
+Sync hardening:
 
-- Private repository only.
 - Dedicated `guardian-deploy` user.
-- Do not run pull-request workflows on this runner.
-- Keep the runner and OS patched.
-- The build job has no access to the keystore. The deploy job does.
-- If runner groups are available, limit access to the release workflow.
-- Give `guardian-deploy` a narrow sudoers rule for the hub service restart. Do not give the runner full sudo.
+- The script reads only the release assets and the tag archive.
+- It checks the tag, the checksums and the signer digest before staging.
+- It rejects a release that is older than the running one.
+- A narrow sudoers rule for the symlink switch and the service restart. No full sudo.
+- The timer retries. A failed sync leaves the running release in place.
+- Keep the last two releases for rollback.
 
 ## 7. Frame transport without recurring ADB
 
@@ -444,7 +479,7 @@ Hub side:
 - The bearer token comes from an environment variable named in the config.
 - The hub treats the pinned certificate as the device identity. The IP is only the current address.
 - A local Python test accepted a self-signed `CA:FALSE` certificate as the trust anchor with `CERT_REQUIRED`. If a target OpenSSL build rejects it, complete the handshake with `CERT_NONE` and compare `connection.sock.getpeercert(binary_form=True)` with the stored DER before sending the token. Do not send the token before the comparison.
-- Measure the TLS handshake and frame request time on each device. The dashboard currently passes its 2-second sampling interval as the request timeout. The terminal runner defaults to 3 seconds. Make the per-source timeout configurable and set it from the measured value.
+- Measure the TLS handshake and frame request time on each device. The dashboard currently passes its 2-second sampling interval as the request timeout. The terminal client defaults to 3 seconds. Make the per-source timeout configurable and set it from the measured value.
 
 The current config loader returns a 3-tuple `(alias, url, token)`. `Camera` has no `ca_file`, and `pull` uses the default trust store. The M2 contract is:
 
@@ -607,11 +642,11 @@ The system installer repeats the signature check. This is the final gate.
 
 ### 9.1 Trust boundaries
 
-- GitHub: source, build and workflow. Private repository. Protect the tag and the default branch where the plan allows. Use 2FA.
-- Hub: signing key, release staging, update server, direct frame connections and archive. Trusted. Physical access matters.
+- GitHub: source, build, workflow, release pages and the release key in an environment secret. Public repository. Protect the tag and the default branch. Use 2FA.
+- Hub: release staging, update server, direct frame connections and archive. Trusted. Physical access matters. The hub holds no release key.
 - LAN: transport. Two pinned TLS links. No public endpoint.
 - Devices: app sandbox, pinned signer, pinned hub certificate, pinned device certificate on the hub side.
-- Release key: the root of trust for app code. Keep it offline except during signing.
+- Release key: the root of trust for app code. It lives in the GitHub `release` environment. An offline copy is for recovery only.
 
 ### 9.2 Threats and controls
 
@@ -625,14 +660,17 @@ The system installer repeats the signature check. This is the final gate.
 | Stolen device | The app data is private. The token is per install. Revoke the token on the hub and re-pair. |
 | Stolen hub | The key and archive are exposed. Use disk encryption, a locked room and offline backups. |
 | Compromised GitHub repository | An attacker can change the build. Tag and branch protection, required reviews and 2FA reduce this. The key is not on GitHub in the target design. |
-| Compromised runner | The key and hub are exposed. Limit the runner to the release workflow. Use a dedicated user. Patch. |
+| Compromised GitHub account | The attacker can sign code if the environment approves it. Tag and branch protection, required reviewers, prevent self-review, 2FA and a `v*`-only environment reduce this. |
+| Changed release workflow | The reviewer sees the diff. The environment allows only tags. The build job has no secret. |
+| Public release files | Anyone can download an APK. Only a build signed with the release key installs as an update. Do not put household data in a release. |
+| Sync timer stops | The hub keeps the running release. Check the timer. Run the sync by hand. |
 | Wrong certificate pin after a hub rebuild | Updates stop. Re-pin with the setup screen. Keep the certificate and key backup. |
 | Denial of service on the hub | Monitoring stops. A separate heartbeat is needed. This proposal does not add one. |
 
 ### 9.3 Secrets
 
-- The keystore and passwords stay on the hub.
-- The GitHub token on the runner is short-lived and scoped to the repository.
+- The keystore and passwords live in the GitHub `release` environment. Offline backups exist.
+- The hub holds no release key and no GitHub token.
 - The viewer key and device tokens stay outside Git.
 - The TLS private keys stay on the hub and devices.
 - Logs must not contain tokens, keystores, passwords or private addresses.
@@ -656,7 +694,7 @@ The system installer repeats the signature check. This is the final gate.
 | Update server certificate expired | Cert lifetime | Renew, restart, re-pin the devices. |
 | Device certificate expired | 2-year lifetime before M2 | Re-pair with a new certificate after the 10-year change. |
 | Disk full | Archive or releases | Check free space. Retention. Remove old releases. |
-| Runner offline | Host down, network or runner service | Start the runner. Rerun the deploy job. |
+| Sync timer failed | Hub off, network or timer error | Check `systemctl status guardian-sync.timer`. Check `sync.json`. Run `systemctl start guardian-sync.service`. |
 | Power loss | No BIOS restore or service not enabled | Enable BIOS restore. Enable services. Test. |
 
 ## 11. Operator runbook
@@ -681,13 +719,15 @@ The system installer repeats the signature check. This is the final gate.
    git push origin v0.2.1
    ```
 3. Wait for the build job. Check the artifact and `build-info.json`.
-4. Approve the deploy job, or run the deploy workflow manually.
-5. Check `/healthz` and the dashboard version. Check the archive is present.
-6. On each Fire, open GuardianUpdater. Tap "Check now" if needed.
-7. Tap "Install". Confirm the app in the system installer. Check the version in the updater.
-8. Open GuardianClock. Confirm the clock and, if agreed, start monitoring.
-9. Record the result: tag, device, version, time, gaps, errors. Keep private data out of Git.
-10. If a device fails, stop the rollout. Keep the previous version on the other devices.
+4. Approve the sign job in the `release` environment.
+5. Check the release page. Confirm the three APKs, `SHA256SUMS` and `update.json`.
+6. Wait for `guardian-sync.timer`, or run `sudo systemctl start guardian-sync.service` on the hub.
+7. Check `/healthz` and the dashboard version. Check the archive is present.
+8. On each Fire, open GuardianUpdater. Tap "Check now" if needed.
+9. Tap "Install". Confirm the app in the system installer. Check the version in the updater.
+10. Open GuardianClock. Confirm the clock and, if agreed, start monitoring.
+11. Record the result: tag, device, version, time, gaps, errors. Keep private data out of Git.
+12. If a device fails, stop the rollout. Keep the previous version on the other devices.
 
 ### 11.3 Migration from debug builds
 
@@ -706,7 +746,7 @@ Do not use a debug-signed build as a release key. The debug key is not secret. A
 
 ### 11.4 Hub rollback
 
-1. Open the deploy workflow or run the rollback script on the hub.
+1. Run the rollback script on the hub as `guardian-deploy`. It needs no GitHub access.
 2. Select the previous tag.
 3. The script stops the hub, switches the symlink, starts the hub and checks health.
 4. Confirm `/healthz` and the dashboard.
@@ -752,7 +792,8 @@ Do not use a debug-signed build as a release key. The debug key is not secret. A
 
 ### D4 Hub deploy
 
-- Approve the job.
+- Approve the sign job.
+- Wait for the release and the hub sync, or start `guardian-sync.service`.
 - Run `curl --fail http://127.0.0.1:8765/healthz`.
 - Open the dashboard through the SSH tunnel.
 - Check the version, the health fields and the pre-deploy backup. Confirm prior events remain.
@@ -831,10 +872,11 @@ Do not use a debug-signed build as a release key. The debug key is not secret. A
 
 The roadmap owns the decisions. The deployment-specific questions are:
 
-1. Does the user have GitHub Pro or Team? If not, use a manual deploy dispatch.
+1. Does the `release` environment show required reviewers in Settings > Environments? It does on GitHub Free for a public repository. If it does not, sign offline and upload by hand.
 2. Is a DHCP reservation possible? If not, use static addresses outside the pool.
 3. Should the updater check daily or only on demand? Daily is proposed.
 4. Is a one-time USB pairing acceptable for the pilot? Proposed yes.
+5. What is the sync interval? 15 minutes is proposed.
 
 ## 14. What stays manual
 
@@ -843,6 +885,7 @@ The roadmap owns the decisions. The deployment-specific questions are:
 - One install tap per Fire per release.
 - The Portal install if in-app install is blocked.
 - The release approval.
+- Running the hub sync by hand if the timer fails.
 - Starting and stopping monitoring.
 - Key backup and restore.
 - A locked screen unlock after reboot.
@@ -851,6 +894,8 @@ The roadmap owns the decisions. The deployment-specific questions are:
 
 - No self-report of a dead hub.
 - No signed manifest. The APK signature is the gate.
+- The release files are public. Anyone can download and inspect an APK. They cannot install it as an update without the release key.
+- The release key lives in a GitHub environment secret. A GitHub account compromise is part of the key risk.
 - No support for a Fire OS change that blocks sideloading.
 - No support for a lost release key without uninstall and re-pair.
 - If the updater cannot update itself, a one-time ADB install is needed.

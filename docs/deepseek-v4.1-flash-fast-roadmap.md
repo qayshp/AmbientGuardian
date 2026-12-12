@@ -65,6 +65,7 @@ A deployment is successful when all of these are true:
 - Signed GitHub releases.
 - A direct TLS frame path from each device to the hub.
 - A small updater app on each Android device.
+- A public GitHub repository with public release assets.
 - Boot recovery and update recovery.
 - One approval per release.
 
@@ -75,16 +76,16 @@ A deployment is successful when all of these are true:
 - Silent install.
 - Firmware or OS updates.
 - Public camera endpoints, cloud inference or remote access.
-- A public release repository. The proposal keeps the repository private.
+- Making the camera or hub endpoints public. Only the app code and release files are public.
 
 ## Proposed design
 
 | Layer | Proposal | Fallback |
 | --- | --- | --- |
 | Build | GitHub-hosted runner builds unsigned release APKs from a tag. | Debug builds stay as they are. |
-| Sign | Self-hosted job on the hub signs with a local keystore. | Sign on GitHub with a protected environment secret. |
-| Publish | The hub job creates the GitHub Release and the hub update directory. | Manual `gh release upload`. |
-| Hub | systemd services on a Linux mini PC. Dashboard stays on loopback. A separate update server uses LAN TLS. | Windows laptop with Task Scheduler. Not recommended. |
+| Sign | GitHub-hosted job in a protected `release` environment. One reviewer approves. The key is in an environment secret. | Offline signing on a separate machine, then a manual upload. |
+| Publish | The sign job creates the public GitHub Release. A hub sync timer verifies, stages and deploys it. | Manual `gh release upload` and a manual sync run. |
+| Hub | systemd services on a Linux mini PC. Dashboard stays on loopback. A separate update server uses LAN TLS. A sync timer pulls the release. | Windows laptop with Task Scheduler. Not recommended. |
 | Frames | Device TLS listener, pinned by the hub. Bearer token on every request. | One-time SSH forward. This keeps a cable dependency and is not the target. |
 | Device check | GuardianUpdater checks the hub once a day and on boot. | Obtainium with a public release repo. |
 | Device install | `PackageInstaller` with a visible prompt. One tap. | Silk browser download page. |
@@ -112,13 +113,15 @@ Do these tests before writing release code. Each test can change the design.
 - Create one release keystore. Back it up in two offline places.
 - Add a release build type to `clock` and `node`.
 - Set `versionCode` from the tag. Set `versionName` from the tag.
-- Add a `release.yml` workflow. A tag starts the build. The hub job signs, verifies and publishes.
+- Add a `release.yml` workflow. A tag starts the build. A GitHub-hosted sign job in the `release` environment signs, verifies and publishes after one approval.
+- Create the `release` environment. Add a required reviewer and turn on prevent self-review. Limit it to `v*` tags.
+- Store the keystore and its passwords as environment secrets. Keep two offline backups.
 - Add `SHA256SUMS`, `build-info.json` and `update.json`.
 - Record the signer certificate SHA-256 in the repository. This value is public. It is the pin for the updater.
 - Plan the one-time migration from the debug-signed builds: uninstall, install the signed build, pair again.
 - Add a rollback build path. A rollback uses a higher `versionCode`, not a lower one.
 
-**Exit:** tag `v0.2.0` gives installable signed APKs. `apksigner verify --print-certs` matches the recorded digest. The debug workflow is unchanged. The migration steps are written and tried on one device.
+**Exit:** tag `v0.2.0` gives installable signed APKs after one environment approval. `apksigner verify --print-certs` matches the recorded digest. The debug workflow is unchanged. The migration steps are written and tried on one device.
 
 ### M2: Direct frame path without recurring ADB (3–4 days)
 
@@ -141,12 +144,12 @@ This milestone removes the ADB forward from the monitoring path. Without it, a r
 - Create `guardian` and `guardian-deploy` users. Keep settings, archive and keys outside the repository.
 - Add `guardian-dashboard.service` and `guardian-updates.service`.
 - Add `/healthz` with version, commit and uptime.
-- Add a self-hosted runner. Use a dedicated user. Do not run pull-request workflows on it.
+- Add `guardian-sync.timer` and `guardian-sync.service`. They poll the public release, verify the checksums and the signer digest, and call the deploy script. Do not add a self-hosted runner.
 - Add a deploy script with an atomic release switch, a health check and an automatic rollback.
 - Keep the dashboard on loopback. Serve updates on a separate LAN port with TLS.
 - Add a pre-deploy archive backup.
 
-**Exit:** a tag deploys the hub with no SSH. A failed health check restores the previous release. The archive is intact. The dashboard is not reachable from the LAN. The update server serves only the staged files.
+**Exit:** a tag deploys the hub with no SSH and no runner on the hub. A failed health check restores the previous release. The archive is intact. The dashboard is not reachable from the LAN. The update server serves only the staged files.
 
 ### M4: GuardianUpdater (3–5 days)
 
@@ -193,7 +196,7 @@ Each check has a method and a pass condition. Do not change the method during th
 | D1 | Tag build | Push the pilot tag, for example `v1.0.0`. Watch the release workflow. | The clock, node and updater APKs, `SHA256SUMS` and `update.json` exist. The workflow is green. |
 | D2 | Signer identity | Run `apksigner verify --print-certs` on the clock, node and updater APKs. Compare each digest with the recorded value. | Every APK has the release certificate. No debug certificate is present. |
 | D3 | Version | Read `versionName` and `versionCode` from the APK and the updater screen. | They match the tag and the formula. The value is higher than the installed value. |
-| D4 | Hub deploy | Approve the deploy job. Open `/healthz` and the dashboard. | The hub reports the new tag and commit. The health check passes. The pre-deploy backup restores, and prior events remain. |
+| D4 | Hub deploy | Approve the sign job. Let the hub sync run, or start it. Open `/healthz` and the dashboard. | The hub reports the new tag and commit. The health check passes. The pre-deploy backup restores, and prior events remain. |
 | D5 | Hub rollback | Deploy a test release with a failing health check. | The script restores the previous release. The hub is healthy again. |
 | D6 | Direct frame path | Enable auto-resume. Start a 30-minute run on all three devices. Keep `adb forward --list` empty. Reboot one Fire in the middle. Then serve a wrong device certificate and a wrong token. | Frames arrive from each device over pinned TLS. No mapping appears. The rebooted Fire recovers without ADB. The wrong certificate and token are rejected with a clear error. |
 | D7 | Fire update | Use GuardianUpdater on one Fire. Install the new signed version. | One prompt. Install succeeds. The token and room assignment remain. Capture resumes. |
@@ -207,11 +210,11 @@ Each check has a method and a pass condition. Do not change the method during th
 
 ## Decisions needed
 
-1. **Hub machine.** Recommend a small x86 mini PC on wired Ethernet. The current laptop sleeps and moves. A mini PC can run systemd, the runner and the update server. Approve it or name another always-on Linux host.
-2. **Signing location.** Recommend signing on the hub so the key never goes to GitHub. The alternative is a GitHub environment secret with required reviewers. Choose one.
-3. **Approval model.** Recommend a manual deploy dispatch after the tag build, or a GitHub Environment approval if the plan supports it. The repository is private. GitHub Free does not offer environment protection on private repositories.
+1. **Hub machine.** Recommend a small x86 mini PC on wired Ethernet. The current laptop sleeps and moves. A mini PC can run systemd, the sync timer and the update server. Approve it or name another always-on Linux host.
+2. **Signing location.** Recommend GitHub-hosted signing with the key in the `release` environment secret. The alternative is offline signing on a separate machine with a manual upload. A self-hosted runner is not recommended on a public repository.
+3. **Approval model.** Recommend the GitHub `release` environment with required reviewers and prevent self-review. On GitHub Free this works on public repositories. A switch to private would turn the rules and secrets off.
 4. **Portal scope.** Recommend: include the Portal only if the M0 in-app install test passes. Otherwise keep it on a fixed build and exclude it from automatic updates.
-5. **Release visibility.** Recommend keeping the repository private and serving files from the hub. A public release-only repository would allow Obtainium with less code, but it makes the APKs public.
+5. **Release visibility.** Recommend public release assets, because the repository is public and the release files contain no household data. The release key is the gate for installs, not file secrecy. The hub update server still gives the devices one stable address.
 6. **Update timing.** Recommend installs only while monitoring is stopped, with an agreed maintenance window.
 7. **Direct pairing.** Recommend a one-time USB copy of the device certificate and token for the pilot. On-screen pairing is a later improvement. The goal is no recurring ADB, not zero ADB at first setup.
 
@@ -222,8 +225,9 @@ Each check has a method and a pass condition. Do not change the method during th
 | Fire blocks the installer or boot start | The no-ADB goal fails on Fire. | M0 test first. Fallback: Silk download page and one manual Start. |
 | Portal blocks in-app install | Portal updates need ADB. | Keep the Portal on a fixed build. Record the limit. |
 | Release key loss | Every device needs an uninstall and a new pairing. | Two offline backups. Record the certificate digest. Test a restore. |
-| Key theft | An attacker can sign a malicious update. | Keep the key on the hub. Restrict the runner. Protect the tag and the default branch. Use 2FA. |
-| Self-hosted runner compromise | The hub and key are exposed. | Private repository only. Dedicated user. Do not run pull-request workflows on it. Patch the host. |
+| Key theft | An attacker can sign a malicious update. | Key in a protected environment. Required reviewer. Prevent self-review. Protect the tag and the default branch. Use 2FA. Keep offline backups. |
+| Compromised GitHub account | An attacker can try to sign code. | The environment needs a reviewer. It allows only `v*` tags. Read the workflow diff before approval. |
+| Hub sync stops | The hub does not pick up a new release. | The running release stays. Check the timer. Run the sync by hand. The update server keeps serving the staged files. |
 | Bad hub release | Monitoring stops. | Health check. Automatic rollback. Deploy while monitoring is stopped. |
 | Bad device release | The clock stops or the app crashes. | Keep the previous release on the hub. The updater verifies the signer. A rollback build uses a higher code. |
 | Hub or device address change | Direct frames or updates stop. | DHCP reservations. Static addresses outside the pool as a fallback. |
