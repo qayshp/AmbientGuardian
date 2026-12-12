@@ -561,6 +561,7 @@ A changed address is a pairing update, not a re-install. Change the device's `wi
 - `GuardianClock`: the clock and camera. It is the deployed app on all three devices.
 - `GuardianUpdater`: the small update client. It has no camera. It can update GuardianClock, GuardianNode and itself.
 - `GuardianNode`: optional. Use it only for diagnostics. The clock embeds the same capture service.
+- `M0 test`: debug only. It answers the M0 install and boot questions. It has no camera and no network. Do not deploy it to households.
 - `GuardianHub Lab`: developer only. Do not deploy it to households.
 
 ### 8.2 First install
@@ -659,7 +660,7 @@ The system installer repeats the signature check. This is the final gate.
 | Wrong device certificate | The hub trusts only the configured `ca_file`. A different certificate fails the TLS check. |
 | Stolen device | The app data is private. The token is per install. Revoke the token on the hub and re-pair. |
 | Stolen hub | The key and archive are exposed. Use disk encryption, a locked room and offline backups. |
-| Compromised GitHub repository | An attacker can change the build. Tag and branch protection, required reviews and 2FA reduce this. The key is not on GitHub in the target design. |
+| Compromised GitHub repository | An attacker can change the build. Tag and branch protection, required reviews and 2FA reduce this. The key is in a protected environment, so a changed build cannot sign without approval. |
 | Compromised GitHub account | The attacker can sign code if the environment approves it. Tag and branch protection, required reviewers, prevent self-review, 2FA and a `v*`-only environment reduce this. |
 | Changed release workflow | The reviewer sees the diff. The environment allows only tags. The build job has no secret. |
 | Public release files | Anyone can download an APK. Only a build signed with the release key installs as an update. Do not put household data in a release. |
@@ -850,7 +851,7 @@ Do not use a debug-signed build as a release key. The debug key is not secret. A
 
 ### D12 Portal
 
-- Install a test app by ADB.
+- Install the M0 test app (`android/m0test/`) by ADB.
 - Use its `PackageInstaller` session to install a newer version.
 - Record the result.
 - If blocked, record the manual path.

@@ -99,9 +99,11 @@ A deployment is successful when all of these are true:
 
 Do these tests before writing release code. Each test can change the design.
 
-1. **Fire in-app install.** Install a small test app on one Fire. Use its `PackageInstaller` session to install a newer version of itself. Record the prompt, the required setting and the result.
+The test app is in [`android/m0test/`](../android/m0test/). It has the self-update flow and the boot receiver. It has no camera and no network. [Test app steps](../android/m0test/)
+
+1. **Fire in-app install.** Install the M0 test app on one Fire. Use its `PackageInstaller` session to install a newer version of itself. Record the prompt, the required setting and the result.
 2. **Portal in-app install.** Do the same on the Portal. Also try an APK download in the Portal browser. Record whether the system shows an installer.
-3. **Fire boot start.** Add a temporary boot receiver to the test app. Reboot the Fire with the screen unlocked. Record whether a foreground service starts with no ADB.
+3. **Fire boot start.** Use the M0 test app. Reboot the Fire with the screen unlocked. Record whether a foreground service starts with no ADB.
 4. **Hub TLS pin to a device.** Serve one test frame from a Fire's direct listener. Fetch it from a Python client on the hub with the device certificate pinned. Record the failure when the pin is wrong.
 5. **Hub TLS pin from a device.** Serve one file from the hub with a self-signed certificate. Fetch it from a Fire with a pinned certificate. Record the failure when the pin is wrong.
 6. **Update interruption.** Install a new version of GuardianClock while it is capturing. Record the capture gap and whether `MY_PACKAGE_REPLACED` restarts it.

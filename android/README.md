@@ -43,6 +43,12 @@ In PowerShell, set `$adbTool` to an installed platform-tools ADB executable. Ins
 
 Skip the capture APK if running only fixtures. Inspect any preexisting package with these application IDs before using `install -r` for a project update. No Day Clock package, user data, startup setting or launcher change is necessary.
 
+## M0 install and boot test app
+
+`m0test` answers the M0 device questions. It is a debug-only test app with no camera and no network. It installs a newer copy of itself with `PackageInstaller`, records `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`, and starts a visible foreground service after boot. Build it with `:m0test:assembleDebug`. [Test steps](m0test/)
+
+Do not deploy this app to a household.
+
 ## Camera-free CPU measurements
 
 Run the lab on either device for a bounded duration. It starts a new detector, reports a process-CPU percentage in units of one core, samples process PSS, and returns nearest-rank latency percentiles. The current runner retains exact samples through 4,096 per metric and uses a fixed-seed uniform reservoir beyond that limit. Each distribution reports its population and retained count. Sampling runs at fixed local elapsed-time deadlines and skips overdue slots. Add `-e show true` for individual diagnostics on public fixtures. The instrumented process ends after the specified duration. A successful result includes `INSTRUMENTATION_RESULT: summary=`; instrumentation alone can exit the ADB shell successfully even if Android reports a crash.
