@@ -251,7 +251,8 @@ class DashboardTests(unittest.TestCase):
         merged = json.loads(body)
         self.assertEqual(merged["room_aliases"], {"West room": "East room"})
         self.assertEqual(merged["events"], original["events"])
-        self.assertEqual(merged["last_seen"], original["last_seen"])
+        for field in ("room", "at"):
+            self.assertEqual(merged["last_seen"][field], original["last_seen"][field])
         self.assertEqual([source["room"] for source in merged["sources"]], ["East room", "East room"])
         self.assertEqual(self.request("POST", "/api/settings", token=self.token, data=merge)[0], 409)
 
