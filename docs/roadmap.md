@@ -1,32 +1,32 @@
 # AmbientGuardian roadmap
 
-**Current priority · M0, camera-free feasibility.** Start with the [handoff](handoff.md) for the latest checkpoint. The [architecture](architecture.md) describes the software that exists. The [deployment plan](deployment-proposal.md) records the target and detailed acceptance tests.
+The [handoff](handoff.md) records current progress. The [architecture](architecture.md) describes implemented behavior. Track issue scope and discussion on GitHub. Use this page for dependencies, priorities and what evidence would change the direction.
 
 ## Deployment sequence
 
-| Milestone | Work and decision |
-| --- | --- |
-| M0 · Prove the two unknowns | Run the [installer lab](../android/m0test/) on the Portal and both Fires with permission. In parallel, measure three fixture streams with Portal inference, a phone viewer and archive writes. If a device blocks the installer, record the limitation and keep its current clock. |
-| M1 · Establish release identity | Prepare a [single signed Home APK](guardianclock-updates.md#release-contract). Demonstrate a same-key upgrade and rejection of the wrong package, signer and version before moving live sources. |
-| M2 · Remove routine ADB | Pair both Fires independently, enforce pinned private HTTPS and test a hub restart and revocation. |
-| M3 · Move the hub | Qualify a Portal-hosted dashboard and migrate an archive copy with a verified restore path. Preserve source identities, room aliases, history and consent. |
-| M4 · Rehearse maintenance | Roll out to one Fire at a time, then the Portal. Exercise cancellation, a coverage gap and a higher-version repair. |
-| M5 · Check recovery | Test power, delayed Wi-Fi, internet and Tailscale outages separately. A deliberate Stop persists. Require separate approval for reboot and any future camera resume behavior. |
-| M6 · Validate sustained use | Measure the combined 30-minute workload, then a seven-day fixture soak. Keep live windows explicitly agreed and bounded. Record results and exceptions before widening deployment. |
+**M0 is the current priority.** The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the full M0–M6 sequence and acceptance criteria. The two M0 investigations can proceed independently. Use the [capacity experiment](deployment-proposal.md#capacity-experiment) for M0B scope and the later [combined trial](deployment-proposal.md#combined-trial) for M6.
 
-Keep the current computer pilot available until the Android hub passes. First distribute work across Android devices if needed. Only move a measured bottleneck to an existing computer. [D1–D14 acceptance criteria](deployment-proposal.md#implementation-and-acceptance)
+| Decision | Dependency and consequence |
+| --- | --- |
+| Can clocks update without a desktop? | M0A tests both self-update and a separate updater on each device. If an installer is blocked, keep the working build. A different download client cannot establish installation privileges. M1 needs a durable package identity, reproducible release and same-signer upgrade. |
+| Can Android host the whole system? | M0B measures three independently timed inputs, dashboard and archive together. First test scheduling and distributing inference across Android. Move a measured bottleneck to an existing computer only when necessary. |
+| When can the current pilot move? | Require M2 direct pairing without ADB and M3 Portal capacity, private viewing and archive restore before live cutover. M4 rehearses staged maintenance, M5 tests outage recovery and M6 validates sustained operation. Preserve the working pilot throughout validation. |
+
+**Still open.** Obtainium is a candidate. Portal storage headroom, trusted phone HTTPS, optional Tailscale access after an offline restart, and automatic recovery of an interrupted session all require evidence. Manual camera Start remains the initial design. [Alternatives and decision triggers](deployment-proposal.md#design-decisions) · [Release design](guardianclock-updates.md)
 
 ## Monitoring validation
 
-Run this track alongside deployment work. Start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
+Run this track alongside deployment work. [Issue #1](https://github.com/qayshp/AmbientGuardian/issues/1) tracks the two-room pilot. [Fixture results](two-room-pilot.md#checks-completed) leave the independently labelled walk and a second caregiver browser outstanding. [Issue #2](https://github.com/qayshp/AmbientGuardian/issues/2) tracks activity and stills. Its [archive update](https://github.com/qayshp/AmbientGuardian/issues/2#issuecomment-7569304714) supersedes the initial 15-minute retention description. Use the [current timeline contract](../protocol/README.md#dashboard-history) for naming, room moves and merges. Measure activity accuracy with [independent cues](two-room-pilot.md#checking-the-activity-timeline) before enabling notices.
+
+Start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
 
 ## What the hardware trials establish
 
-| Trial | Result and implication for the pilot |
-| --- | --- |
-| GuardianClock on two Fire 7s and a Portal Go | In the same 30-minute live run, all three displayed every minute and supplied a new frame within the two-second age bound in every fixed ten-second interval. Individual polls failed or exceeded the bound. This measured clock and frame availability. Occupancy accuracy needs independent labels. [Clock and frame measurements](experiments.md#three-device-guardianclock-30-minute-run) |
-| Live person detection | At one check every two seconds for one minute, the local NanoDet lab produced 23/30 and 22/30 usable results on the Fires and 30/30 on the Portal. In the following minute the Portal processed both Fire feeds with 30/30 usable per feed, over an encrypted host relay with the Portal camera off. These were different, unlabelled frames. Compare routing by on-time usable results, gaps and clock continuity at the intended placement. [Local and offloaded measurements](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence) |
-| Low-contrast input | In a short check with the lights off, both Fires received 12 frames and rejected every frame before inference because of low contrast. The Portal returned 12 usable negatives without independently labeled occupancy. A fresh frame or a working clock cannot establish that a room is empty. [Low-light check](experiments.md#attended-lights-off-presence-check) |
+See the [evidence summary](../README.md#current-evidence) for counts and [benchmarks](benchmarks.md#person-detection-with-guardianclock-visible) for settings. These findings constrain the next experiment.
+
+- HOG returned a background box in a walking scene. NanoDet missed the seated subject in a public clip and reported a depicted person. Keep [negative and partial-body controls](semantic-tests.md) and never infer accuracy from throughput.
+- A bright fixture can meet timing on a Fire even when live capture misses deadlines. In darkness the detector can abstain. Measure input quality separately from processing capacity before moving inference off-device.
+- Losing a computer-side forward interrupted polling while [the cameras remained active](https://github.com/qayshp/AmbientGuardian/issues/2#issuecomment-7567371580). Check source, transport and hub independently. Direct Wi-Fi fixture success still depended on developer pairing. [Offline recovery](deployment-proposal.md#where-tailscale-helps) needs its own test.
 
 ### Portal clock and camera coexistence
 

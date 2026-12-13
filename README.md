@@ -1,6 +1,6 @@
 # AmbientGuardian
 
-[**Continue the project**](docs/handoff.md) · [Current architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Deployment plan](docs/deployment-proposal.md) · [Privacy](docs/privacy.md)
+[**Current status and next tasks**](docs/handoff.md) · [Contributing and setup](CONTRIBUTING.md) · [Agent guidance](AGENTS.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md) · [Privacy](docs/privacy.md)
 
 AmbientGuardian is an experimental home monitoring system for repurposed Android devices. The goal is to give a caregiver useful signals about where a person was recently seen, when they may have moved to another room, and whether a visible person appears to have stayed still for an extended time or may be at floor level.
 
@@ -12,7 +12,7 @@ The current dashboard runs on a computer. The chosen design moves the hub, dashb
 
 The **local room dashboard** shows where a camera last detected a person unambiguously, the local time of that observation, and whether fresh evidence currently supports one room. It shows each device's coverage separately. Caregivers can assign room and device names and choose the sources used in the pilot. It runs in a browser on the computer or through an authorized private connection from another device. [Dashboard setup](hub/#local-room-dashboard) · [Two-room pilot](docs/two-room-pilot.md)
 
-From **Room overview**, open **Event timeline** to see events from all rooms together, newest first. Consecutive person notices from one camera appear together with a count and time range. **Show individual sightings** reveals each observation and available still. Filter by room or event type to find a detection, movement or lighting change. The local hub keeps a rolling 15-day archive of events and opted-in stills, subject to available space. A browser session survives refresh, and caregivers can enroll a passkey after unlocking with the viewer key. [Open the local event timeline](http://localhost:8765/#timeline) · [Sign-in and history guide](hub/#local-room-dashboard)
+From **Room overview**, open **Event timeline** to see events from all rooms together, newest first. Nearby person notices from one camera and room can appear together. Each notice marks a new detection episode, so the count differs from the number of positive frames. **Show individual sightings** reveals each observation and available still. Filter by room or event type to find a detection, movement or lighting change. The local hub keeps a rolling 15-day archive of events and opted-in stills, subject to available space. A browser session survives refresh, and caregivers can enroll a passkey after unlocking with the viewer key. [Open the local event timeline](http://localhost:8765/#timeline) · [Sign-in and history guide](hub/#local-room-dashboard)
 
 ![Public fixture rehearsal. Both cameras detect a person, so current location is unknown and the dashboard keeps the previous Room A sighting.](docs/room-dashboard-fixture.png)
 
@@ -29,49 +29,27 @@ Motion or a brighter view can appear on the timeline even when the person detect
 
 ## What to build next
 
-Start with two camera-free tests. Use the [M0 installer lab](android/m0test/) to test updates on each device, and measure whether the Portal can process three bundled image streams while serving a phone dashboard and writing a test archive. [Milestones and acceptance checks](docs/deployment-proposal.md#implementation-and-acceptance)
-
-For the separate **two-room supervised pilot**, start with public fixtures. Check coverage of the usual chair, doorway and floor in ordinary lighting and with the lights off. Have an observer label where one consenting adult is, when they cross rooms, and when they leave camera coverage. Compare these labels with the display, including periods when the doorway appears in both views. The dashboard reports sightings. A reliable room-change event still needs validation. [Feature request and pilot scope](https://github.com/qayshp/AmbientGuardian/issues/1)
-
-Run candidate events in the local dashboard before enabling notifications. Build visible stillness and possible floor-level posture as separate events. Qualify both with continuous usable evidence and test ordinary seated rest, movement behind furniture and intentional floor-level activities. Send a local **please check** notice only after measuring false alerts, missed events, delivery delay and recovery with the intended placement and lighting. Repeat the pilot with the internet disconnected and the home network intact. [Pilot roadmap and acceptance checks](docs/roadmap.md)
+[Milestone M0](docs/roadmap.md#deployment-sequence) investigates two questions in parallel. Can each device accept an attended update without a computer? Can the Portal process three inputs while serving a viewer and writing history? The [handoff](docs/handoff.md#pick-up-the-next-task) identifies the code to inspect and the evidence still needed. The [two-room pilot](docs/two-room-pilot.md) is a separate validation track.
 
 ## Try it without a camera
 
-On the tested Windows ARM64 machine with Python 3.12, run these commands from the repository root. Dependency installation needs network access. The bundled model and demonstration then run offline.
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install --only-binary=:all: -r hub/requirements.txt
-.\.venv\Scripts\python -m hub.dashboard --demo
-```
-
-Open the local address printed by the hub and choose the private key file it lists. The two public-photo sources simulate a person appearing in either room, overlap, loss of coverage and recovery. Ctrl+C ends the demo. For the earlier per-camera diagnostic window, run `python -m hub.guardianhub --demo --window`. [Computer setup and longer soak](hub/) · [Android build, deploy, benchmark and rollback](android/)
-
-The feasibility prerelease contains the original GuardianNode capture APK and GuardianHub Lab. The Android workflow builds the integrated GuardianClock prototype. [Feasibility prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
-
-Use the [deployment plan](docs/deployment-proposal.md) and [signed Android release design](docs/guardianclock-updates.md#release-contract) for the intended upgrade path. No production Home release channel is active.
+Follow the [Python 3.12 setup](CONTRIBUTING.md#host-baseline), then run the [isolated dashboard demo](CONTRIBUTING.md#isolated-dashboard). It simulates sightings in both rooms, ambiguity, lost coverage and recovery using bundled public photographs. No private configuration or Android device is required.
 
 ## Test a change
 
-The GuardianHub photo workflow runs the host suite on Linux and Windows. Its job summary shows HOG and NanoDet results for public photographs and synthetic variants. Experimental pose checks cover seated, standing and inconclusive examples. The Android workflow builds the debug applications and tests the Android implementation. The hosted jobs use public fixtures and generated images. [GuardianHub photo workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/guardianhub.yml) · [Android workflow](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml)
-
-With the host dependencies installed, run the same checks from the repository root.
-
-```sh
-python -m unittest discover -s tests -v
-python tools/compare-scenes.py --markdown
-python -m experiments.pose.models
-python -m experiments.pose.regression --tiles
-```
+Use the [task-specific checks](CONTRIBUTING.md#host-baseline) or [Android build and JVM tests](CONTRIBUTING.md#android-without-a-device). Keep relevant docs and verification evidence in the same change. See [what is installed, published and tested](docs/handoff.md#current-implementation-and-chosen-direction) before using a build.
 
 ## Project records
 
 | Record | Contents |
 |---|---|
+| [Contributor guide](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) | Portable setup, review expectations, operator boundaries and documentation maintenance |
 | [Project handoff](docs/handoff.md) | Current milestone, next tasks, known limits and how to resume without the chat |
 | [Roadmap](docs/roadmap.md) | Deployment and monitoring validation in priority order |
 | [Deployment plan](docs/deployment-proposal.md) and [release design](docs/guardianclock-updates.md) | Android hub, network and update decisions, migration and acceptance checks |
 | [Architecture](docs/architecture.md) and [protocol](protocol/) | Component roles, transport, polling, stale frames, health and experimental activity |
+| [Dashboard](hub/README.md#local-room-dashboard) and [two-room pilot](docs/two-room-pilot.md) | Viewer access, history, manual pairing and field verification |
+| [Android apps](android/README.md) and [installer lab](android/m0test/README.md) | Modules, fixture benchmarks and attended tests |
 | [Hardware](docs/hardware.md) and [device experiments](docs/device-experiments.md) | Verified devices, private-network topology, clock probes and release trials |
 | [Experiment log](docs/experiments.md), [device benchmarks](docs/benchmarks.md) and [computer benchmarks](docs/host-benchmarks.md) | Reproducible tests, failures and timing boundaries |
 | [Scene results](docs/semantic-tests.md) | Whole-body, seated, mobility-aid, occlusion and screen examples |

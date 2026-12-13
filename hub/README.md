@@ -1,12 +1,6 @@
 # GuardianHub on a conventional computer
 
-From the repository root, install the pinned Python wheels in a fresh environment. This host used native Windows ARM64 CPython 3.12.10. The offline fixture demo requires no camera or remote service.
-
-~~~powershell
-python -m venv .venv
-.\.venv\Scripts\python -m pip install --only-binary=:all: -r hub/requirements.txt
-.\.venv\Scripts\python -m hub.guardianhub --demo --window
-~~~
+Use the [host baseline](../CONTRIBUTING.md#host-baseline) from the repository root. The optional diagnostic window uses Tk and a graphical session. Run `python -m hub.guardianhub --demo --window` in the activated environment.
 
 Close the window to stop. For a short terminal run use `python -m hub.guardianhub --demo --count 5`. For machine-readable output add `--json`. The first synthetic node replays an upright person twice, a cat and an occluded photographer. The second deliberately repeats its capture sequence. Identical photo bytes can count as new fixture captures when the fixture publisher advances its counter. This exercises consumer behavior only.
 
@@ -18,15 +12,15 @@ For an authorized private node, configure a per-node token in your process envir
 {"sources":[{"id":"clock-a","url":"http://127.0.0.1:18191/v1/frame","token_env":"AMBIENTGUARDIAN_NODE_TOKEN"}]}
 ~~~
 
-Start the device through its visible caregiver flow. Confirm who is in view and where the transport carries frames. Close the hub and stop monitoring on the device to roll back. Remove only forwards created for the experiment. No listener or service is installed on the computer. Delete the disposable virtual environment and private local configuration when finished.
+Start the device through its visible caregiver flow. Confirm who is in view and where the transport carries frames. Close the hub and stop monitoring on the device to roll back. Remove only forwards created for the experiment. No listener or service is installed on the computer. Keep the pilot's private configuration separate from disposable tests.
 
-The diagnostic defaults to the bundled NanoDet model. Use `--backend hog` to reproduce the older pedestrian-detector baseline. Add `--hybrid` to a motion-capable source to shorten the next polling interval to 0.5 s after a fresh frame with motion. The default periodic interval is 2 s. Static people still get checked on startup and at every periodic poll. A brief motion pulse entirely between polls can be missed. Add `--activity` for experimental detector transitions and elapsed low-scene-change duration per source. Those summaries describe the measured scene and have no clinical interpretation.
+The diagnostic defaults to the bundled NanoDet model. The [benchmark](bench.py) defaults to HOG. Both use a five-second default age bound in the [reader](core.py). The dashboard uses NanoDet with a two-second age bound. Compare usable results under matching limits. Use `--backend hog` to reproduce the older pedestrian-detector baseline. Add `--hybrid` to a motion-capable source to shorten the next polling interval to 0.5 s after a fresh frame with motion. The default periodic interval is 2 s. Static people still get checked on startup and at every periodic poll. A brief motion pulse entirely between polls can be missed. Add `--activity` for experimental detector transitions and elapsed low-scene-change duration per source. Those summaries describe the measured scene and have no clinical interpretation.
 
 ## Local room dashboard
 
-Run `python -m hub.dashboard --demo` for a camera-free rehearsal. The demonstration cycles through eight-second phases with public photographs, overlapping and separate room sightings, usable negatives, loss of connection and recovery.
+Start with the [isolated camera-free rehearsal](../CONTRIBUTING.md#isolated-dashboard). The demonstration cycles through eight-second phases with public photographs, overlapping and separate room sightings, usable negatives, loss of connection and recovery.
 
-Open [the dashboard on this computer](http://localhost:8765/). On first use, click **Choose key file** and select the private viewer file named in the hub’s startup output, or paste its key. Refreshing the page or opening another tab at that address keeps the browser signed in. **Lock dashboard** revokes that session across tabs. The hub also expires sessions after 12 hours and when it restarts. The original `127.0.0.1` address still supports the key file and refresh. Each address has its own browser session.
+Open the address printed at startup. The [configured pilot](http://localhost:8765/) defaults to port 8765 and the [isolated demo](http://localhost:8876/) uses 8876. On first use, click **Choose key file** and select the private viewer file named in the hub’s startup output, or paste its key. Refreshing the page or opening another tab at that address keeps the browser signed in. **Lock dashboard** revokes that session across tabs. The hub also expires sessions after 12 hours and when it restarts. The original `127.0.0.1` address still supports the key file and refresh. Each address has its own browser session.
 
 To set up a passkey, sign in with the viewer key at `http://localhost:8765/`, then open **Room overview → Device settings → Add a passkey**. Complete your browser’s prompt, for example with Windows Hello or a compatible security key. On later visits, select **Unlock with a passkey** at the same address. Keep the viewer key as a recovery method. Setup and verification take place locally. If your embedded browser cannot open the prompt, open the same address in a standalone browser. [How browsers use passkeys](https://developer.mozilla.org/en-US/docs/Web/API/Web_Authentication_API)
 
@@ -44,7 +38,9 @@ The **Motion and light feed** column shows whether the device is reporting fresh
 
 From **Room overview**, select **Event timeline**. It combines events from all rooms, newest first, and shows the observation time, room and device for each event. Use the room and event type filters together to narrow the list, for example to see only dimming events in one room. You can bookmark `/#timeline` on your paired dashboard. [Open the timeline on the default local port](http://localhost:8765/#timeline)
 
-The timeline groups consecutive person detections from the same device and room when each is within two minutes of the previous one. A group shows its first and last detection times and its count. Any intervening event, including one hidden by a filter, or a longer gap starts a new group. **View still** opens the newest available original image in the group. Select **Show individual sightings** for every timestamp and available still. Grouping also applies to earlier history. Each detection is a separate observation, so the time range alone cannot establish continuous presence or the person’s identity.
+The hub records a person notice on the first qualifying positive for a source session and on a positive after a usable negative or state reset. Repeated positives and unknown results alone add no new person notice. The overview can update with each positive. [Event logic](events.py) · [Tests](../tests/test_events.py)
+
+The timeline groups consecutive person notices from the same device and room when each is within two minutes of the previous one. A group shows its first and last detection times and its count. Any intervening event, including one hidden by a filter, or a longer gap starts a new group. **View still** opens the newest available original image in the group. Select **Show individual sightings** for every timestamp and available still. Grouping also applies to earlier history. The count represents saved notices. The range alone cannot establish continuous presence or identity.
 
 Localized movement and sustained brightening or dimming of the view each keep their own entries. Curtains, pets and camera auto-exposure can also change the scene. Direction of travel and who caused a change require further evidence.
 
@@ -52,17 +48,23 @@ Localized movement and sustained brightening or dimming of the view each keep th
 
 The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
 
+### Archive safety
+
+**Use a separate directory for each experiment.** On startup the hub reconciles still consent against the loaded settings and sources **before binding the port**. A wrong configuration can purge images even if the server then fails to start. Pause the writer and use a consistent backup with matching settings and consent for [migration](../docs/deployment-proposal.md#moving-history-without-losing-events). [Startup](dashboard.py) · [Consent checks](events.py)
+
 The configured hub stores its timeline in a private SQLite file on the computer. Event records and their opted-in stills expire on a rolling 15-day schedule. **Load older events** adds the next batch below the entries already on screen. New events wait while you scroll through history. Select **Show new events** to return to the latest entries. Room and event-type filters apply across the archive. Restarting the hub preserves the timeline. The archive has a 10 GiB budget and targets at least 1 GiB of free space on its volume. Under storage pressure the hub evicts the oldest stills first so more of the text timeline can survive.
 
 Under **Device settings**, enable stills for each device whose event frames may be saved. **View still** opens the matching JPEG. Disabling stills or excluding a source removes its retained images. The event records remain subject to the same rotation.
 
 The startup output identifies the archive and viewer key by path. The default archive sits beside the settings file with the suffix `.history.sqlite3`. To choose a different private directory, pass `--history PATH` on every start. The public demo uses session storage unless given its own archive path. [Data handling](../docs/privacy.md)
 
-When upgrading a running 15-minute dashboard, use the following command **before stopping the old hub**. It copies the entries still available through the paired endpoint, including eligible stills. It can be repeated just before cutover. Start the upgraded hub with `--history` pointing to that same database and reuse the original settings and viewer key. Time already expired from the old session cannot be recovered.
+**Legacy 15-minute dashboard only.** The [importer](history.py) reads the limited in-memory snapshot from `/api/state` (up to 100 events), and reconciles still consent in its destination. It cannot back up the current paginated archive. For a legacy cutover into a dedicated private database, use this command **before stopping the old hub**. It copies the entries still available through the paired endpoint, including eligible stills. It can be repeated just before cutover. Start the upgraded hub with `--history` pointing to that same database and reuse the original settings and viewer key. Time already expired from the old session cannot be recovered.
 
 ```sh
 python -m hub.history --import-from http://127.0.0.1:8765 --viewer-token-file PATH_TO_EXISTING_VIEWER_KEY --database PRIVATE_ARCHIVE_PATH
 ```
+
+### Last sighting and remote viewing
 
 **Last seen** shows the room of the last unambiguous positive and the time the hub observed that result, formatted in the viewer's local time zone. A negative, loss of contact, room rename or exclusion cannot move that sighting to another room. Restarting the hub clears it. A signed-in viewer can view observations and edit the assignments.
 

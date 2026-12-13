@@ -1,6 +1,6 @@
 # Orientation clock setup and recovery
 
-This is the operating baseline for the two 2019 Fire 7 tablets and the Meta Portal Go. The December 1, 2026 snapshot was checked over TCP ADB before changing the Fire startup app.
+This is a historical operating baseline for the two 2019 Fire 7 tablets and the Meta Portal Go. The December 1, 2026 snapshot was checked over TCP ADB before changing the Fire startup app.
 
 ## Devices and display
 
@@ -29,9 +29,9 @@ The Portal weekday fit is intentional. Size 235 made Wednesday wrap. Size 200 wi
 
 ### Settings backup and restore
 
-In Day Clock, open **More options → Save/Restore settings → Save Settings**. The file is `DayClock/DayClockPrefs.dat` in shared storage. If prompted, allow file access for the save, then repeat **Save Settings**. Keep a separate copy for each device. The local snapshot folder is `Documents/Codex/2026-12-01/orientation-clock-setup/backups/` on the Windows computer. The nearby local inventory maps device labels to hardware IDs and current connections. Both Fire files were copied, checked against their device hashes, and confirmed byte-for-byte identical. The Portal’s Save Settings dialog reported a write failure at `/storage/emulated/0/DayClock/DayClockPrefs.dat` even with temporary file permissions granted. Its display settings above provide the manual recovery reference. The OS-level permissions were returned to their original access state after exporting or testing export.
+In Day Clock, open **More options → Save/Restore settings → Save Settings**. The file is `DayClock/DayClockPrefs.dat` in shared storage. If prompted, allow file access for the save, then repeat **Save Settings**. Keep a separate copy for each device. Ask the operator privately for the December 1 per-device backup and matching inventory if recovery is authorized. Keep the hardware mapping, settings files and checksums in operator-controlled storage outside the repository. Both Fire files were copied, checked against their device hashes, and confirmed byte-for-byte identical. The Portal’s Save Settings dialog reported a write failure at `/storage/emulated/0/DayClock/DayClockPrefs.dat` even with temporary file permissions granted. Its display settings above provide the manual recovery reference. The OS-level permissions were returned to their original access state after exporting or testing export.
 
-To roll back Day Clock settings, first save the settings that are on the device now. Copy the chosen device’s `DayClockPrefs.dat` into the same shared-storage folder, then tap **Restore Settings** in Day Clock. Restore replaces the current settings. Recheck the weekday, period, full date/time, and Keep screen on always. Recheck any day periods limited to particular weekdays, since the restore code may skip saved weekday selections. [Settings-transfer notes](https://github.com/peterthevicar/dementiadayclock/pull/6) · [Weekday restore issue](https://github.com/peterthevicar/dementiadayclock/issues/3)
+Restore only with approval. First save the current settings or document them manually if export fails. Copy the chosen device’s `DayClockPrefs.dat` into the same shared-storage folder, then tap **Restore Settings** in Day Clock. Restore replaces the current settings. Recheck the weekday, period, full date/time, and Keep screen on always. Recheck any day periods limited to particular weekdays, since the restore code may skip saved weekday selections. [Settings-transfer notes](https://github.com/peterthevicar/dementiadayclock/pull/6) · [Weekday restore issue](https://github.com/peterthevicar/dementiadayclock/issues/3)
 
 ## Original Fire startup setup and rollback
 
@@ -39,7 +39,7 @@ Each Fire originally used MacroDroid 6.1.5 (`com.arlosoft.macrodroid`) with one 
 
 On December 1, both Fire tablets switched to the free, MIT-licensed [Launch on Boot 1.1.3 from F-Droid](https://f-droid.org/en/packages/news.androidtv.launchonboot/) (`news.androidtv.launchonboot`, version code 12). Set **Enabled** on, select **Day Clock**, and leave **Launch when device wakes up?** off. The app’s **Test** button opened Day Clock on each tablet from the helper’s foreground screen. MacroDroid was then disabled for the existing Android user, with its package and data retained. A full reboot remains pending on both tablets. That separately tests whether Fire OS delivers the startup event.
 
-The installer came from F-Droid’s signed release. The local package is in `packages/launch-on-boot-1.1.3-fdroid.apk` alongside the local inventory. Its SHA-256 is `13c4be477f63d1507fa77622e7c65ea3688d2141db85fd1e069c59ec9ea2790a`.
+The installer came from F-Droid’s signed release. The operator kept a private copy of `launch-on-boot-1.1.3-fdroid.apk` with the inventory. Use the F-Droid reference above for its origin. Its SHA-256 is `13c4be477f63d1507fa77622e7c65ea3688d2141db85fd1e069c59ec9ea2790a`.
 
 For rollback, turn off **Enabled** in Launch on Boot and re-enable the existing MacroDroid package. This brings back its preserved rule and settings. If the tablet app settings do not expose an enable control, select the verified ADB transport and use the Android package manager.
 
@@ -60,7 +60,7 @@ Open MacroDroid and check that its global switch and boot rule are enabled. If r
 
 ## Network access
 
-All three run [Tailscale 1.104.7](https://dl.tailscale.com/stable/#android). Match the live Tailscale device names and IPs to the local inventory. TCP ADB uses port 5555. Confirm the hardware serial over the selected transport before issuing commands. Multiple transports can represent the same physical device.
+At the recorded check all three ran [Tailscale 1.104.7](https://dl.tailscale.com/stable/#android). Match the live Tailscale device names and IPs to the local inventory. TCP ADB uses port 5555. Confirm the hardware serial over the selected transport before issuing commands. Multiple transports can represent the same physical device.
 
 On Android 9 Fire tablets, authorized USB debugging is the recovery path when TCP ADB disappears after a restart. With only the target selected, issue the standard Android TCP ADB command and verify its serial again over Wi-Fi. [Android ADB documentation](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)
 
@@ -84,6 +84,6 @@ The December 1 migration used the helper’s in-app Test on both tablets. The re
 
 - [Day Clock fitting and screenshots](https://github.com/peterthevicar/dementiadayclock/issues/4) and [settings-transfer documentation](https://github.com/peterthevicar/dementiadayclock/pull/6)
 - [Immortal foreground app after boot](https://github.com/starbrightlab/immortal/issues/275) and [orientation clock layout](https://github.com/starbrightlab/immortal/issues/276)
-- [Kiosk Satellite Portal permission correction](https://github.com/jxlarrea/kiosk-satellite/issues/1607) and [Fire Toolbox reports](https://xdaforums.com/t/windows-linux-tool-fire-toolbox-v46-0.3889604/post-90833314)
+- [Kiosk Satellite Portal permission correction](https://github.com/jxlarrea/kiosk-satellite/issues/1607) and [Fire Toolbox reports](https://xdaforums.com/t/windows-linux-tool-fire-toolbox-v46-0.3889604/post-90833314) (historical forum reference, automated access denied during the December 13 review)
 - Candidate follow-up for Day Clock. Report the Portal export failure and propose Android’s file picker for save and restore, with existing `DayClockPrefs.dat` files still importable. Android 10 scoped storage is a plausible explanation. [Day Clock backup code](https://github.com/peterthevicar/dementiadayclock/blob/master/app/src/main/java/net/salisburys/dayclock/MainActivity.java#L431-L472) · [Android document picker](https://developer.android.com/training/data-storage/shared/documents-files)
 - Candidate follow-up for MacroDroid. Disclose that expiring free days can interrupt existing scheduled or boot rules. Request a warning before the rules pause. [MacroDroid listing and support](https://play.google.com/store/apps/details?id=com.arlosoft.macrodroid)

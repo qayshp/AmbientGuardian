@@ -46,7 +46,7 @@ Every poll produces one object. The diagnostic window retains the most recent on
 | age_upper_ms, jpeg_bytes | Conservative age bound in milliseconds when available, and JPEG payload length |
 | timings_ms | request includes source processing/transfer/read, decode, preprocess, inference and total processing from request start through result. A backend reports available stages. Sensor exposure and compression require producer instrumentation. |
 
-A successful negative expresses what the model found in a particular frame. The GUI adds locally elapsed time to each displayed age bound, shows unknown once it expires, and closes when the hub is stopped. A separate consumer must also expire results across hub disconnection. A uniformly dark/covered frame may trigger low_contrast. A textured obstruction can pass that heuristic. A worker with a model-loading failure reports unknown without fetching frames. Restart the hub after correcting its runtime/model.
+A successful negative expresses what the model found in a particular frame. The GUI adds locally elapsed time to each displayed age bound, shows unknown once it expires, and closes when the hub is stopped. A separate consumer must also expire results across hub disconnection. A uniformly dark/covered frame may trigger low_contrast. A textured obstruction can pass that heuristic. On model-loading failure the diagnostic runner reports unknown and skips frame requests. The dashboard can still request frames for scene events and opted-in evidence while person detection stays unknown. [Reader](../hub/core.py) · [Regression tests](../tests/test_events.py) Restart the hub after correcting its runtime/model.
 
 ## Scope of a v1 observation
 
@@ -59,7 +59,7 @@ The paired dashboard combines camera observations with private room assignments.
 | Request | Contract |
 | --- | --- |
 | `GET /api/state` | Returns current evidence, the last unambiguous sighting, per-source health, the room ID to name map `rooms`, and merged IDs in `room_aliases`. Expire stale evidence even when a viewer disconnects. |
-| `GET /api/events` | Pages individual observations newest first. Filter by `room` ID and `type`. Add `group=sightings` for consecutive person notices. Reuse `next_cursor` as `before` with the same filters and grouping until null. Restart pagination on a room merge. |
+| `GET /api/events` | Pages saved events newest first. Repeated positive frames alone do not create new events. Filter by `room` ID and `type`. Add `group=sightings` for consecutive person notices. Reuse `next_cursor` as `before` with the same filters and grouping until null. Restart pagination on a room merge. |
 | `GET /api/events/{id}/image` | Returns the matching retained JPEG if available. Missing, expired or evicted images can return 404 while the event remains. |
 
 Resolve each event's stored room ID through `room_aliases` before looking up its current name. Filters include merged room IDs. A move affects future observations only. Use the stable source ID for the device's current label. Grouping changes presentation without rewriting the archive. [Dashboard operation and retention](../hub/README.md#local-room-dashboard)

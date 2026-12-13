@@ -30,6 +30,8 @@ Both physical Fire tablets subsequently passed the integrated GuardianClock chec
 
 The Fire exposed 11 thermal-zone names through sysfs. None of their temperature files could be read by the ordinary ADB shell. Battery temperature was readable. The Portal exposed current CPU temperatures through the system thermal HAL.
 
+The operator reported that the tested Portal had a disconnected battery and lost power when moved. Treat movement as a possible shutdown. Confirm power and recovery arrangements before an approved positioning or load test. This is a report about one unit.
+
 ## Camera metadata
 
 | Camera | Android-facing metadata | Advertised output examples |
@@ -43,7 +45,7 @@ These are Camera HAL declarations. No image need be read to enumerate them. Two 
 
 ## Private network
 
-The initial Fire TCP ADB connection used the computer's Wi-Fi interface. The Portal was absent from the initial ADB list. Its already authorized TCP listener accepted a connection at its existing Tailscale address. The same Fire's existing listener also accepted a second connection via its Tailscale address, verified by a private equality check of the device IDs. The original Wi-Fi connection remained active. Windows selected the Tailscale interface for both tunnel aliases. Use these aliases when carrying frames or credentials via ADB. Discovery used the running ADB client/server version 34.0.3 (ADB 1.0.41) on Windows 11 ARM64.
+The initial Fire TCP ADB connection used the computer's Wi-Fi interface. The Portal was absent from the initial ADB list. Its already authorized TCP listener accepted a connection at its existing Tailscale address. The same Fire's existing listener also accepted a second connection via its Tailscale address, verified by a private equality check of the device IDs. The original Wi-Fi connection remained active. Windows selected the Tailscale interface for both tunnel aliases. Recheck authorization, routing and hardware identity before using a private transport. Never rely on the historical aliases. Discovery used the running ADB client/server version 34.0.3 (ADB 1.0.41) on Windows 11 ARM64.
 
 Independently, both devices reported the same connected Wi-Fi subnet. Windows selected an on-link Wi-Fi route to the Portal's WLAN address. A temporary authorized connection through that address reached the same Portal as the Tailscale path, verified by a private device-ID equality check. That temporary connection was closed. Both Android devices exchanged ICMP over their WLAN addresses, two packets each way with zero loss. The two-sample mean RTTs were 211 and 175 ms with minima of 6 and 4 ms. This demonstrates bidirectional reachability at that instant. It does not measure HTTP transfer throughput. An ADB relay targeting the Portal's tailnet serial uses a different transport from a direct WLAN peer request. No network settings, access rules or routes were changed.
 
@@ -65,14 +67,14 @@ For route verification, inspect `Find-NetRoute -RemoteIPAddress $privateAddress`
 
 ## Development computer and Android build tools
 
-Windows 11 Home ARM64 build 26300, Snapdragon X Plus X1P64100 (10 cores). The Gradle JVM reports amd64 on this ARM64 host. The APK builds used the existing Android SDK and JDK from an earlier local development workspace.
+Windows 11 Home ARM64 build 26300, Snapdragon X Plus X1P64100 (10 cores). The Gradle JVM reports amd64 on this ARM64 host. This table records the original environment. Use the [portable build instructions](../CONTRIBUTING.md#android-without-a-device) on another machine. The earlier workspace is optional.
 
 | Tool | Verified locally |
 |---|---|
 | Java / Java compiler | Eclipse Adoptium Temurin OpenJDK 17.0.20+8, `javac 17.0.20` |
 | Gradle / Android Gradle Plugin | Checked-in wrapper 8.10.2 (`gradlew.bat --offline --version`), AGP 8.7.3 |
-| SDK | Platform android-35. Both Android modules compile/target 35 and support API 24+ |
-| Build Tools | 34.0.0 and 35.0.0 installed. Both modules use 35.0.0 |
+| SDK | Platform android-35. All four app modules compile and target 35. Node and Lab require API 24+, Clock and M0 API 28+ |
+| Build Tools | 34.0.0 and 35.0.0 installed. All four app modules use 35.0.0 |
 | SDK command-line tools | 19.0 |
 | Platform Tools | SDK has 37.0.1. The already-running ADB 1.0.41 server and its matched client were from Platform Tools 34.0.3 |
 | NDK | No side-by-side `ndk` or legacy `ndk-bundle` under the build SDK, no NDK environment hint, and no `ndk-build` on PATH. No native compilation was required. The Android lab consumes the OpenCV 4.12.0 AAR's prebuilt ARM32/ARM64 libraries. |

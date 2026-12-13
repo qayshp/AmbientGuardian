@@ -2,9 +2,11 @@
 
 The dedicated GuardianNode capture APK (`com.qayshp.ambientguardian.node`) contains no model or native library. The developer lab (`com.qayshp.ambientguardian.lab`) supplies on-device GuardianHub inference, fixture streams and benchmarks. GuardianClock is a separate app that embeds the same capture service and installs alongside Day Clock. GuardianClock and GuardianNode open the front camera after **Start camera** and ordinary runtime permission. Both provide Stop in their camera controls and ongoing capture notification. The lab has no camera permission or launcher activity. These prototypes use manual startup. [Room monitoring roadmap](../docs/roadmap.md)
 
+For portable builds and JVM tests start with [Android without a device](../CONTRIBUTING.md#android-without-a-device). All installation, ADB and camera procedures below assume [operator authorization](../CONTRIBUTING.md#physical-and-deployment-boundaries). Run the PowerShell examples from `android/` unless indicated.
+
 ## GuardianClock prototype
 
-The GuardianClock prototype requires Android 9 (API 28) or newer. From the `android` directory, build with JDK 17 and Android SDK Platform 35. Set `$adbTool` to your Android platform-tools ADB executable and `$portalSerial` to the Portal's authorized ADB serial. On a device with the earlier Day Clock installed, these commands add a distinct launcher entry named **GuardianClock**.
+The GuardianClock prototype requires Android 9 (API 28) or newer. From the `android` directory, build with JDK 17 and Android SDK Platform 35. Set `$adbTool` to your Android platform-tools ADB executable and `$portalSerial` to the Portal's authorized ADB serial. For a first installation these commands add a distinct launcher entry named **GuardianClock**. On a Fire with adopted storage choose internal storage as shown under [Build](#build). Check for an existing package first and preserve it and its data.
 
 ~~~powershell
 .\gradlew.bat :clock:assembleDebug
@@ -28,7 +30,7 @@ The authenticated frame response repeats up to 16 recent events for up to 10 sec
 
 ## Build
 
-Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME` to those installations. The project wrapper pins Gradle 8.10.2 and its distribution checksum. Android Gradle Plugin 8.7.3 builds against API 35 and supports API 24 or newer. A first build needs internet access to obtain dependencies. Build both APKs from this directory.
+Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME` to those installations. The project wrapper pins Gradle 8.10.2 and its distribution checksum. The project uses Android Gradle Plugin 8.7.3. Node and Lab require API 24 or newer. Clock and M0 require API 28 or newer. The lab APK ships native libraries for ARMv7 and ARM64. CI creates a separate x86-64 variant for its emulator. A first build needs internet access to obtain dependencies. Build both APKs from this directory.
 
 ~~~powershell
 .\gradlew.bat :node:assembleDebug :app:assembleDebug
@@ -51,10 +53,14 @@ The [debug-only M0 lab](m0test/README.md) tests a user-confirmed self-update and
 
 ## Camera-free CPU measurements
 
+[LabRunner](app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) polls at most two inputs sequentially. Sampling interval and freshness limit are independent. The default age limit is 5,000 ms. Set `-e max_age_ms 2000` explicitly for a two-second deadline. The [paired fixture helper](fixture_pair.py) and [direct helper](direct_trial.py) use `bench_args` without this flag. Their two-second polling interval still permits five-second-old results. [CI smoke checks](../.github/scripts/android-smoke.py) use 20,000 ms for emulator correctness. Never score those results as meeting the dashboard deadline.
+
+`processed` counts accepted results. Account separately for `schedule_skipped`, missed source sequences, stale input, duplicates and unavailable results. Count slots against the agreed measurement window. [M0B timing notes](../docs/deployment-proposal.md#capacity-experiment) explain a known end-of-run overcount risk. A single local fixture bypasses source transport. Three timed inputs plus storage and a viewer need new work for [M0B](../docs/handoff.md#pick-up-the-next-task).
+
 Run the lab on either device for a bounded duration. It starts a new detector, reports a process-CPU percentage in units of one core, samples process PSS, and returns nearest-rank latency percentiles. The current runner retains exact samples through 4,096 per metric and uses a fixed-seed uniform reservoir beyond that limit. Each distribution reports its population and retained count. Sampling runs at fixed local elapsed-time deadlines and skips overdue slots. Add `-e show true` for individual diagnostics on public fixtures. The instrumented process ends after the specified duration. A successful result includes `INSTRUMENTATION_RESULT: summary=`; instrumentation alone can exit the ADB shell successfully even if Android reports a crash.
 
 ~~~powershell
-& $adbTool -s $nodeSerial shell am instrument -w -e mode local -e backend nanodet -e fixture walk.jpg -e seconds 20 -e interval_ms 2000 com.qayshp.ambientguardian.lab/.LabRunner
+& $adbTool -s $nodeSerial shell am instrument -w -e mode local -e backend nanodet -e fixture walk.jpg -e seconds 20 -e interval_ms 2000 -e max_age_ms 2000 com.qayshp.ambientguardian.lab/.LabRunner
 ~~~
 
 Available backends are `hog` (default, one CPU thread, grayscale, max long edge 640, OpenCV's default 64×128 HOG people detector) and `nanodet` (NanoDet-Plus 416 px, OpenCV DNN CPU, one thread). Both use a new image at startup and at each scheduled analysis, independent of motion. A repeated public photograph with new producer timestamps models an unchanged scene. The HOG margin and NanoDet class score are uncalibrated. Confidence and posture remain null. The lab presence decision has no fall or identity semantics. The app bundles the neural graph for offline operation. The HOG bounding box on `walk.jpg` fell on background. The small person was outside that box. See the fixture documentation for the localization audit. These repeated images provide execution-cost measurements. [Localization audit and scenario results](../docs/semantic-tests.md)

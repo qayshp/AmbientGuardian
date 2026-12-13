@@ -4,13 +4,7 @@ The top card shows the **last unambiguous sighting**, its room, the hub observat
 
 ## Rehearse without cameras
 
-From the repository root, run the two-source public-photo demo in the [host Python environment](../hub/README.md).
-
-```powershell
-python -m hub.dashboard --demo
-```
-
-Open `http://localhost:8765/` and pair with the viewer credential from the private file named at startup. This key grants access to the timeline, retained stills, device settings and **Add a passkey**. Refresh the page to verify the browser stays unlocked. Use **Lock dashboard** when stepping away from a shared computer. Keep camera credentials on the devices and hub. [Passkey setup](../hub/#local-room-dashboard)
+Follow the [isolated demo instructions](../CONTRIBUTING.md#isolated-dashboard). Use the local address and viewer file printed at startup. For the history restart check only, supply a new disposable archive as described there. The viewer key grants access to the timeline, retained stills, device settings and **Add a passkey**. Refresh the page to verify the browser stays unlocked. Use **Lock dashboard** when stepping away from a shared computer. Keep camera credentials on the devices and hub. [Passkey setup](../hub/#local-room-dashboard)
 
 | Rehearsal check | What to observe |
 | --- | --- |
@@ -18,12 +12,15 @@ Open `http://localhost:8765/` and pair with the viewer credential from the priva
 | Rename a room, then move one device | The room’s new name appears on prior events and in the room filter. The moved device’s prior events stay associated with their original room, and the next event from the device appears in its new room. |
 | Merge two names for the same room | The kept room's filter includes events and stills from both original rooms. Devices assigned to the old room appear in the kept room, and earlier records retain their original room IDs. |
 | Six public-photo phases | A only, both positive, B only, both negative, both unavailable, then A only. Compare the current room to the fresh source cards. Ambiguity and loss of coverage preserve the last unambiguous sighting and its time. |
+| Reading older events | With enough fixture events for multiple pages, scroll partway down, load older rows, let a fresh event arrive and reconnect. Preserve the reading position and older entries. Show new events only on request while reading. Rename a device in another viewer and check the loaded labels and still captions. |
 | Viewer disconnect | Current evidence expires and the last-sighting time stays fixed. Reconnect to fetch current metadata. |
 | Hub restart | Use the same settings file. Labels, rooms and inclusion persist. Reuse the same history file to retain the event timeline and stills. The overview’s live sighting starts empty until a new unambiguous detection. |
 
 The demo phases last eight seconds. The hub samples both sources together every two seconds. A device card can update before its peer. The room summary waits for the results of the same sampling round before accepting a new sighting. This keeps the faster source from claiming the doorway when both see a person.
 
 ## Pair two physical sources
+
+These manual steps are for a new, authorized test. They require the [operator arrangements](../CONTRIBUTING.md#physical-and-deployment-boundaries), Android Platform Tools and a new owner-only directory assigned to `$PrivateDir`. Keep any existing deployment, key files and history separate.
 
 Select the Portal and one Fire. Keep Day Clock installed. Record the foreground app, camera ownership and permission baseline privately. Camera-free staging uses existing per-install tokens. A fresh installation creates its token on the first attended Start. [GuardianClock controls and rollback](../android/README.md#guardianclock-prototype)
 
@@ -47,7 +44,7 @@ Keep the source config, viewer key and settings **outside the repository**. Repl
 ]}
 ```
 
-Use matching source IDs in `settings.json`. The browser can edit labels, rooms and inclusion.
+Save the first file as `sources.json` and the following example as `settings.json` in that directory. Keep the same source IDs. This fresh example leaves stills off. Never replace existing settings with it. The browser can edit labels, rooms and inclusion.
 
 ```json
 {"sources":[
@@ -99,6 +96,8 @@ Remove-Item Env:AG_PILOT_PORTAL_TOKEN, Env:AG_PILOT_FIRE_TOKEN -ErrorAction Sile
 ```
 
 ## Checks completed
+
+These are [December 2 fixture and browser checks](https://github.com/qayshp/AmbientGuardian/issues/1#issuecomment-7361906728) from the initial dashboard period ([implementation](https://github.com/qayshp/AmbientGuardian/commit/6998e75)). The table above includes later features. Use the [December 9 archive evidence](https://github.com/qayshp/AmbientGuardian/issues/2#issuecomment-7569304714) and [room tests](../tests/test_rooms.py) for those additions.
 
 - The host demo exercised all six public-fixture phases. Two independent Edge browser contexts at 1280 × 800 and 360 × 760 verified pairing, shared settings, renaming and inclusion changes, a known room, connection loss with the last-sighting time preserved, reconnection and locking. The pages made only loopback requests. Restarting the hub in a fresh process preserved the edited assignments and cleared the earlier positive sighting.
 - The physical Portal lab published a public upright-person photo and the Fire lab a public cat photo over separate encrypted ADB forwards. With the common sampling clock, all six rounds in 11.52 seconds returned a Portal positive and a Fire negative. The summary waited for both results and then reported Room A in all six rounds. Both original Day Clock screens stayed foreground. The labs stopped and their temporary forwards were removed.

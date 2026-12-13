@@ -1,54 +1,60 @@
 # Start here to continue AmbientGuardian
 
-**Checkpoint · December 12, 2026 · Android-first architecture selected · M0 in progress**
+**Reviewed December 13, 2026 · Code baseline `2738522` · M0 feasibility**
 
-AmbientGuardian turns existing Android clocks into supervised, local room monitors. A caregiver should be able to see when and where someone was last visible, what evidence is fresh, and when the location is unknown. The current pilot runs the dashboard on a computer. The chosen direction puts monitoring, inference, history, viewing and updates on Android, with phones and laptops as optional viewers.
+GuardianClock keeps an orientation clock on screen while a consenting household tests local room monitoring. In the [current pilot](architecture.md#running-pilot), the computer runs person detection and serves the timeline. The [selected design](deployment-proposal.md#proposed-data-flow) moves those jobs to Android, with the Portal Go as the first hub candidate. Evidence of a sighting does not establish identity, a fall or continuous occupancy.
 
-## Pick up the next task
+## Establish the current state
 
-Start from `main`. Read [the roadmap](roadmap.md) for priorities, [the deployment plan](deployment-proposal.md) for the agreed direction and tests, and [the privacy rules](privacy.md) before working with devices. The [latest verification](experiments.md#installer-lab-and-handoff-verification) covers software checks. Both physical feasibility questions remain open.
+Start at the [repository](https://github.com/qayshp/AmbientGuardian) on `main`. With no checkout, use `git clone https://github.com/qayshp/AmbientGuardian.git` and enter `AmbientGuardian`. In an existing checkout inspect local changes first. Verify the remote privately before fetching. Substitute the intended upstream name in a fork.
 
-| Work item | Starting point | Completion evidence |
-| --- | --- | --- |
-| **M0A · Update without a computer** | [Installer lab](../android/m0test/README.md) and [release notes](guardianclock-updates.md). The debug app can request its own update. | With approval for setup, try the two builds first on Portal, then both Fires. Record installer and picker availability, cancel and retry, installed version, retained setting and exact prompts. Separately prove that an updater can update another harmless app. No camera needed. |
-| **M0B · Portal capacity** | Extend the [Android lab](../android/README.md#camera-free-cpu-measurements) with three clocked public inputs, representative archive writes and a minimal phone view. | Compare on-time results, age, clock continuity, CPU, memory, temperatures and storage growth. Run with internet blocked, no ADB transport and a slow or missing peer. Use the [combined trial](deployment-proposal.md#combined-trial) for the later attended test. |
-| **Parallel · Dashboard and field validation** | Rehearse with [public fixtures](two-room-pilot.md#rehearse-without-cameras). The [two-room pilot](two-room-pilot.md#attended-walkthrough-and-shutdown) is a labelled validation protocol. | Test the distinction between a fresh observation, a confirmed room and an unknown interval. Require independent labels for accuracy claims. |
+```sh
+git status --short --branch
+git log -1 --format="%h %cs %s"
+git remote -v
+```
 
-**Useful first task in a fresh conversation.** Continue M0B with public fixtures only. Inspect how the lab schedules inputs, establish a reproducible three-source baseline, and report the difference between frames delivered and results within the two-second limit. Keep the running household dashboard and all physical cameras untouched.
+With the intended remote confirmed and network available, refresh and compare.
+
+```sh
+git fetch origin --tags
+git branch -avv
+git log --oneline --left-right HEAD...origin/main
+git branch -a --no-merged origin/main
+```
+
+A fetch updates references without replacing work. Review divergence and uncommitted files before switching branches. Offline, state the last local SHA and mark remote status unknown.
+
+Check [open work](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. At review there were two open issues, no open PRs and no unmerged branch tips. The remaining FreeBuff branch was merged through [PR #3](https://github.com/qayshp/AmbientGuardian/pull/3) at `62f9662`. Check for newer work before acting on this snapshot.
 
 ## Current implementation and chosen direction
 
-| Area | Implemented and measured | Next design |
-| --- | --- | --- |
-| Displays | GuardianClock shows time, weekday, daypart and date. Each device has full-frame preview and local Start and Stop. Day Clock remains a separate fallback. | One signed Home package with optional hub capability. Keep launcher and clock recovery independent of inference. |
-| Person detection | Python GuardianHub runs the dashboard detector. Android GuardianHub Lab is developer instrumentation. Portal handled its own live feed and the two Fire feeds in **separate** trials. | Portal handles three sources first. If deadlines slip, measure scheduling changes and Fire inference on fresh frame delivery before shifting workloads. An existing computer is a fallback. |
-| Networking | Pilot startup reads per-install credentials and creates ADB forwards. Direct Wi-Fi was tested with fixtures and developer pairing. | Pair each source separately, verify pinned HTTPS before credentials, and use home Wi-Fi for camera traffic. Use Tailscale for authorized viewing and diagnostics. Test cold start without internet. |
-| Viewing and history | The [Python dashboard](../hub/README.md#local-room-dashboard) is on loopback. Viewer-key sessions survive refresh for up to 12 hours. Passkeys use `localhost`. Timeline and consented stills persist. The overview’s last sighting is session state. | Reuse the web UI on a Portal hub. Establish trusted private HTTPS and new passkey enrollment for a new hostname. Rehearse [history migration](deployment-proposal.md#moving-history-without-losing-events) on a copy. |
-| Updates | [CI](../.github/workflows/android.yml) builds debug APKs. M0 is an isolated installer and boot experiment. | Try Obtainium with signed GitHub releases and attended system confirmation. Keep automatic camera recovery off. Production signing, the Home APK and unattended device recovery are pending. |
+| Layer | Evidence and limits |
+| --- | --- |
+| **Source and CI** | [`2738522`](https://github.com/qayshp/AmbientGuardian/commit/2738522) changed only documentation after [`62f9662`](https://github.com/qayshp/AmbientGuardian/commit/62f9662). [Windows and Ubuntu photo and pose tests](https://github.com/qayshp/AmbientGuardian/actions/runs/49035733719) passed at `2738522`. [Android CI](https://github.com/qayshp/AmbientGuardian/actions/runs/49035337778) passed at `62f9662`, including the API 35 emulator upgrade by ADB. [Clean export at `2738522`](experiments.md#december-13-2026--portable-baseline) · [Installer verification](experiments.md#installer-lab-and-handoff-verification) |
+| **Published** | The sole [November 30 lab prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) at `f1b6c27` contains standalone debug Node and Lab APKs. Its original “private” wording and deferred camera checks are historical. The repository is public. Current CI produces temporary debug artifacts including Clock and a separate M0 pair. No production Home release or updater channel exists. |
+| **Physical evidence** | On December 1, [GuardianClock](experiments.md#guardianclock-on-the-physical-portal-go) was tested from the `2df0b2c` source. [`03a6c57`](https://github.com/qayshp/AmbientGuardian/commit/03a6c57) records 30 minutes of clock and frame continuity. The [December 9 report](experiments.md#december-9-2026--three-device-room-activity-deployment) records updated scene-capable clocks on both Fires and Portal. The replacement APK digest is unresolved. Do not infer currently installed versions, grants, connectivity or camera state from these records. |
+| **Computer pilot** | [GuardianHub](../hub/README.md#local-room-dashboard) polls paired clocks, runs NanoDet and serves a loopback browser. The last unambiguous sighting is session state. Configured timelines and opted-in stills persist up to 15 days, subject to storage. [Room IDs and aliases](../protocol/README.md#dashboard-history) survive renaming and merging. Verify the running process and archive separately before maintenance. |
+| **Android experiments** | [Live timing](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence) measured 23/30 and 22/30 usable results on the Fires and 30/30 on the Portal. Portal also returned 30/30 per Fire with its own camera off and a computer relay. [Direct Wi-Fi](benchmarks.md#sustained-fixture-results) used public fixtures. Three simultaneous sources, a viewer and storage on Portal remain unproven. |
 
-The [three-device clock run](experiments.md#three-device-guardianclock-30-minute-run) showed every minute and a fresh frame in every ten-second window for 30 minutes. The [one-minute inference trials](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence) had 23/30 and 22/30 usable local Fire results, 30/30 local Portal results and 30/30 per Fire via the Portal with its camera off and a computer relay. These are timing results. Identity, direction of travel, reliable stillness, falls and automatic care alerts remain unproven.
+## Pick up the next task
+
+Use [Contributing](../CONTRIBUTING.md) for setup and checks. Choose one row. The [roadmap](roadmap.md) gives the agreed sequence. The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the gates.
+
+| Work | First step without hardware | What still requires an operator |
+| --- | --- | --- |
+| **M0B · Portal capacity** | Suggested first coding task. Start with the [M0B scope and timing pitfall](deployment-proposal.md#capacity-experiment). Inspect [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) and the [timing notes](../android/README.md#camera-free-cpu-measurements). Prototype three independently timestamped public inputs. Test missed slots, duplicate frames and one stalled peer. Report usable results within 2 s per source separately from deliveries. | Measure on Portal with the clock visible, representative archive writes, a phone viewer and internet blocked. Check clock continuity, gaps and resource costs. The later [combined trial](deployment-proposal.md#combined-trial) needs separate consent for live inputs. |
+| **M0A · Updates** | Build the [camera-free pair](../android/m0test/README.md) in one job and review [installation criteria](guardianclock-updates.md#acceptance-and-rollout-order). Debug signers can differ across builds. | Approve setup on one device at a time. Observe an actual prompt, cancel, retry, confirm the installed version and retained setting. Test a separate updater with another harmless package. |
+| **Dashboard · [#1](https://github.com/qayshp/AmbientGuardian/issues/1) and [#2](https://github.com/qayshp/AmbientGuardian/issues/2)** | [Rehearse with public inputs](two-room-pilot.md#rehearse-without-cameras). Trace [polling](../hub/dashboard.py), [room evidence](../hub/rooms.py), [event generation](../hub/events.py), [SQLite](../hub/history.py) or the [browser](../hub/web/app.js) as needed. | A full session from a second caregiver device, an independently labelled walk and [motion and lighting cues](two-room-pilot.md#checking-the-activity-timeline) remain to be verified. |
 
 ## Rules that protect the pilot
 
-- Use public or synthetic fixtures by default. A previous live check gives no standing permission for a new camera test. Arrange device-specific notice, consent and a stop time. Keep Day Clock and its data, launchers, permissions and startup configuration intact. Get separate approval for special access and physical reboots.
-- Keep household data, locations, credentials, addresses, device identifiers, private logs and archives outside this public repository. Never assume a device is online or a camera is active. Verify local Wi-Fi, Tailscale and application health separately.
-- Grouping repeated detections is a display choice. Preserve individual events and original IDs. Rename updates captions, move affects future events only, and merge resolves both room histories together. [API contract](../protocol/README.md#dashboard-history)
-- **Excluding a source or turning off its stills deletes that source’s retained images.** Pause the writer for migration instead. Restore settings and consent before opening the archive, compare IDs and still hashes, and keep only one writer. Never replace a live archive with a demo.
-- A motion or brightness event can occur without visible human presence. Expire stale evidence independently per source. A negative in darkness, an unavailable view or a missed poll cannot establish an empty room.
+Read [privacy and shutdown](privacy.md) and [operator boundaries](../CONTRIBUTING.md#physical-and-deployment-boundaries) before using hardware. Use public fixtures by default. Keep Day Clock and its data. Never reuse household history in a demo. **Excluding a device, disabling stills or opening an archive with mismatched settings can delete retained images.** [Archive safety](../hub/README.md#archive-safety)
 
 ## Reproduce without hardware
 
-Use the [README setup](../README.md#try-it-without-a-camera) and run the following from the checkout with the host environment active. The alternate port avoids the normal pilot port. Select the demo key file at the path printed on startup.
-
-```sh
-python -m unittest discover -s tests -v
-python -m hub.dashboard --demo --port 8876
-```
-
-Open [the fixture dashboard](http://localhost:8876/) and stop it with Ctrl+C. For Android, use JDK 17 and Android SDK 35. In `android/`, run `./gradlew :m0test:testDebugUnitTest :m0test:lintDebug :clock:testDebugUnitTest :node:testDebugUnitTest` or use `.\gradlew.bat` on Windows. Dependencies need network access the first time. See [CI](https://github.com/qayshp/AmbientGuardian/actions) for full checks.
+Run the [host baseline](../CONTRIBUTING.md#host-baseline) or [Android wrapper tasks](../CONTRIBUTING.md#android-without-a-device). No private launcher, account, provider-specific memory or household artifact is needed. [What previous trials ruled out](roadmap.md#what-the-hardware-trials-establish) will help interpret the results.
 
 ## Where to record changes
 
-- Update this checkpoint and [roadmap](roadmap.md) when a milestone changes. Keep [architecture](architecture.md) factual and put untested design changes in the [deployment plan](deployment-proposal.md). Keep package and updater details in [GuardianClock updates](guardianclock-updates.md).
-- Record test conditions, build, input, route, failures and aggregate measurements in [experiments](experiments.md) or [benchmarks](benchmarks.md). Keep hardware setup and recovery in the [clock runbook](orientation-clock-setup.md). [Issue 1](https://github.com/qayshp/AmbientGuardian/issues/1) covers the dashboard pilot and [issue 2](https://github.com/qayshp/AmbientGuardian/issues/2) covers activity and stills.
-- [PR #3](https://github.com/qayshp/AmbientGuardian/pull/3) contributed the installer experiment, release and recovery design, and D1–D14 checks. The reviewed merge preserves the branch history. Its [original roadmap](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-roadmap.md) and [deployment draft](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-deployment.md) are historical. Use the [consolidated acceptance checks](deployment-proposal.md#implementation-and-acceptance) going forward.
+Follow the [documentation map](../CONTRIBUTING.md#maintain-the-record). Keep this page short and update the checkpoint when the starting point changes. The original PR #3 [roadmap](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-roadmap.md) and [deployment draft](https://github.com/qayshp/AmbientGuardian/blob/8ae211e6902c4a235b4610655b252d923b7dfe44/docs/deepseek-v4.1-flash-fast-deployment.md) are historical. Use the [consolidated decisions](deployment-proposal.md#design-decisions) for current design work.

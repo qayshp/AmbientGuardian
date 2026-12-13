@@ -86,6 +86,8 @@ Use the [Android build and measurement commands](../android/), [computer setup/s
 
 ## Person detection with GuardianClock visible
 
+December 1, 2026. [Fixture record](https://github.com/qayshp/AmbientGuardian/commit/35b482a) · [Live record](https://github.com/qayshp/AmbientGuardian/commit/c6daff5). These commits document measurements. Use the APK digest and trial setup below when comparing builds. For new runs [set the age limit explicitly](../android/README.md#camera-free-cpu-measurements).
+
 Each of the three devices ran the same GuardianHub Lab APK (SHA-256 `35944474bf3c4445d05267d4693195b6684d09a97a6780c791dbdc2d98ca4b29`) with one OpenCV CPU thread and the same bundled NanoDet-Plus 416 model. GuardianClock showed its clock face throughout. This public-input run kept the cameras off. Each inference decoded and analyzed the bundled 512 × 341 walking-person JPEG. The lab used a two-second result age bound.
 
 | Device | Usable results at one check every 2 seconds | Processing p50 / p95 | Usable results at one check every second | Processing p50 / p95 |

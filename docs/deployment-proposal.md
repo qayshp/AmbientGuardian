@@ -152,6 +152,14 @@ The milestones below preserve the [original D1–D14 checks](https://github.com/
 
 The [reviewed M0 lab](../android/m0test/README.md) isolates the original experiment from production. It records installer requests, boot and package replacement separately. Verify that the actual system prompt is visible and the installed version advances. An emulator ADB upgrade or a test service starting on boot cannot establish OEM installer support or camera recovery.
 
+### Capacity experiment
+
+**M0B is a characterization experiment.** Use [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) as the baseline. It currently alternates up to two inputs and has no test archive or phone dashboard. The [Android build](../CONTRIBUTING.md#android-without-a-device) compiles the lab but runs JVM tests only in Clock, Node and M0. A useful first change is a deterministic three-source scheduler test with an injectable clock. If added to `:app`, provide the test dependency and include `:app:testDebugUnitTest` in CI.
+
+- **Without a device**, give each public fixture source its own production time, sequence and stream generation. Exercise normal rates, duplicate and stale deliveries, one stalled peer, recovery and an overrun at the last slot. Set both interval and maximum age to 2,000 ms. Require per-source scheduled slots to reconcile with attempted and skipped slots. Report unfinished attempts, usable results, stale or otherwise rejected results and deliveries separately. A stalled source must not suppress its peers or keep stale evidence current.
+- **Boundary case found by code inspection.** Count deadlines in `[start, end)`. The current runner increments `schedule_skipped` after processing without limiting the count to that range. At a 2 s interval, a single poll finishing at 2.1 s during a 2 s trial can count the 2 s slot even though it lies outside the trial. Verify the denominator independently before interpreting existing or new reports. No measured historical count has been adjusted.
+- **With an approved Portal session**, run three clocked inputs with the display active, a sample phone view and representative archive writes. Keep the computer out of the data path and block internet in an authorized test environment. Report the duration, on-time yield, longest gaps, clock continuity, viewer latency, resource use and archive growth. Close the investigation with a documented recommendation and unresolved limits. No separate numeric M0B capacity threshold has been agreed. The following 30-minute acceptance criteria belong to M6.
+
 ### Combined trial
 
 Start with public fixtures, then use separately agreed, attended live windows under the [privacy rules](privacy.md). Keep all three clocks visible, open the dashboard on a phone, enable test archive writes and remove desktop services and ADB from the path. Run for 30 minutes, then repeat with internet blocked and home Wi-Fi available.

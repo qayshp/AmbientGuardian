@@ -1,5 +1,13 @@
 # Investigation journal
 
+These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
+
+## December 13, 2026 · Portable baseline
+
+A clean `git archive` export of `2738522` on Windows ARM64 used a new CPython 3.12.10 environment, binary wheels, JDK 17 and an existing Android SDK and Gradle cache. The [host baseline](../CONTRIBUTING.md#host-baseline) passed dependency checks and all 61 tests. The public scene comparison completed. Both optional model hashes verified and the tiled pose regression passed. With fresh settings and key paths, the isolated demo rejected an unauthenticated state request and returned two rooms and grouped events to the paired API client. The demo was stopped. This exercised HTTP, without a browser walkthrough.
+
+The [Android command](../CONTRIBUTING.md#android-without-a-device) built all four debug APKs and passed M0 lint and 22 JVM tests (6 Clock, 10 Node, 6 M0). The test export contained no household state or private launch scripts. No emulator, Day Clock checkout, physical devices, permission changes or live history were used for this verification. The earlier CI run below covers the emulator. Other host operating systems and a completely cold Android dependency cache were outside this local run.
+
 ## Installer lab and handoff verification
 
 **December 12, 2026 · [Reviewed merge of PR #3](https://github.com/qayshp/AmbientGuardian/commit/62f966291afbac1c781b0036b4e286171555f12c) · Camera-free**
@@ -13,6 +21,8 @@ All 61 local host tests passed. The [demo instructions](handoff.md#reproduce-wit
 **Open questions.** Can each physical device display the installer, handle cancellation and complete an in-place upgrade with settings intact? Can a separate updater install a different package? Will the Portal meet the combined three-input deadline while serving a viewer and writing history? No physical app installation, reboot, permission change, camera check or archive migration was part of this verification.
 
 ## December 9, 2026 · Three-device room activity deployment
+
+[Scene implementation](https://github.com/qayshp/AmbientGuardian/commit/52fa8bf) · [Deployment report](https://github.com/qayshp/AmbientGuardian/issues/2#issuecomment-7546882282). The report describes the earlier short-lived history. [The later 15-day archive verification](https://github.com/qayshp/AmbientGuardian/issues/2#issuecomment-7569304714) supersedes that retention policy. A December 13 inspection of the operator’s private **pre-update** inventory found three Clock APK hashes matching the December 1 Portal build below. The rollout helper compared the new APK hash with the device copy at installation, but the retained post-update summary lacks the replacement digest. The exact updated build and current installed versions remain unverified. For future trials record the source SHA and APK digest alongside sanitized results.
 
 Installed the signed GuardianClock update in place on a Portal Go and two Fire tablets. Each device started capture through the camera controls, showed a full-frame preview and returned to its orientation clock. All three displays advanced across a natural minute boundary while their camera sessions stayed active. The Portal delivered 1280 × 720 JPEGs with fixed wide framing. Both Fires delivered 640 × 480 JPEGs. Two four-sample checks per device returned 8/8 advancing frames on each. The largest observed upper age bounds were 622 ms on the Portal and 1,053 ms and 776 ms on the Fires. Day Clock remained installed on all three.
 

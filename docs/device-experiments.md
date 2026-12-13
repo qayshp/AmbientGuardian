@@ -1,5 +1,7 @@
 # Experiments on the clock devices
 
+Historical trials used the standalone Node and lab. For current operation see the [integrated Clock instructions](../android/README.md#guardianclock-prototype) and [approval boundaries](../CONTRIBUTING.md#physical-and-deployment-boundaries). Earlier commands may install software or alter device state.
+
 ## November 30, 2026 — Read-only baseline
 
 ADB connections were selected by explicit serial in local-only variables. ADB host-to-device transport and actual device-to-device LAN reachability were checked independently. Both devices were showing Day Clock. No display settings were changed. See [hardware and topology](hardware.md).
