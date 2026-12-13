@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## Portal clock interruption
+
+**December 13, 2026 · Physical Portal Go · Manual recovery**. Android reported two boots on December 12 and a last boot reason of `reboot,crash`. At a later screen wake, usage history showed Immortal Home followed immediately by Photo Frame. At inspection Photo Frame was foreground and GuardianClock was absent. The available records establish neither the crash cause nor why Photo Frame opened. There was no retained evidence attributing the crash to GuardianClock.
+
+Tailscale was unavailable. The authorized local Wi-Fi route worked after verifying device identity. A cold launch of GuardianClock restored foreground focus and the keep-awake lock. The displayed time advanced across one minute boundary. The capture service stayed off. No reboot, launcher or startup change was performed. The installed APK revision was not established. Source inspection at `e45d509` found no Clock boot receiver. The separate installer lab cannot establish display recovery.
+
+See [M0C](deployment-proposal.md#clock-recovery) and the [launcher constraints](orientation-clock-setup.md). This was manual restoration only.
+
 ## December 13, 2026 · Portable baseline
 
 A clean `git archive` export of `2738522` on Windows ARM64 used a new CPython 3.12.10 environment, binary wheels, JDK 17 and an existing Android SDK and Gradle cache. The [host baseline](../CONTRIBUTING.md#host-baseline) passed dependency checks and all 61 tests. The public scene comparison completed. Both optional model hashes verified and the tiled pose regression passed. With fresh settings and key paths, the isolated demo rejected an unauthenticated state request and returned two rooms and grouped events to the paired API client. The demo was stopped. This exercised HTTP, without a browser walkthrough.

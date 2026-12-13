@@ -4,10 +4,11 @@ The [handoff](handoff.md) records current progress. The [architecture](architect
 
 ## Deployment sequence
 
-**M0 is the current priority.** The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the full M0–M6 sequence and acceptance criteria. The two M0 investigations can proceed independently. Use the [capacity experiment](deployment-proposal.md#capacity-experiment) for M0B scope and the later [combined trial](deployment-proposal.md#combined-trial) for M6.
+**[M0](https://github.com/qayshp/AmbientGuardian/milestone/1) · Start with [M0C · Clock recovery](https://github.com/qayshp/AmbientGuardian/issues/4).** The [Portal incident](experiments.md#portal-clock-interruption) moved display recovery forward from M5. A usable clock must survive loss of monitoring or connectivity. The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the full M0–M6 sequence and acceptance criteria. M0A and M0B can continue independently. Use the [capacity experiment](deployment-proposal.md#capacity-experiment) for M0B scope and the later [combined trial](deployment-proposal.md#combined-trial) for M6.
 
 | Decision | Dependency and consequence |
 | --- | --- |
+| Can the clock return without assistance? | [M0C](deployment-proposal.md#clock-recovery) tests Portal first. Distinguish unexpected interruption from an intentional exit. Document any required taps and preserve the fallback clock. M5 repeats recovery across the fleet under combined failures. |
 | Can clocks update without a desktop? | M0A tests both self-update and a separate updater on each device. If an installer is blocked, keep the working build. A different download client cannot establish installation privileges. M1 needs a durable package identity, reproducible release and same-signer upgrade. |
 | Can Android host the whole system? | M0B measures three independently timed inputs, dashboard and archive together. First test scheduling and distributing inference across Android. Move a measured bottleneck to an existing computer only when necessary. |
 | When can the current pilot move? | Require M2 direct pairing without ADB and M3 Portal capacity, private viewing and archive restore before live cutover. M4 rehearses staged maintenance, M5 tests outage recovery and M6 validates sustained operation. Preserve the working pilot throughout validation. |

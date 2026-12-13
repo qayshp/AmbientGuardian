@@ -29,7 +29,7 @@ Motion or a brighter view can appear on the timeline even when the person detect
 
 ## What to build next
 
-[Milestone M0](docs/roadmap.md#deployment-sequence) investigates two questions in parallel. Can each device accept an attended update without a computer? Can the Portal process three inputs while serving a viewer and writing history? The [handoff](docs/handoff.md#pick-up-the-next-task) identifies the code to inspect and the evidence still needed. The [two-room pilot](docs/two-room-pilot.md) is a separate validation track.
+[Milestone M0](docs/roadmap.md#deployment-sequence) prioritizes [M0C · Clock recovery](https://github.com/qayshp/AmbientGuardian/issues/4). Restore an advancing orientation clock after an unexpected interruption without starting capture. Two experiments continue in parallel. Can each device accept an attended update without a computer? Can the Portal process three inputs while serving a viewer and writing history? The [handoff](docs/handoff.md#pick-up-the-next-task) identifies the code to inspect and the evidence still needed. The [two-room pilot](docs/two-room-pilot.md) is a separate validation track.
 
 ## Try it without a camera
 

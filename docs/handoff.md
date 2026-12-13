@@ -1,6 +1,6 @@
 # Start here to continue AmbientGuardian
 
-**Reviewed December 13, 2026 · Code baseline `2738522` · M0 feasibility**
+**Reviewed December 13, 2026 · Code baseline `2738522` · M0 · Clock recovery first**
 
 GuardianClock keeps an orientation clock on screen while a consenting household tests local room monitoring. In the [current pilot](architecture.md#running-pilot), the computer runs person detection and serves the timeline. The [selected design](deployment-proposal.md#proposed-data-flow) moves those jobs to Android, with the Portal Go as the first hub candidate. Evidence of a sighting does not establish identity, a fall or continuous occupancy.
 
@@ -25,7 +25,7 @@ git branch -a --no-merged origin/main
 
 A fetch updates references without replacing work. Review divergence and uncommitted files before switching branches. Offline, state the last local SHA and mark remote status unknown.
 
-Check [open work](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. At review there were two open issues, no open PRs and no unmerged branch tips. The remaining FreeBuff branch was merged through [PR #3](https://github.com/qayshp/AmbientGuardian/pull/3) at `62f9662`. Check for newer work before acting on this snapshot.
+Check [open work](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. At review there were three open issues, no open PRs and no unmerged branch tips. The remaining FreeBuff branch was merged through [PR #3](https://github.com/qayshp/AmbientGuardian/pull/3) at `62f9662`. Check for newer work before acting on this snapshot.
 
 ## Current implementation and chosen direction
 
@@ -43,7 +43,8 @@ Use [Contributing](../CONTRIBUTING.md) for setup and checks. Choose one row. The
 
 | Work | First step without hardware | What still requires an operator |
 | --- | --- | --- |
-| **M0B · Portal capacity** | Suggested first coding task. Start with the [M0B scope and timing pitfall](deployment-proposal.md#capacity-experiment). Inspect [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) and the [timing notes](../android/README.md#camera-free-cpu-measurements). Prototype three independently timestamped public inputs. Test missed slots, duplicate frames and one stalled peer. Report usable results within 2 s per source separately from deliveries. | Measure on Portal with the clock visible, representative archive writes, a phone viewer and internet blocked. Check clock continuity, gaps and resource costs. The later [combined trial](deployment-proposal.md#combined-trial) needs separate consent for live inputs. |
+| **First · [M0C · Clock recovery](https://github.com/qayshp/AmbientGuardian/issues/4)** | Read the [incident](experiments.md#portal-clock-interruption), [acceptance criteria](deployment-proposal.md#clock-recovery), [manifest](../android/clock/src/main/AndroidManifest.xml) and [ClockActivity](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java). Test recovery decisions with simulated boot, wake, caregiver exit and Stop. | Approve any setup changes and physical reboot separately. Verify the visible clock advances on Portal without camera activation. |
+| **M0B · Portal capacity** | Start with the [M0B scope and timing pitfall](deployment-proposal.md#capacity-experiment). Inspect [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) and the [timing notes](../android/README.md#camera-free-cpu-measurements). Prototype three independently timestamped public inputs. Test missed slots, duplicate frames and one stalled peer. Report usable results within 2 s per source separately from deliveries. | Measure on Portal with the clock visible, representative archive writes, a phone viewer and internet blocked. Check clock continuity, gaps and resource costs. The later [combined trial](deployment-proposal.md#combined-trial) needs separate consent for live inputs. |
 | **M0A · Updates** | Build the [camera-free pair](../android/m0test/README.md) in one job and review [installation criteria](guardianclock-updates.md#acceptance-and-rollout-order). Debug signers can differ across builds. | Approve setup on one device at a time. Observe an actual prompt, cancel, retry, confirm the installed version and retained setting. Test a separate updater with another harmless package. |
 | **Dashboard · [#1](https://github.com/qayshp/AmbientGuardian/issues/1) and [#2](https://github.com/qayshp/AmbientGuardian/issues/2)** | [Rehearse with public inputs](two-room-pilot.md#rehearse-without-cameras). Trace [polling](../hub/dashboard.py), [room evidence](../hub/rooms.py), [event generation](../hub/events.py), [SQLite](../hub/history.py) or the [browser](../hub/web/app.js) as needed. | A full session from a second caregiver device, an independently labelled walk and [motion and lighting cues](two-room-pilot.md#checking-the-activity-timeline) remain to be verified. |
 

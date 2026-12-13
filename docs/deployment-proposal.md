@@ -8,7 +8,7 @@ This is the agreed engineering direction. Production signing, device installatio
 
 Run the household system on **one Portal Go and two Fire 7 tablets**. Keep the clocks visible, process images at home and make the dashboard available from an authorized phone. Routine operation, recovery and updates should work without a developer computer or Android Debug Bridge (ADB). A one-time attended installation may use an already authorized ADB connection.
 
-Start with **two camera-free experiments**. Prove that each device can install a second signed version of a test app. In parallel, build a small Portal test harness that processes three streams of bundled public images, serves a sample timeline to a phone and writes a test archive with internet access blocked. Either result could change the design before we commit to release infrastructure.
+Prioritize [camera-free clock recovery](#clock-recovery). In parallel, prove that each device can install a second signed version of a test app. In parallel, build a small Portal test harness that processes three streams of bundled public images, serves a sample timeline to a phone and writes a test archive with internet access blocked. Either result could change the design before we commit to release infrastructure.
 
 [Decisions](#design-decisions) · [Network and access](#network-and-access) · [Updates](#release-and-update-process) · [History](#moving-history-without-losing-events) · [Tests](#implementation-and-acceptance)
 
@@ -142,7 +142,7 @@ The milestones below preserve the [original D1–D14 checks](https://github.com/
 
 | Phase | Original checks | Evidence required to proceed |
 | --- | --- | --- |
-| M0 · Installer and capacity experiments | D7, D12 | Build two increasing test versions in the same job using one test key. On Portal and both Fires, cancel, retry, upgrade and retain a setting. Exercise self-update and an updater installing a **different** harmless app. Record actual prompts and installed versions. Run the three-stream fixture trial independently. |
+| M0 · Clock recovery, installer and capacity | D7, D12 and early D10–D11 investigation | Evaluate [M0C](#clock-recovery) first. For M0A build two increasing test versions in the same job using one test key. On Portal and both Fires, cancel, retry, upgrade and retain a setting. Exercise self-update and an updater installing a **different** harmless app. Record actual prompts and installed versions. Run the three-stream fixture trial independently. |
 | M1 · Release identity | D1–D3, D8–D9 | Match the reviewed commit, version, signer and published hash. A wrong signer, package, corrupted file, unintended prerelease or non-increasing version cannot replace Home. Keep test secrets separate. |
 | M2 · Direct pairing | D6 | Pair both Fires with cameras off. Test swapped endpoints, wrong pins, invalid tokens, replay, revocation and address changes. Send no bearer on pin mismatch. Restart from saved pairing without ADB. |
 | M3 · Portal hub and archive | D4–D5, D14 | Rehearse side-by-side enrollment and archive transfer. Verify the phone dashboard, access denial, history and restore. For a computer fallback also test a mismatched bundle, dependency failure and unhealthy running process across two sync cycles. |
@@ -151,6 +151,16 @@ The milestones below preserve the [original D1–D14 checks](https://github.com/
 | M6 · Sustained operation | D1–D14 | Run the combined trial below and a seven-day fixture soak. Record exceptions by device, maintenance gaps, recovery steps and an explicit decision on each fallback. |
 
 The [reviewed M0 lab](../android/m0test/README.md) isolates the original experiment from production. It records installer requests, boot and package replacement separately. Verify that the actual system prompt is visible and the installed version advances. An emulator ADB upgrade or a test service starting on boot cannot establish OEM installer support or camera recovery.
+
+### Clock recovery
+
+**[M0C](https://github.com/qayshp/AmbientGuardian/issues/4) is the first implementation task.** The [Portal incident](experiments.md#portal-clock-interruption) shows why a working camera endpoint or a running process alone cannot verify the display. Investigate the crash cause separately from restoring the clock.
+
+1. Prototype an opt-in dedicated clock mode. Test boot, wake, process loss, launcher takeover, explicit caregiver exit and maintenance using simulated events. Bound retries and leave settings and other apps usable. Keep capture off after restart. A deliberate Stop must persist.
+2. With approval, start on Portal Go with cameras off. Test an approved reboot separately from wake and accidental displacement. Verify the clock stays visible after the launcher settles and advances through two minute changes without a computer, hub or network connection. Record delay, interventions, build and failure reason if known. Preserve Day Clock and verify the operator can exit and return.
+3. Count automatic recovery only when no operator action was needed. If blocked, document the required action and demonstrate a fallback. Report the limitation explicitly. A heartbeat, boot broadcast or foreground service alone cannot pass this test.
+
+Record clock visibility and advancement separately from camera coverage and Wi-Fi or Tailscale health. When visibility cannot be established, report it as unknown. M5 retains fleet-wide outage, lock and delayed-network tests. Automatic camera resume remains a separate unapproved proposal.
 
 ### Capacity experiment
 
