@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 18, 2026 · Portal recovery trial
+
+Physical Portal Go, Android 10, clock debug build from d60963b on a0602ec, both recovery options enabled. Day Clock retained. [Issue #4](https://github.com/qayshp/AmbientGuardian/issues/4) remains open. The computer dashboard was started before the trial.
+
+- Injected app crash with capture live. Android logged background activity start warnings at about 29, 69 and 99 seconds. The process returned while Immortal stayed visible. The dashboard lost coverage. Manually launching only the clock resumed capture and fresh dashboard results.
+- Software reboot with confirmed live marker. The marker disappeared before the boot receiver attempted launch. Android again blocked three launches, about 60, 90 and 137 seconds after boot. Both settings survived. Manual launch restored only the clock. Start camera restored fixed-wide capture and dashboard observations under two seconds old. Some samples expired between updates.
+- Investigate service teardown separately from explicit Stop. CaptureService.onDestroy calls beginStop, which clears the marker, but the shutdown path was not traced. Test orderly teardown against notification Stop and camera errors. Evaluate a supported foreground launch route before another supervised test. No launcher changes or Fire recovery trials.
+
 ## Portal clock interruption
 
 **December 13, 2026 · Physical Portal Go · Manual recovery**. Android reported two boots on December 12 and a last boot reason of `reboot,crash`. At a later screen wake, usage history showed Immortal Home followed immediately by Photo Frame. At inspection Photo Frame was foreground and GuardianClock was absent. The available records establish neither the crash cause nor why Photo Frame opened. There was no retained evidence attributing the crash to GuardianClock.
