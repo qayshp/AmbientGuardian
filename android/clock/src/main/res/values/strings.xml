@@ -20,4 +20,6 @@
     <string name="unreadable_frame">The current frame could not be displayed</string>
     <string name="permission_required">Allow the camera and its notification to start capture.</string>
     <string name="camera_start_failed">Camera access is unavailable. Start it again from this screen.</string>
+    <string name="recover_clock">Restore clock after reboot or crash</string>
+    <string name="recover_camera">Also resume a live camera until Stop</string>
 </resources>

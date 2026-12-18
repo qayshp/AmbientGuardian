@@ -328,7 +328,11 @@ public final class CaptureService extends Service {
                     long currentTime=SystemClock.elapsedRealtime();
                     if(stopping || epoch != geometryEpoch.get() || (wide && (wideSince<0 || captured<=wideSince || currentTime-wideSample>2000 ||
                             currentTime-captured>2000))) return;
-                    ++encodedCount;
+                    if (++encodedCount == 1) {
+                        android.content.SharedPreferences recovery = getSharedPreferences("clockRecovery", 0);
+                        if (recovery.getBoolean("enabled", false) && recovery.getBoolean("camera", false))
+                            recovery.edit().putLong("live", installation(this)).commit();
+                    }
                     if (scene != null) source.updateScene(encodedCount,captured,jpeg,motionHint,sceneEvent);
                     else source.update(encodedCount,captured,jpeg,motionHint);
                     lastFrame=now;
@@ -348,9 +352,28 @@ public final class CaptureService extends Service {
             else publish.accept(null);
         } catch (RuntimeException e) { fail("frame conversion"); }
     }
+    public static long installation(Context context) {
+        try {
+            return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (android.content.pm.PackageManager.NameNotFoundException missing) {
+            return -1;
+        }
+    }
+
+    public static void configureResume(Context context, boolean on) {
+        CaptureService service = current;
+        synchronized (service == null ? CaptureService.class : service) {
+            android.content.SharedPreferences.Editor e = context.getSharedPreferences("clockRecovery", 0)
+                    .edit().putBoolean("camera", on).remove("live");
+            if (on && previewFrame() != null) e.putLong("live", installation(context));
+            e.commit();
+        }
+    }
+
     private synchronized void beginStop(String reason) {
         if(stopping) return;
         stopping=true;
+        getSharedPreferences("clockRecovery", 0).edit().remove("live").commit();
         preview=null;
         lastFrame=0;
         failed=reason!=null;

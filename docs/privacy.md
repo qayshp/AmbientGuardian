@@ -2,7 +2,7 @@
 
 ## Who can see a frame
 
-The default deployment is the existing clock, with monitoring stopped. Installing GuardianClock or opening its camera controls leaves the camera off. Before choosing **Start camera**, agree with everyone who may be in view on the camera's field of view, the purpose of monitoring, which device will analyze the images, and who may see a preview or result. A supervised framing check also requires agreement to view the image. Revisit that agreement when a visitor enters or the camera moves. **Back to clock** keeps capture running. **Stop camera** on the control screen or foreground notification ends it. [Framing procedure](roadmap.md)
+The default deployment is the existing clock, with monitoring stopped. New installs default to camera off. With [opt-in recovery](deployment-proposal.md#clock-recovery), even a manual reopening after interruption can resume capture. Agree on unattended restarts in advance and use Stop before maintenance or changes in consent. Before choosing **Start camera**, agree with everyone who may be in view on the camera's field of view, the purpose of monitoring, which device will analyze the images, and who may see a preview or result. A supervised framing check also requires agreement to view the image. Revisit that agreement when a visitor enters or the camera moves. **Back to clock** keeps capture running. **Stop camera** on the control screen or foreground notification ends it. [Framing procedure](roadmap.md)
 
 | Inference location | Where the image goes |
 | --- | --- |

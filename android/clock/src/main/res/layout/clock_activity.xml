@@ -22,6 +22,10 @@
     <LinearLayout android:id="@+id/camera_pane" android:orientation="vertical"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:visibility="gone">
+        <CheckBox android:id="@+id/recover_clock" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:saveEnabled="false" android:text="@string/recover_clock" />
+        <CheckBox android:id="@+id/recover_camera" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:saveEnabled="false" android:text="@string/recover_camera" />
         <TextView android:id="@+id/camera_status" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:gravity="center" android:textSize="17sp"
             android:padding="4dp" android:text="@string/camera_stopped" />

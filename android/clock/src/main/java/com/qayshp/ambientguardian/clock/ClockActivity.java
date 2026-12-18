@@ -90,6 +90,18 @@ public final class ClockActivity extends Activity {
         stop = findViewById(R.id.camera_stop);
         preview = new CameraPreview(findViewById(R.id.preview_image), findViewById(R.id.preview_status), ui);
         PortalFraming.install();
+        android.widget.CheckBox recover = findViewById(R.id.recover_clock);
+        android.widget.CheckBox camera = findViewById(R.id.recover_camera);
+        recover.setChecked(Recovery.enabled(this));
+        camera.setEnabled(recover.isChecked());
+        camera.setChecked(recover.isChecked() && Recovery.prefs(this).getBoolean("camera", false));
+        recover.setOnCheckedChangeListener((button, on) -> {
+            Recovery.configure(this, on);
+            camera.setEnabled(on);
+            if (!on) camera.setChecked(false);
+        });
+        camera.setOnCheckedChangeListener((button, on) ->
+                CaptureService.configureResume(this, on));
         entry.setOnClickListener(v -> showControls(true));
         findViewById(R.id.back_to_clock).setOnClickListener(v -> showControls(false));
         start.setOnClickListener(v -> requestCamera());
@@ -225,7 +237,16 @@ public final class ClockActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (controlsVisible) showControls(false);
-        else super.onBackPressed();
+        else if (Recovery.enabled(this)) {
+            new android.app.AlertDialog.Builder(this).setMessage("Disable recovery, stop camera and exit?")
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton("Exit", (dialog, which) -> {
+                        Recovery.configure(this, false);
+                        CaptureService.configureResume(this, false);
+                        if (CaptureService.isActive() || startingUntil != 0) stopCamera();
+                        finish();
+                    }).show();
+        } else super.onBackPressed();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -240,6 +261,15 @@ public final class ClockActivity extends Activity {
         IntentFilter changes = new IntentFilter(Intent.ACTION_TIME_CHANGED);
         changes.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(timeChanged, changes);
+        Recovery.watch(this, true);
+        if (!CaptureService.isActive() && Recovery.enabled(this)
+                && Recovery.prefs(this).getBoolean("camera", false)
+                && Recovery.consumeLive(this)
+                && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                && (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED)) {
+            startCamera();
+        }
         refreshNow();
     }
 
@@ -249,6 +279,11 @@ public final class ClockActivity extends Activity {
         ui.removeCallbacks(refresh);
         preview.hide();
         super.onPause();
+    }
+
+    @Override protected void onStop() {
+        Recovery.watch(this, false);
+        super.onStop();
     }
 
     @Override protected void onDestroy() {

@@ -24,7 +24,7 @@ This plan reconciles [FreeBuff’s deployment plan in PR #3](https://github.com/
 | Network | Carry camera frames over authenticated home Wi-Fi. Use Tailscale for private caregiver access and diagnostics. | Compare a Tailscale-only route with fixtures. Require offline recovery and an acceptable traffic path before changing the default. |
 | Installation | Publish one signed GuardianClock Home APK. Evaluate Obtainium on both manufacturers’ devices. | Build a separate camera-free GuardianUpdater only if the system installer works and existing tools cannot meet a specific requirement. |
 | Release control | Use a reviewed commit, isolated signing and deliberate publication. Update one device at a time. | Add a Portal-hosted cache if direct downloads are unsuitable. Keep software publication independent of the home network. |
-| Recovery | Restore a usable clock first. Keep capture off after installation, update, reboot or a deliberate Stop in the first release. | Evaluate explicit per-device recovery of an interrupted session only after a separate consent and reliability review. |
+| Recovery | Restore a usable clock first. Default capture off and honor Stop and updates. | Test opt-in camera recovery separately with consent. |
 | History | Target 15 days of events and per-device opted-in stills. Preserve individual sightings. | Reduce image storage before shortening event history. Show actual retention and any gaps. |
 
 ### Proposed data flow
@@ -156,11 +156,15 @@ The [reviewed M0 lab](../android/m0test/README.md) isolates the original experim
 
 **[M0C](https://github.com/qayshp/AmbientGuardian/issues/4) is the first implementation task.** The [Portal incident](experiments.md#portal-clock-interruption) shows why a working camera endpoint or a running process alone cannot verify the display. Investigate the crash cause separately from restoring the clock.
 
-1. Prototype an opt-in dedicated clock mode. Test boot, wake, process loss, launcher takeover, explicit caregiver exit and maintenance using simulated events. Bound retries and leave settings and other apps usable. Keep capture off after restart. A deliberate Stop must persist.
+1. Test opt-in recovery after boot, wake, process loss, launcher takeover and caregiver exit. Bound retries. Keep capture off unless an interrupted live session was opted in for recovery. A deliberate Stop must persist.
 2. With approval, start on Portal Go with cameras off. Test an approved reboot separately from wake and accidental displacement. Verify the clock stays visible after the launcher settles and advances through two minute changes without a computer, hub or network connection. Record delay, interventions, build and failure reason if known. Preserve Day Clock and verify the operator can exit and return.
 3. Count automatic recovery only when no operator action was needed. If blocked, document the required action and demonstrate a fallback. Report the limitation explicitly. A heartbeat, boot broadcast or foreground service alone cannot pass this test.
 
-Record clock visibility and advancement separately from camera coverage and Wi-Fi or Tailscale health. When visibility cannot be established, report it as unknown. M5 retains fleet-wide outage, lock and delayed-network tests. Automatic camera resume remains a separate unapproved proposal.
+Record clock visibility and advancement separately from camera coverage and Wi-Fi or Tailscale health. When visibility cannot be established, report it as unknown. M5 retains fleet-wide outage, lock and delayed-network tests.
+
+**2026-12-18 prototype on 656dd92 plus local changes.** In Camera select Restore clock after reboot or crash. With separate ongoing consent also select Also resume a live camera until Stop. Both default off. Back from the clock offers confirmed exit and disarms both. Home suspends the watchdog when the activity stops but leaves capture and boot preferences alone.
+
+An inexact non-waking alarm checks for process loss after 30 seconds or later. Boot and watchdog launches get three tries until a stable minute resets the budget. Android may block launches or delay alarms. Manual reopening can also resume capture. The service records an active session after publishing a frame. The resumed clock consumes that marker once, checking installation time and permissions. Stop from either control clears it. Test fresh frames and dashboard receipt separately after recovery. Six simulated recovery tests passed locally. Physical behavior is unverified.
 
 ### Capacity experiment
 
