@@ -70,6 +70,57 @@ On Android 9 Fire tablets, authorized USB debugging is the recovery path when TC
 & $adb -s "${tabletIp}:5555" shell getprop ro.serialno
 ```
 
+### Authorize another computer over TCP ADB
+
+**Tested December 17, 2026.** Windows and macOS can use independent ADB keys at the same time. Keep the original computer connected. Use a trusted private network and keep addresses, keys, fingerprints and hardware serials out of shared logs.
+
+Use the same ADB executable as your running server. The examples assume `adb` is on your path. Replace `192.0.2.10` throughout with the current address of **one** device from the private inventory.
+
+1. **Original computer.** Run `adb -s 192.0.2.10:5555 shell getprop ro.serialno`. Check the result against the intended device. If this fails, restore access first.
+2. **New computer.** Run `adb connect 192.0.2.10:5555`. If it says `failed to authenticate` or `adb devices -l` shows `unauthorized`, leave the connection open and look at the device.
+3. **On the device.** The prompt says **Allow USB debugging?** even over Wi-Fi. Verify the fingerprint against the new computer's ADB key. Only for a trusted computer, select **Always allow from this computer**, then **Allow** or **OK**. If the Portal prompt vanishes, follow the workaround below.
+4. **Both computers.** Run the serial check from step 1 on each. To test saved trust, disconnect only the new computer with `adb disconnect 192.0.2.10:5555`, reconnect it and repeat the check. Expect the same serial without a new prompt.
+
+**Connection refused or timed out?** Check the current address, route and listener first. On Fire 7, a reboot can stop TCP ADB even if the computer is still trusted. Use the [USB recovery steps](#network-access) above. Being online in Tailscale alone does not establish ADB access.
+
+### Portal Go approval prompt disappears
+
+Use this when an existing computer can run commands but a new one stays unauthorized after a reboot. No USB cable, root or device reboot was needed in our test. If no authorized computer remains, use USB debugging setup to regain access first.
+
+**Plan for a brief interruption.** Restarting the Portal's ADB service drops existing sessions and can interrupt ADB forward/reverse connections. Arrange a pause in any dependent monitoring before proceeding. Record any needed relay mappings privately and verify them afterward.
+
+**On the original computer**, confirm the serial as above, then run:
+
+```sh
+adb -s 192.0.2.10:5555 tcpip 5555
+```
+
+Wait a few seconds. The original connection may briefly show `unauthorized`. Reconnect it explicitly:
+
+```sh
+adb disconnect 192.0.2.10:5555
+adb connect 192.0.2.10:5555
+adb -s 192.0.2.10:5555 shell getprop ro.serialno
+adb -s 192.0.2.10:5555 shell getprop service.adb.tcp.port
+```
+
+Confirm the expected serial and a runtime port of `5555`. If a stale prompt appears, check its fingerprint. In our test Windows had already reconnected, so we dismissed its redundant prompt before retrying from the Mac.
+
+**On the new computer**, start a fresh connection:
+
+```sh
+adb disconnect 192.0.2.10:5555
+adb connect 192.0.2.10:5555
+```
+
+Leave it open. Complete steps 3 and 4 above. Confirm the clock is visible and advancing, then verify any previously active monitoring and relays.
+
+#### What we verified
+
+- **Fire 7 (2019), Android 9.** Both tablets had `service.adb.tcp.port=5555` and kept the prompt open. Both accepted the Mac with saved approval selected. Windows and macOS independently read the same serial on the first tablet.
+- **Portal Go, Android 10.** With USB disconnected, `persist.adb.tcp.port` was `5555` but `service.adb.tcp.port` was empty. The dialog closed within milliseconds even over Android Settings. After the restart both properties read `5555`, the prompt stayed open, Android logged approval and the Mac's key appeared in the saved records. Windows retained access.
+- **Likely explanation.** Android 10's dialog checks the runtime property and can close when it receives the retained USB disconnected state. Restarting ADB also changed the runtime property, so the test did not isolate those effects. A later reboot may require repeating this workaround for another new computer. We did not verify saved trust across a reboot. See [upstream issue #51](https://github.com/jxlarrea/portal-root-kiosk-satellite/issues/51) for evidence and source links.
+
 ## Next controlled Fire reboot test
 
 The December 1 migration used the helper’s in-app Test on both tablets. The reboot test is ready for the next approved test window. No automatic restart is scheduled.
