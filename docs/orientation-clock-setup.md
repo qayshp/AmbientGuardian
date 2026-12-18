@@ -121,6 +121,34 @@ Leave it open. Complete steps 3 and 4 above. Confirm the clock is visible and ad
 - **Portal Go, Android 10.** With USB disconnected, `persist.adb.tcp.port` was `5555` but `service.adb.tcp.port` was empty. The dialog closed within milliseconds even over Android Settings. After the restart both properties read `5555`, the prompt stayed open, Android logged approval and the Mac's key appeared in the saved records. Windows retained access.
 - **Likely explanation.** Android 10's dialog checks the runtime property and can close when it receives the retained USB disconnected state. Restarting ADB also changed the runtime property, so the test did not isolate those effects. A later reboot may require repeating this workaround for another new computer. We did not verify saved trust across a reboot. See [upstream issue #51](https://github.com/jxlarrea/portal-root-kiosk-satellite/issues/51) for evidence and source links.
 
+### Portal Go Tailscale recovery and Always-on VPN
+
+On December 18, 2026 the Portal was reachable over local Wi-Fi while Tailscale was offline. Its boot reason was `reboot,crash`. Tailscale had no running process and still had VPN permission. The timing suggests a missed reconnect around the reboot. We could not tell whether it failed to start or stopped later.
+
+**Recover without leaving the clock.** From an authorized computer use the Portal's current LAN address in place of `192.0.2.10`. Check the serial against the private inventory before sending the second command. Tailscale must already be signed in and approved for VPN access.
+
+```sh
+adb -s 192.0.2.10:5555 shell getprop ro.serialno
+adb -s 192.0.2.10:5555 shell am broadcast --user 0 -n com.tailscale.ipn/.IPNReceiver -a com.tailscale.ipn.CONNECT_VPN
+```
+
+Check the current peer in `tailscale status`, ping it with `tailscale ping`, then verify the same serial over its Tailscale ADB address. A successful broadcast alone does not establish connectivity.
+
+**Portal only.** We saved the following Android settings for user 0 and verified them by reading them back. Both VPN settings were originally absent. Tailscale was previously absent from the user battery exemption list.
+
+| Check via the Portal's ADB shell | Expected result |
+|---|---|
+| `settings --user 0 get secure always_on_vpn_app` | `com.tailscale.ipn` |
+| `settings --user 0 get secure always_on_vpn_lockdown` | `0` so a VPN outage does not intentionally block local traffic |
+| `dumpsys deviceidle whitelist` | A user entry for `com.tailscale.ipn` |
+
+We restored the tunnel before saving the policy. The clock stayed in front, the same camera process remained active and both network paths responded. No ADB relay mappings were active on the Windows host. The saved values alone do not prove that the running VPN service reloaded the policy or that Meta's firmware will restart the tunnel.
+
+**Next approved reboot only.** Before manually starting anything, check whether Tailscale returns, verify both ADB paths and confirm the clock advances. Follow the existing camera consent and restart procedure. Record any manual intervention separately. If Tailscale stays offline, use the LAN recovery above.
+
+**Rollback to the recorded baseline.** With local access confirmed, remove the device idle exemption using `dumpsys deviceidle whitelist -com.tailscale.ipn` and remove the two saved settings using `settings --user 0 delete secure always_on_vpn_app` and `settings --user 0 delete secure always_on_vpn_lockdown` in the Portal's ADB shell. Recheck the saved values and both access paths.
+
+
 ## Next controlled Fire reboot test
 
 The December 1 migration used the helper’s in-app Test on both tablets. The reboot test is ready for the next approved test window. No automatic restart is scheduled.

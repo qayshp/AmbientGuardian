@@ -45,6 +45,8 @@ These are Camera HAL declarations. No image need be read to enumerate them. Two 
 
 ## Private network
 
+[Portal Go Tailscale recovery and Always-on VPN](orientation-clock-setup.md#portal-go-tailscale-recovery-and-always-on-vpn) covers background recovery, lockdown, battery exemption and the pending reboot check.
+
 For a second laptop, see [Authorize another computer over TCP ADB](orientation-clock-setup.md#authorize-another-computer-over-tcp-adb), including the [Portal Go workaround for a disappearing prompt](orientation-clock-setup.md#portal-go-approval-prompt-disappears).
 
 The initial Fire TCP ADB connection used the computer's Wi-Fi interface. The Portal was absent from the initial ADB list. Its already authorized TCP listener accepted a connection at its existing Tailscale address. The same Fire's existing listener also accepted a second connection via its Tailscale address, verified by a private equality check of the device IDs. The original Wi-Fi connection remained active. Windows selected the Tailscale interface for both tunnel aliases. Recheck authorization, routing and hardware identity before using a private transport. Never rely on the historical aliases. Discovery used the running ADB client/server version 34.0.3 (ADB 1.0.41) on Windows 11 ARM64.
