@@ -4,7 +4,7 @@ This temporary Android instrumentation package requests a centered fixed crop at
 
 ## Build and run
 
-Use JDK 17, Android SDK platform 35 and build tools 35.0.0. From the repository root in PowerShell, set `$PortalSerial` to the selected device's ADB serial. Run the instrumentation in its own terminal. Use a supervised camera session for a comparison with live imagery.
+Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. This is a standalone Gradle build, separate from `android/settings.gradle`. From the repository root in PowerShell, set `$PortalSerial` to the selected device's ADB serial. Run the instrumentation in its own terminal. Use a supervised camera session for a comparison with live imagery.
 
 ```powershell
 .\android\gradlew.bat -p tools/portal-framing assembleDebug

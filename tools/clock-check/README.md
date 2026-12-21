@@ -2,7 +2,7 @@
 
 Three offline JVM tests run Day Clock's real release activity and view resources under Robolectric API 28. They inspect the weekday and formatted time/date fields after a scheduled tick crosses midnight and New Year, after switching from Los Angeles to Tokyo, and immediately after a stopped activity resumes a day later. All time changes occur inside the test JVM. The custom full-date preference is a test setting. Neither the sample preference nor the test APK is installed on either device.
 
-Use JDK 17, Android SDK platform and Build Tools 35, and the project's Gradle wrapper. From the repository root in PowerShell, with JAVA_HOME and ANDROID_HOME set, run
+Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0, and the project's Gradle wrapper. This is a standalone Gradle build, separate from `android/settings.gradle`. From the repository root in PowerShell, with `JAVA_HOME` and `ANDROID_HOME` set, run
 
 ```powershell
 git clone --depth 1 --branch v5.02 https://github.com/peterthevicar/dementiadayclock "$env:TEMP/GuardianClock-v5.02"
