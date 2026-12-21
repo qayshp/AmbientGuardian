@@ -39,9 +39,19 @@ public class DayPeriodScheduleTest {
                 period(22, 0, 6, 0, "Night"));
     }
 
+    private static DayPeriodSchedule withOverrides(DayPeriodSchedule.Period... overrides) {
+        return DayPeriodSchedule.of(fixtureBase(), Arrays.asList(overrides));
+    }
+
+    private static List<DayPeriodSchedule.Period> fixtureReplacing(
+            int index, DayPeriodSchedule.Period replacement) {
+        List<DayPeriodSchedule.Period> base = new ArrayList<>(fixtureBase());
+        base.set(index, replacement);
+        return base;
+    }
+
     @Test public void fixtureCoversEveryMinuteAndUsesTeaTimeOverride() {
-        DayPeriodSchedule schedule = DayPeriodSchedule.of(fixtureBase(),
-                Collections.singletonList(period(15, 30, 16, 0, "Tea time")));
+        DayPeriodSchedule schedule = withOverrides(period(15, 30, 16, 0, "Tea time"));
         assertTrue(schedule.isValid());
         assertEquals("Afternoon", schedule.labelAt(15 * 60 + 29, FALLBACK));
         assertEquals("Tea time", schedule.labelAt(15 * 60 + 30, FALLBACK));
@@ -102,6 +112,30 @@ public class DayPeriodScheduleTest {
         assertEquals("Night", schedule.labelAt(30, FALLBACK));
     }
 
+    @Test public void overrideWinsAcrossABaseBoundary() {
+        DayPeriodSchedule schedule = withOverrides(period(5, 30, 6, 30, "Wake-up"));
+        assertTrue(schedule.isValid());
+        assertEquals("Early hours", schedule.labelAt(5 * 60 + 29, FALLBACK));
+        assertEquals("Wake-up", schedule.labelAt(5 * 60 + 30, FALLBACK));
+        assertEquals("Wake-up", schedule.labelAt(6 * 60, FALLBACK));
+        assertEquals("Wake-up", schedule.labelAt(6 * 60 + 29, FALLBACK));
+        assertEquals("Morning", schedule.labelAt(6 * 60 + 30, FALLBACK));
+    }
+
+    @Test public void scheduleDoesNotChangeWhenInputListsAreMutated() {
+        List<DayPeriodSchedule.Period> base = new ArrayList<>(fixtureBase());
+        List<DayPeriodSchedule.Period> overrides = new ArrayList<>(
+                Collections.singletonList(period(15, 30, 16, 0, "Tea time")));
+        DayPeriodSchedule schedule = DayPeriodSchedule.of(base, overrides);
+        base.clear();
+        overrides.clear();
+        overrides.add(period(0, 0, 23, 0, "Changed"));
+        assertTrue(schedule.isValid());
+        assertEquals("Morning", schedule.labelAt(6 * 60, FALLBACK));
+        assertEquals("Tea time", schedule.labelAt(15 * 60 + 30, FALLBACK));
+        assertEquals("Night", schedule.labelAt(22 * 60, FALLBACK));
+    }
+
     @Test public void nullOverridesMeanNoOverrides() {
         DayPeriodSchedule schedule = DayPeriodSchedule.of(fixtureBase(), null);
         assertTrue(schedule.isValid());
@@ -124,41 +158,18 @@ public class DayPeriodScheduleTest {
     }
 
     @Test public void gapInBaseDayIsInvalid() {
-        List<DayPeriodSchedule.Period> base = Arrays.asList(
-                period(0, 0, 6, 0, "Early hours"),
-                period(6, 1, 12, 0, "Morning"),
-                period(12, 0, 18, 0, "Afternoon"),
-                period(18, 0, 22, 0, "Evening"),
-                period(22, 0, 0, 0, "Night"));
-        assertInvalid(DayPeriodSchedule.of(base));
+        assertInvalid(DayPeriodSchedule.of(fixtureReplacing(1, period(6, 1, 12, 0, "Morning"))));
     }
 
     @Test public void overlappingBasePeriodsAreInvalid() {
-        List<DayPeriodSchedule.Period> overlap = Arrays.asList(
-                period(0, 0, 6, 0, "Early hours"),
-                period(6, 0, 12, 1, "Morning"),
-                period(12, 0, 18, 0, "Afternoon"),
-                period(18, 0, 22, 0, "Evening"),
-                period(22, 0, 0, 0, "Night"));
-        assertInvalid(DayPeriodSchedule.of(overlap));
-
-        List<DayPeriodSchedule.Period> wrapOverlap = Arrays.asList(
-                period(0, 0, 6, 0, "Early hours"),
-                period(6, 0, 12, 0, "Morning"),
-                period(12, 0, 18, 0, "Afternoon"),
-                period(18, 0, 22, 0, "Evening"),
-                period(22, 0, 6, 0, "Night"));
-        assertInvalid(DayPeriodSchedule.of(wrapOverlap));
+        assertInvalid(DayPeriodSchedule.of(fixtureReplacing(1, period(6, 0, 12, 1, "Morning"))));
+        assertInvalid(DayPeriodSchedule.of(fixtureReplacing(4, period(22, 0, 6, 0, "Night"))));
     }
 
     @Test public void blankLabelsAreInvalid() {
-        for (String blank : new String[]{"", "   ", "\t\n", null}) {
-            List<DayPeriodSchedule.Period> base = new ArrayList<>(fixtureBase());
-            base.set(1, period(6, 0, 12, 0, blank));
-            assertInvalid(DayPeriodSchedule.of(base));
-        }
-        assertInvalid(DayPeriodSchedule.of(fixtureBase(),
-                Collections.singletonList(period(15, 30, 16, 0, "  "))));
+        for (String blank : new String[]{"", "   ", "\t\n", "\u00A0", null})
+            assertInvalid(DayPeriodSchedule.of(fixtureReplacing(1, period(6, 0, 12, 0, blank))));
+        assertInvalid(withOverrides(period(15, 30, 16, 0, "  ")));
     }
 
     @Test public void zeroLengthRangesAreInvalid() {
@@ -166,28 +177,23 @@ public class DayPeriodScheduleTest {
         base.add(new DayPeriodSchedule.Period(15 * 60, 15 * 60, "Tea time"));
         assertInvalid(DayPeriodSchedule.of(base));
 
-        assertInvalid(DayPeriodSchedule.of(fixtureBase(),
-                Collections.singletonList(new DayPeriodSchedule.Period(15 * 60, 15 * 60, "Tea time"))));
+        assertInvalid(withOverrides(new DayPeriodSchedule.Period(15 * 60, 15 * 60, "Tea time")));
         assertInvalid(DayPeriodSchedule.of(Collections.singletonList(
                 new DayPeriodSchedule.Period(0, 0, "All day"))));
     }
 
     @Test public void overlappingOverridesAreInvalid() {
-        List<DayPeriodSchedule.Period> overrides = Arrays.asList(
+        assertInvalid(withOverrides(
                 period(15, 30, 16, 0, "Tea time"),
-                period(15, 45, 16, 15, "Tea time"));
-        assertInvalid(DayPeriodSchedule.of(fixtureBase(), overrides));
-
-        assertInvalid(DayPeriodSchedule.of(fixtureBase(), Arrays.asList(
+                period(15, 45, 16, 15, "Tea time")));
+        assertInvalid(withOverrides(
                 period(23, 30, 0, 30, "Late night"),
-                period(0, 15, 1, 0, "Still night"))));
+                period(0, 15, 1, 0, "Still night")));
     }
 
     @Test public void outOfRangeMinutesAndNullPeriodsAreInvalid() {
-        assertInvalid(DayPeriodSchedule.of(fixtureBase(),
-                Collections.singletonList(new DayPeriodSchedule.Period(-1, 60, "Before"))));
-        assertInvalid(DayPeriodSchedule.of(fixtureBase(),
-                Collections.singletonList(new DayPeriodSchedule.Period(1439, 1440, "Last"))));
+        assertInvalid(withOverrides(new DayPeriodSchedule.Period(-1, 60, "Before")));
+        assertInvalid(withOverrides(new DayPeriodSchedule.Period(1439, 1440, "Last")));
         assertInvalid(DayPeriodSchedule.of(Collections.singletonList(
                 new DayPeriodSchedule.Period(1440, 0, "All day"))));
 
@@ -217,12 +223,14 @@ public class DayPeriodScheduleTest {
         assertEquals(LocalTime.of(1, 30), firstLocal.toLocalTime());
         assertEquals(LocalTime.of(1, 30), secondLocal.toLocalTime());
         assertNotEquals(firstLocal.getOffset(), secondLocal.getOffset());
-        assertEquals(90, localMinute(first, zone));
-        assertEquals(90, localMinute(second, zone));
+        int firstMinute = localMinute(first, zone);
+        int secondMinute = localMinute(second, zone);
+        assertEquals(90, firstMinute);
+        assertEquals(90, secondMinute);
 
         DayPeriodSchedule schedule = DayPeriodSchedule.of(wrappingNightBase());
-        assertEquals("Night", schedule.labelAt(localMinute(first, zone), FALLBACK));
-        assertEquals("Night", schedule.labelAt(localMinute(second, zone), FALLBACK));
+        assertEquals("Night", schedule.labelAt(firstMinute, FALLBACK));
+        assertEquals("Night", schedule.labelAt(secondMinute, FALLBACK));
     }
 
     @Test public void skippedLocalHourStillGivesOneSensibleLabel() {
@@ -234,8 +242,10 @@ public class DayPeriodScheduleTest {
         assertEquals(LocalTime.of(1, 59), beforeLocal.toLocalTime());
         assertEquals(LocalTime.of(3, 0), afterLocal.toLocalTime());
         assertNotEquals(beforeLocal.getOffset(), afterLocal.getOffset());
-        assertEquals(119, localMinute(beforeJump, zone));
-        assertEquals(180, localMinute(afterJump, zone));
+        int beforeMinute = localMinute(beforeJump, zone);
+        int afterMinute = localMinute(afterJump, zone);
+        assertEquals(119, beforeMinute);
+        assertEquals(180, afterMinute);
 
         DayPeriodSchedule schedule = DayPeriodSchedule.of(Arrays.asList(
                 period(0, 0, 2, 0, "Early hours"),
@@ -244,8 +254,8 @@ public class DayPeriodScheduleTest {
                 period(18, 0, 22, 0, "Evening"),
                 period(22, 0, 0, 0, "Night")));
         assertTrue(schedule.isValid());
-        assertEquals("Early hours", schedule.labelAt(localMinute(beforeJump, zone), FALLBACK));
-        assertEquals("Morning", schedule.labelAt(localMinute(afterJump, zone), FALLBACK));
+        assertEquals("Early hours", schedule.labelAt(beforeMinute, FALLBACK));
+        assertEquals("Morning", schedule.labelAt(afterMinute, FALLBACK));
         assertEquals("Morning", schedule.labelAt(2 * 60 + 30, FALLBACK));
     }
 }
