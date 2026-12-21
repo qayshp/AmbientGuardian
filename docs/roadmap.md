@@ -1,25 +1,43 @@
 # AmbientGuardian roadmap
 
-The [handoff](handoff.md) records current progress. The [architecture](architecture.md) describes implemented behavior. Track issue scope and discussion on GitHub. Use this page for dependencies, priorities and what evidence would change the direction.
+The [product handoff](AmbientGuardian-Product-Handoff.md) defines outcomes and stable requirement IDs. The [engineering handoff](handoff.md) records what exists. Use the [task briefs](tasks.md) for a small assignment and the linked issues for ownership and progress. No stage authorizes live testing or a change to the [pilot privacy rules](privacy.md).
+
+## Current priorities
+
+**First, restore a dependable orientation clock ([#4](https://github.com/qayshp/AmbientGuardian/issues/4), M0C).** On December 18 Android blocked all three automatic launches after each interruption. Manual opening resumed opted-in capture after a crash. After reboot the marker was gone and Start was required. [Trial evidence](experiments.md#december-18-2026--portal-recovery-trial) supersedes earlier expectations. Investigate foreground restoration and session loss separately. Keep the clock useful with no sensors or network. A manual fallback must be recorded as manual.
+
+| Workstream | Next observable result | Gate before going further |
+| --- | --- | --- |
+| Recovery, GC-01/06 · DEV-1, SPIKE-1, SPIKE-2 | Regression tests protect Stop and default-off. Two investigations explain supported launch routes and the limits of marker evidence. | Review lifecycle and authorization before fixes. A separate [clock-only physical trial](deployment-proposal.md#clock-recovery) must measure visibility through two minute changes. Verify capture separately. |
+| Readability, GC-02–05 · DEV-2 | Local day periods with midnight wrap, familiar short cues and safe fallback. | Compare time-forward and weekday-forward previews, long strings, noon and midnight, night contrast and stable positions. Review from normal viewing distance before selecting a layout. |
+| Morning review, AC-01–07 and RP-01–04 · DEV-3–DEV-5, SPIKE-3 | On the computer show retained sightings with coverage unknown. Separately verify the [synthetic night](AmbientGuardian-Product-Handoff.md#4-a-worked-night) and explicit coverage arithmetic. | Review prospective coverage before storage. Then reconstruct episodes with traceable evidence, show gaps and revise late results. Demonstrate without images before a consented comparison. No Portal hub dependency. |
+
+## Product sequence
+
+These three workstreams reflect the agreed priorities. The [later sequence and exit evidence](AmbientGuardian-Product-Handoff.md#10-delivery-plan) are proposals. Move a capability forward only on evidence for that use. Keep feature maturity, current source coverage and confidence in an interpretation distinct.
+
+| Outcome | Dependency and acceptance |
+| --- | --- |
+| Daytime visits and printable reports | Validate routes, ambiguous passes and missing ends against independent cues. Separate occupancy readings from elapsed hall spans. Report sample size, monitored zeros and exclusions. Preview optional notes and export without images by default. |
+| Timely caregiver help | Test a temporary first-approach rule silently. A completed trip is too late. Verify deduplication across restart, expiry, gaps, failure and acknowledgement. Remote notices are core. Require [policy and recipient decisions](privacy.md#future-access-and-retention) before sending anything. |
+| Broader installation and offline operation | Explore an inexpensive non-imaging occupancy source. Demonstrate capability-specific availability, bounded synchronization, loss reporting and recovery. Test revocable remote dashboard and evidence access separately from notices. |
+| Patterns and incident review | Require comparable windows and placement history. Define retention, revocation and quotas before manual preservation of existing evidence. Automated holds and floor-level interpretations remain experiments. |
+| Check-ins and easier setup | Try one-way text first. Later test a bounded yes/no question that distinguishes silence from device failure. Validate caregiver setup and rollback. No autonomous emergency action. |
 
 ## Deployment sequence
 
-**[M0](https://github.com/qayshp/AmbientGuardian/milestone/1) · Start with [M0C · Clock recovery](https://github.com/qayshp/AmbientGuardian/issues/4).** The [Portal incident](experiments.md#portal-clock-interruption) moved display recovery forward from M5. A usable clock must survive loss of monitoring or connectivity. The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the full M0–M6 sequence and acceptance criteria. M0A and M0B can continue independently. Use the [capacity experiment](deployment-proposal.md#capacity-experiment) for M0B scope and the later [combined trial](deployment-proposal.md#combined-trial) for M6.
+[Milestone M0](https://github.com/qayshp/AmbientGuardian/milestone/1) tracks deployment feasibility. The [M0–M6 gates](deployment-proposal.md#implementation-and-acceptance) apply to the selected topology. They do not block offline product work.
 
-| Decision | Dependency and consequence |
-| --- | --- |
-| Can the clock return without assistance? | [M0C](deployment-proposal.md#clock-recovery) tests Portal first. Distinguish unexpected interruption from an intentional exit. Document any required taps and preserve the fallback clock. M5 repeats recovery across the fleet under combined failures. |
-| Can clocks update without a desktop? | M0A tests both self-update and a separate updater on each device. If an installer is blocked, keep the working build. A different download client cannot establish installation privileges. M1 needs a durable package identity, reproducible release and same-signer upgrade. |
-| Can Android host the whole system? | M0B measures three independently timed inputs, dashboard and archive together. First test scheduling and distributing inference across Android. Move a measured bottleneck to an existing computer only when necessary. |
-| When can the current pilot move? | Require M2 direct pairing without ADB and M3 Portal capacity, private viewing and archive restore before live cutover. M4 rehearses staged maintenance, M5 tests outage recovery and M6 validates sustained operation. Preserve the working pilot throughout validation. |
-
-**Still open.** Obtainium is a candidate. Portal storage headroom, trusted phone HTTPS, optional Tailscale access after an offline restart, and automatic recovery of an interrupted session all require evidence. Manual camera Start remains the initial design. [Alternatives and decision triggers](deployment-proposal.md#design-decisions) · [Release design](guardianclock-updates.md)
+- **M0C first.** Preserve Day Clock. Do not infer display recovery from a camera endpoint or VPN reconnect.
+- **M0A and M0B** can continue independently. Test attended [updates](guardianclock-updates.md) without ADB. Compare [three-source capacity](deployment-proposal.md#capacity-experiment) on the Portal and a reused computer under equivalent workloads. Neither a computer nor a VPN is required for the standalone clock.
+- **M1–M3** require durable release identity, private camera-off pairing and revocation, and one measured household hub with private viewing and tested restore. Preserve the pilot until this works without developer tooling.
+- **M4–M6** cover attended rollout, interruptions and the [combined trial](deployment-proposal.md#combined-trial) plus a seven-day fixture soak. Report required taps, exceptions and coverage gaps explicitly.
 
 ## Monitoring validation
 
 Run this track alongside deployment work. [Issue #1](https://github.com/qayshp/AmbientGuardian/issues/1) tracks the two-room pilot. [Fixture results](two-room-pilot.md#checks-completed) leave the independently labelled walk and a second caregiver browser outstanding. [Issue #2](https://github.com/qayshp/AmbientGuardian/issues/2) tracks activity and stills. Its [archive update](https://github.com/qayshp/AmbientGuardian/issues/2#issuecomment-7569304714) supersedes the initial 15-minute retention description. Use the [current timeline contract](../protocol/README.md#dashboard-history) for naming, room moves and merges. Measure activity accuracy with [independent cues](two-room-pilot.md#checking-the-activity-timeline) before enabling notices.
 
-Start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
+For the separate physical validation track, start with a consented, observer-labelled pilot in **two adjacent rooms with one volunteer**. The first field question is whether fresh observations can distinguish a person staying in room A, crossing the doorway into room B, and leaving both cameras' coverage. Agree on the cost of a missed event, a false report and an unknown interval before choosing operating thresholds. Keep processing on the approved local devices, use room or zone labels without identifying people, and retain only the coarse timing and aggregate results needed to score the trial. [Consent and shutdown](privacy.md)
 
 ## What the hardware trials establish
 
@@ -43,11 +61,13 @@ Rehearse with the [local room dashboard](../hub/#local-room-dashboard), then run
 
 ## Stillness and floor-level observations
 
-First replay a labelled timeline through the proposed state logic. A fresh positive updates the person's last-seen room and time. A gap, stale or duplicate frame, low contrast, an occlusion or a camera restart must not advance a stillness timer. Keep the last confirmed time visible with its age and show current evidence as unknown. Check that timers start from fresh evidence after recovery and that an interruption produces no delayed alert. Exercise two rooms arriving out of order, simultaneous doorway detections, clock changes and a source session change. Use monotonic time for elapsed intervals and compare freshness within each source's clock domain. [Current activity and freshness logic](architecture.md#freshness-and-failure)
+These are later research questions. First replay a labelled timeline through the proposed state logic. A fresh unambiguous positive updates the last-seen room and time without attributing identity. A gap, stale or duplicate frame, low contrast, an occlusion or a camera restart must not advance a stillness timer. Keep the last confirmed time visible with its age and show current evidence as unknown. Check that timers start from fresh evidence after recovery and that an interruption produces no delayed alert. Exercise two rooms arriving out of order, simultaneous doorway detections, clock changes and a source session change. Use monotonic time for elapsed intervals and compare freshness within each source's clock domain. [Current activity and freshness logic](architecture.md#freshness-and-failure)
 
 Then compare candidate stillness intervals with an observer's marks for sitting quietly, standing, moving, becoming obscured and leaving. The existing motion hint measures scene change. Test person-specific motion before assigning human stillness. For floor-level observations, begin with labelled public examples and ordinary, comfortable positions a volunteer can safely assume. Include kneeling, picking up an object and partial-body views. Record visible floor area, missed floor-level positions, false floor-level reports and unknowns. Use **person observed at floor level** as the candidate label. A single pose does not establish a fall. The current pose-photo regression is an offline experiment. [Pose fixture scope](../experiments/pose/README.md)
 
 ## Local notifications and handoff
+
+[NT-01–07](AmbientGuardian-Product-Handoff.md#6-notifications-and-check-ins) separate digests, temporary reminders, possible welfare concerns and coverage problems. Prototype with a local simulated destination. The 05:00–10:00 example should fire once for three copies of the 06:14 approach, stay fired after restart and ignore a late arrival after expiry for delivery. Preserve eligible history. Remote notification should eventually work without viewer VPN enrollment. Remote image access requires a separate grant.
 
 Run candidate notifications silently first. Compare would-be notices with observer labels and record missed events, false notices per monitored hour, unknown coverage and delay. Review these with the caregiver before enabling a local notification. Agree on which observations warrant a check, the delay, quiet periods, repeat suppression, acknowledgement and who will review the event. Distinguish a device or coverage problem from a person-related notice. A notice should describe the observation, its room, time and freshness, and offer a human review action. A published camera fall-detection study found substantially worse performance and more false alarms in everyday footage than in simulations. Score ordinary activities and operating conditions before relying on any alerts. [Real-world camera validation study](https://homes.esat.kuleuven.be/~konijn/publications/2016/fallcam.pdf)
 
@@ -55,4 +75,4 @@ Before an independent pilot, have a second operator reproduce Start, Back to the
 
 ## Future clock prompts
 
-A caregiver-authored calendar heads-up or bedtime reminder belongs beneath the clock and can be scheduled independently of camera observations. Define its schedule, display duration and dismissal separately from monitoring notifications. The prototype currently derives the daypart from local time.
+A caregiver-authored calendar heads-up or bedtime reminder belongs beneath the clock and can be scheduled independently of camera observations. Define its schedule, display duration and dismissal separately from monitoring notifications. The prototype derives the daypart with Android ICU. A custom period label must neither trigger a notification nor change reporting windows.

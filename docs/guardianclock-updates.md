@@ -4,7 +4,7 @@
 
 ## Decision
 
-Publish one signed **GuardianClock Home** APK from a reviewed GitHub commit. Install an existing updater, [Obtainium](https://github.com/ImranR98/Obtainium), once on each device. Have it find public releases and offer the update locally. The release owner can approve publishing from a phone. A caregiver then visits each clock, taps **Update**, confirms Android’s installer and reopens the clock. Personal computers can stay off. The clocks need no GitHub credentials. CI needs no access to the home network.
+Publish one signed **GuardianClock Home** APK from a reviewed GitHub commit. Install an existing updater, [Obtainium](https://github.com/ImranR98/Obtainium), once on each device. Have it find public releases and offer the update locally. The release owner can approve publishing from a phone. A caregiver then visits each clock, taps **Update**, confirms Android’s installer and reopens the clock. No developer computer is needed for this proposed update flow. A computer hosting the household dashboard still needs to run. The clocks need no GitHub credentials. CI needs no access to the home network.
 
 Start with a manual **Check for updates**. Offer periodic checks only by opt-in after measuring their effect on the clocks. Allow deferral indefinitely. Keep a separate path for homes without internet. An authorized person can carry the same verified APK on a phone and transfer it locally using an already approved file handler. Test that handler on each device before relying on it.
 
@@ -13,17 +13,19 @@ Start with a manual **Check for updates**. Offer periodic checks only by opt-in 
 | Install a GitHub build without ADB after setup | On-device download and user-confirmed installation, independent of the hub. |
 | Install with nobody in the room | Outside this first version. Test managed-device capabilities separately only if the owner wants unattended installation. |
 | Restart monitoring without ADB | A separate pairing and transport change below. It must work before moving a live source to the release build. |
-| Turn off personal computers during monitoring | Target the Portal Go for GuardianHub, inference, the web dashboard and history. Qualify the combined workload before moving the live archive. |
+| Choose a hub independently of APK updates | Compare a reused computer and Portal under the [same workload](deployment-proposal.md#capacity-experiment). One household timeline remains authoritative. |
 
 Begin with the [M0 installer lab](../android/m0test/README.md). Test browser downloads separately if a browser is available. Obtainium adds release selection and an expected signing certificate without giving a camera app installer privileges. If either OEM blocks the installer or the updater cannot run reliably, keep the current clock in service. A custom installer would face the same Android policy. Only build one if we need a dedicated caregiver interface or stricter release selection after proving the install path.
 
-## Preferred deployment on Android
+<a id="preferred-deployment-on-android"></a>
 
-Each device obtains its own update. The [Portal hub and Fire sources](deployment-proposal.md#proposed-data-flow) must continue local operation during an internet outage. Update one Fire at a time and the Portal last, provided the versions can communicate. The Portal update interrupts central detection and viewing for every room. Follow the [maintenance and recovery plan](deployment-proposal.md#roll-out-and-recover).
+## Android update scope
+
+Each Android device obtains its own update. Local operation should survive an internet outage. Update one Fire at a time and the Portal last when versions can communicate. A Portal update interrupts every room only if the Portal is the hub. A computer host has a [separate release path](deployment-proposal.md#conditional-alternatives). Follow the [maintenance and recovery plan](deployment-proposal.md#roll-out-and-recover).
 
 ### Deciding whether the Portal can carry the workload
 
-The [one-minute results](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence) were separate tests. Follow the [combined trial](deployment-proposal.md#combined-trial) and [history migration checks](deployment-proposal.md#moving-history-without-losing-events) before retiring the computer pilot.
+The [one-minute results](benchmarks.md#live-capture-and-person-detection-at-a-two-second-cadence) were separate tests. Follow the [combined trial](deployment-proposal.md#combined-trial) and [history migration checks](deployment-proposal.md#moving-history-without-losing-events) before any change of host.
 
 ## Why the current builds need a transition
 
@@ -55,16 +57,16 @@ Proposed Obtainium profile for the public repository, based on [v1.7.5 source](h
 | [Allowed signing certificate hashes](https://github.com/ImranR98/Obtainium/blob/v1.7.5/lib/providers/apps_provider_install.dart#L1443-L1504) | Enter the Home signer SHA-256 from the independent enrollment record before the first install. Reject a missing or different signer. The APK file hash changes every release. |
 | Installation | Stock installer, manual confirmation. No login, beta subscription, silent mode or automatic camera restart. |
 
-The release pipeline enforces package and version order. Filters select candidates. The expected signing certificate and Android’s package checks establish trust. A checksum next to a download alone cannot establish who signed it. The direct file fallback must have an independently verified package, signer, version and digest before installation. If verification is unavailable, defer.
+The proposed release pipeline enforces package and version order. Filters select candidates. The expected signing certificate and Android’s package checks establish trust. A checksum next to a download alone cannot establish who signed it. The direct file fallback must have an independently verified package, signer, version and digest before installation. If verification is unavailable, defer.
 
 1. Check for an update while a caregiver is present. Confirm the expected version and package. Leave the clock running if offline, low on storage, on unstable power or if the hub is incompatible. Request no credentials to resolve an HTTP error.
 2. Update one room at a time. Agree on the coverage gap, stop the active camera locally and confirm the hub expires its evidence. Open Day Clock if the update must wait. Android’s installer temporarily occupies the screen. A third-party updater cannot enforce a camera-stop check, so keep installation attended.
-3. Confirm **Install**. On cancellation or failure, check the installed version and reopen the previous clock. On success, tap **Open**, check the new version in **About**, watch a minute change and verify the local Stop control. Do not assume automatic relaunch. A first install, upgrade or reboot must never start capture on its own.
+3. Confirm **Install**. On cancellation or failure, check the installed version and reopen the previous clock. On success, tap **Open**, check the new version in **About**, watch a minute change and verify the local Stop control. Do not assume automatic relaunch. Plan manual Start on first install, upgrade and reboot for this proposed initial Home release. The [debug recovery experiment](../android/README.md#guardianclock-prototype) can resume on reopening and needs separate evaluation.
 4. With renewed agreement, use **Start camera** and check fresh frames from the expected source, room and timestamp. Historical events and opted-in stills stay on the same hub. If the clock fails, open [Day Clock](orientation-clock-setup.md) immediately, mark coverage unavailable and halt rollout. Recover by releasing the last good code with a **higher** version code and compatible data migrations. Losing the signing key requires a new identity and enrollment.
 
 ## Remove the remaining ADB dependency
 
-An installed APK can still depend on a computer for pairing. Implement [camera-off enrollment and revocation](deployment-proposal.md#local-monitoring) in [GuardianClock](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java) using the existing [direct transport](../android/shared/java/com/qayshp/ambientguardian/transport/DirectLink.java). If the [Python reader](../hub/core.py) is retained during transition, add per-source certificate verification **before** sending any bearer for snapshots or stills. Changing the URL alone cannot establish trust. Test a cold start from saved credentials without an automatic ADB fallback.
+An installed APK can still depend on a computer for pairing. Implement [camera-off enrollment and revocation](deployment-proposal.md#local-monitoring) in [GuardianClock](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java) using the existing [direct transport](../android/shared/java/com/qayshp/ambientguardian/transport/DirectLink.java). For a [Python hub](../hub/core.py), add per-source certificate verification **before** sending any bearer for snapshots or stills. Changing the URL alone cannot establish trust. Test a cold start from saved credentials without an automatic ADB fallback.
 
 ## Optional local distribution
 
@@ -81,7 +83,7 @@ Use the [conditional alternatives](deployment-proposal.md#conditional-alternativ
 | Test | Pass condition |
 | --- | --- |
 | Release rehearsal | A test key signs two increasing versions. API 28 and 29 upgrade in place and preserve a sentinel setting. Debug, lab, wrong signer, wrong package, corrupt download, old version and unintended prerelease never replace Home. No release secrets reach PR jobs. |
-| OEM installation | Use a harmless camera-free test package first. On Portal, then one Fire, then the other, with personal computers off after enrollment, discover N+1, cancel once, retry, confirm installation and reopen. Record installed version, number of taps, time off the clock and any OEM block. Test adopted storage on the Fires. |
+| OEM installation | Use a harmless camera-free test package first. On Portal, then one Fire, then the other, without developer assistance or ADB after enrollment and with any household hub still running, discover N+1, cancel once, retry, confirm installation and reopen. Record installed version, number of taps, time off the clock and any OEM block. Test adopted storage on the Fires. |
 | Resilience | Simulate no internet, interrupted download, GitHub failure, low storage and restart. The running clock remains usable. No grant or install prompt occurs in the background. Rehearse Day Clock recovery and a higher-code repair before widening rollout. |
 | Pairing and history | With ADB unavailable, pair a fixture, restart both ends and exercise detection, still retrieval, expiry and revocation. Wrong pin, wrong token and stale address fail closed. Compare original event IDs, timestamps, rooms and still references before and after cutover. |
 | Attended field gate | Test Home on one device at a time. Confirm clock, preview, return to clock, a new stream generation on restart, increasing frame sequences and fresh dashboard evidence after local Start. Repeat a 30-minute three-device run on the isolated LAN. Separately test an approved physical reboot and report any required taps. |

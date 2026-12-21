@@ -18,6 +18,8 @@ The diagnostic defaults to the bundled NanoDet model. The [benchmark](bench.py) 
 
 ## Local room dashboard
 
+This computer dashboard is the current pilot. [Morning reporting](../docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) is planned. The timeline cannot establish continuous coverage, visit counts or durations. Use synthetic rows for the [report assignments](../docs/tasks.md). Never open the live archive for a demonstration.
+
 Start with the [isolated camera-free rehearsal](../CONTRIBUTING.md#isolated-dashboard). The demonstration cycles through eight-second phases with public photographs, overlapping and separate room sightings, usable negatives, loss of connection and recovery.
 
 Open the address printed at startup. The [configured pilot](http://localhost:8765/) defaults to port 8765 and the [isolated demo](http://localhost:8876/) uses 8876. On first use, click **Choose key file** and select the private viewer file named in the hub’s startup output, or paste its key. Refreshing the page or opening another tab at that address keeps the browser signed in. **Lock dashboard** revokes that session across tabs. The hub also expires sessions after 12 hours and when it restarts. The original `127.0.0.1` address still supports the key file and refresh. Each address has its own browser session.

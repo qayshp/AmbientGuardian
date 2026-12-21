@@ -1,6 +1,6 @@
 # Current architecture
 
-This page describes the current implementation. The [selected deployment plan](deployment-proposal.md) covers the planned Android hub, offline operation, private dashboard access and signed updates.
+This page describes the implemented system. See [product goals](AmbientGuardian-Product-Handoff.md#8-devices-hub-and-offline-operation) for the proposed roles and [deployment plan](deployment-proposal.md) for host selection, offline operation, access and signed updates.
 
 ## Running pilot
 
@@ -13,11 +13,15 @@ GuardianClock on each device
   -> authenticated browser dashboard on localhost
 ```
 
-The [manual pilot setup](two-room-pilot.md#pair-two-physical-sources) reads credentials from the debug clock and creates ADB forwards. The Python dashboard consumes configuration and environment variables. An operator-specific launcher can automate setup and repair, but the repository dashboard alone cannot recreate a lost forward. Keep the dashboard private. The Portal inference trials used a separate Android lab. The [Android-only target](deployment-proposal.md#proposed-data-flow) still needs a persistent hub, private browser origin, archive migration and offline restart tests.
+The [manual pilot setup](two-room-pilot.md#pair-two-physical-sources) reads credentials from the debug clock and creates ADB forwards. The Python dashboard consumes configuration and environment variables. An operator-specific launcher can automate setup and repair, but the repository dashboard alone cannot recreate a lost forward. Keep the dashboard private. The Portal inference trials used a separate Android lab. The [Portal hub experiment](deployment-proposal.md#proposed-data-flow) still needs a persistent hub, private browser origin, archive migration and offline restart tests.
 
 ## Android and computer components
 
 **GuardianClock** has a standalone Android prototype (`com.qayshp.ambientguardian.clock`) that shares the GuardianNode capture implementation. Its foreground activity displays the local time, weekday, date and a short time-of-day description. The caregiver can switch between the clock and a full-frame preview inside that activity. One capture session supplies both the preview and the authenticated snapshot endpoint. Camera errors leave the clock available. Day Clock 5.02 (`net.salisburys.dayclock`) remains separately installed and provided the orientation display in the earlier benchmarks. [Build and use the clock](../android/#guardianclock-prototype)
+
+**Clock recovery is experimental.** The [activity](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java) exposes two default-off choices. [Recovery](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/Recovery.java) attempts foreground launch on boot and uses an inexact alarm to check for process loss. It stops after three attempts until a stable minute resets the counter or a new boot starts a budget. Activity stop cancels the watch. Back from the clock with recovery enabled offers confirmed exit, disabling both choices and stopping capture. Home alone does not disarm capture.
+
+With both choices enabled, [CaptureService](../android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java) saves the installation timestamp on the first eligible encoded frame before publication, or on opt-in with a fresh preview. With no active service, a resumed clock consumes the marker once, checks the installation and existing permissions, then attempts capture. Opening the clock manually can trigger this. Both Stop controls, errors and service destruction share cleanup that clears the marker. The exact shutdown sequence remains unknown in the [Portal reboot loss](experiments.md#december-18-2026--portal-recovery-trial). Process presence cannot establish display visibility or camera health.
 
 **GuardianNode** has a small Android camera APK in the `com.qayshp.ambientguardian.node` namespace. Its caregiver screen starts and stops a declared foreground camera service. Starting requires ordinary camera permission. A foreground notification provides a stop action. On a handler thread the service chooses a front YUV output up to VGA, requests the lowest supported upper AE frame rate, and takes the newest delivered image. It honors plane and crop strides, encodes a JPEG with rotation metadata, and replaces a single immutable RAM slot. This avoids an unbounded stream queue. A distinct, camera-free developer APK can publish a clocked stream of public JPEG fixtures or analyze an already running node on the same device. No native inference runtime is required by the capture APK.
 
@@ -61,6 +65,8 @@ After validation, the hub could route a sustained concern to a paired caregiver 
 ### Timeline continuity
 
 [The browser](../hub/web/app.js) appends older pages and defers incoming events while the viewer reads history. Replacing rows during refresh or jumping to the heading on pagination displaced the reading position. Refreshing only the newest page can leave gaps between cursors. Preserve the explicit return to newest and test [scroll and reconnect](two-room-pilot.md#rehearse-without-cameras). Resolve labels by stable ID, update loaded captions in place and keep mutable labels out of grouping keys. [Scroll fix](https://github.com/qayshp/AmbientGuardian/commit/5437514) · [Rename fix](https://github.com/qayshp/AmbientGuardian/commit/52fd440) · [Room merge](https://github.com/qayshp/AmbientGuardian/commit/09e2a1e)
+
+**Reporting boundary.** The archive records detection onsets and scene events. [Timeline](../hub/events.py) estimates event time using a hub wall clock and an age bound. A retained event ID identifies the record. It does not establish replay identity across reconnects. Last seen is session state. The archive has no continuous series of usable negatives, missed deadlines or reliable ends. Display groups cannot establish an outing. The proposed [coverage and episode records](AmbientGuardian-Product-Handoff.md#proposed-minimum-data-contract) are absent today.
 
 ## Freshness and failure
 

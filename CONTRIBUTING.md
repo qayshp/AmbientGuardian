@@ -2,6 +2,10 @@
 
 Start with the [handoff](docs/handoff.md) and choose **one** relevant check below. Work from the repository root. The public baseline needs no household files, Android device, cloud account or particular coding assistant. Keep existing changes intact. Check the [open issues](https://github.com/qayshp/AmbientGuardian/issues) and [pull requests](https://github.com/qayshp/AmbientGuardian/pulls) before starting overlapping work.
 
+## Choose a task
+
+Check the [assignment briefs](docs/tasks.md) and linked issue for ownership and newer evidence. Use one development brief per change. A spike answers a question with evidence, limits and a recommendation. Open a separate implementation task after review. Do not infer permission to run a trial or enable a future feature. Keep examples synthetic and identify proposed conventions explicitly.
+
 ## Host baseline
 
 Use CPython 3.12 with `venv` and binary wheels for your platform. In a fresh checkout, with `python` resolving to 3.12, run `python -m venv .venv`. Activate with `. .venv/bin/activate` on POSIX or `.\.venv\Scripts\Activate.ps1` in PowerShell. If activation is unavailable, replace **every** subsequent `python` with `.venv/bin/python` or `.\.venv\Scripts\python.exe`. Confirm the interpreter with `python -V`.
@@ -60,6 +64,7 @@ Relevant documentation belongs in the **same change or PR**. State the scope, ch
 | When something changes | Update |
 | --- | --- |
 | Runtime behavior, API or privacy | [Architecture](docs/architecture.md), [protocol](protocol/README.md) or [privacy rules](docs/privacy.md) and the affected component guide. |
+| Product goals and assignments | [Product handoff](docs/AmbientGuardian-Product-Handoff.md) for requirement IDs and rationale, [task briefs](docs/tasks.md) for bounded scope and acceptance. Keep assignment and status on GitHub. Link the issue and update its scope if the brief changes. |
 | Direction, investigation or decision | [Roadmap](docs/roadmap.md) for agreed priorities, [deployment plan](docs/deployment-proposal.md) for design and gates, [research](docs/research.md) for alternatives. Explain why, evidence, uncertainty and when to revisit. Link the issue for task tracking. |
 | Verification or handover | [Journal](docs/experiments.md) or [benchmarks](docs/benchmarks.md) for evidence. Update the [handoff](docs/handoff.md) when the starting point changes. Preserve earlier results with dates and supersession links. |
 

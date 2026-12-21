@@ -64,4 +64,6 @@ The paired dashboard combines camera observations with private room assignments.
 
 Resolve each event's stored room ID through `room_aliases` before looking up its current name. Filters include merged room IDs. A move affects future observations only. Use the stable source ID for the device's current label. Grouping changes presentation without rewriting the archive. [Dashboard operation and retention](../hub/README.md#local-room-dashboard)
 
+The archive exposes detection onsets and scene changes. Missing rows cannot distinguish quiet time from a failed source. Group counts cannot support outing counts. [Future observation and coverage records](../docs/AmbientGuardian-Product-Handoff.md#proposed-minimum-data-contract) are design proposals. No v1 guarantee of replay, availability intervals, sustained presence, episode ends or report delivery exists.
+
 Zones, floor posture, transition events and caregiver notifications need additional evidence. [Room dashboard and caregiver review](../docs/architecture.md#room-dashboard-and-caregiver-review)

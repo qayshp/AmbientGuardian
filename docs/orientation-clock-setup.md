@@ -2,6 +2,8 @@
 
 This is a historical operating baseline for the two 2019 Fire 7 tablets and the Meta Portal Go. The December 1, 2026 snapshot was checked over TCP ADB before changing the Fire startup app.
 
+For GuardianClock use the [current recovery controls](../android/README.md#guardianclock-prototype) and [December 18 result](experiments.md#december-18-2026--portal-recovery-trial). Legacy Day Clock startup, GuardianClock foreground recovery and VPN recovery each need their own verification. Confirm consent before reopening an opted-in clock.
+
 ## Devices and display
 
 | Device | Firmware at snapshot | Display and power settings | Home |

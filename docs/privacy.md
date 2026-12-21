@@ -7,7 +7,7 @@ The default deployment is the existing clock, with monitoring stopped. New insta
 | Inference location | Where the image goes |
 | --- | --- |
 | Same Fire or Portal | The camera app holds the latest JPEG in memory. A separate Android lab app fetches it over authenticated device loopback and runs the bundled model on the CPU. The caregiver preview can show the frame on that tablet. |
-| Paired Portal or computer | The chosen hub receives the JPEG and processes it in memory. A party operating a computer relay is also trusted with the image passing through that computer. An optional direct private Wi-Fi route carries it from the source to the paired Android hub. |
+| Paired Portal or computer | The computer pilot or a separate Portal lab trial receives the JPEG and processes it in memory. A party operating a computer relay is also trusted with the image passing through that computer. The optional direct private Wi-Fi experiment uses standalone Node and the Android lab. GuardianClock uses forwarded loopback in the pilot. |
 
 The default listener binds to loopback and requires a random per-install bearer token. Lab pairing uses an authorized, encrypted ADB connection. On the optional direct Wi-Fi route, the source binds its selected private address and restricts the connecting peer by address. The paired Android hub pins the source certificate before sending the bearer over TLS. Android Keystore holds the TLS private key. Reserve the trusted ADB host for setup and testing. Capture and lab apps have separate package data and permissions. [Transport and pairing](../android/#direct-wi-fi-experiment)
 
@@ -30,6 +30,14 @@ Today a usable frame can yield a person detection or a usable negative. Stale in
 For a future opt-in household pilot, choose each room and feature separately. A possible move between neighboring rooms would require fresh observations in distinct physical rooms. Room aliases instead represent multiple names for the same room. Overlapping views, missing coverage or multiple people can leave that transition uncertain. A stillness timer or a possible person-on-floor state would need its own validation, including recovery from poor light and missing frames. A visual prompt should describe what was observed and ask for a human check.
 
 Agree on the rooms, access and image retention before enabling a household timeline. Use a directory accessible only to the hub operator, outside the repository and shared or synced folders. The SQLite file can be read directly by accounts with filesystem access. The viewer key protects access through the dashboard. External notices would also need explicit recipients and a choice of delivery method.
+
+## Future access and retention
+
+[Product goals PV-01–05 and IN-01–02](AmbientGuardian-Product-Handoff.md#7-privacy-and-incident-review) do not expand pilot permissions. Keep reporting useful without photographs. Use non-imaging sensing inside bathrooms. Treat room histories, derived estimates, caregiver notes and exports as sensitive. A future testing mode needs visible status and automatic expiry.
+
+- **Retention.** Set separate limits for observations, estimates, statistics, images, backups and exports. Decide how expiry, deletion, revocation and storage pressure affect derived data before adding incident holds. Start with manual selection of existing authorized evidence, including metadata alone. Never restore revoked material or grant image rights through synchronization.
+- **Access.** The present viewer has broad rights. Before sharing selectively, implement and test independent revocable grants for dashboard, live view, images, preservation and export. Remote viewing is separate from receiving a notice.
+- **Delivery.** Remote summaries and notifications are [core goals](AmbientGuardian-Product-Handoff.md#who-gets-what). Use simulations only under current rules. Before external delivery revise the policy explicitly, review provider metadata exposure and bystanders, authorize each recipient, channel and payload, and verify cancellation, expiry, failure and acknowledgement. No automatic attachments. Provider acceptance does not show that a person saw the message. Audio, biometric recognition and automatic emergency action remain outside the pilot.
 
 ## Verify offline operation and stop
 

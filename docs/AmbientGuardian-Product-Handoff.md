@@ -2,9 +2,9 @@
 
 ## Product goals, decisions and engineering handoff
 
-**21 December 2026 · Review draft 1 · For the next conversation, developer or coding agent**
+**21 December 2026 · Product direction and engineering examples**
 
-**Starting a new session?** Attach this file and use one of the [copyable prompts in section 12](#12-continuation-instructions). For a quick product review, read this overview, the [worked night](#4-a-worked-night) and the [delivery plan](#10-delivery-plan).
+**Starting a new session?** Read the [engineering checkpoint](handoff.md) for current evidence, the [roadmap](roadmap.md) for priorities and [one assignment](tasks.md) for scope. For product review, read this overview, the [worked night](#4-a-worked-night) and the [delivery plan](#10-delivery-plan).
 
 [Project](https://github.com/qayshp/AmbientGuardian) · [Reviewed revision](https://github.com/qayshp/AmbientGuardian/commit/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5) · [First engineering issue](https://github.com/qayshp/AmbientGuardian/issues/4) · [Latest physical recovery result](https://github.com/qayshp/AmbientGuardian/issues/4#issuecomment-7836235087)
 
@@ -28,7 +28,7 @@ This document carries the product review forward independently of chat history. 
 
 - **Agreed direction** captures the review. These are product requirements or objectives, including long-term ones. Their presence here says nothing about availability today.
 - **Current** describes the dated source and published evidence. Check for changes before acting. The device actually in use may differ.
-- **Proposed** marks my translation into design choices, examples, checks or sequencing. These are starting points for engineering. They have no automatic claim to user approval.
+- **Proposed** marks design choices, examples, checks or sequencing. These are starting points for engineering. They have no automatic claim to user approval.
 - **Open** marks a consequential decision or experiment. Resolve it when it affects the next piece of work. Do not reopen the whole review.
 - Requirement IDs stay meaningful if the work moves to a different tracker. Preserve the rationale when changing one. The checks below are proposed ways to show success unless they explicitly cite an existing project gate.
 
@@ -36,7 +36,7 @@ This document carries the product review forward independently of chat history. 
 
 ## 1. Current state
 
-[Public main at review](https://github.com/qayshp/AmbientGuardian/tree/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5) was `3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5`. The [repository handoff](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/handoff.md) is dated December 13 at `2738522`. Read its setup advice alongside the newer [investigation journal](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/experiments.md), [M0C discussion](https://github.com/qayshp/AmbientGuardian/issues/4) and actual code. The December 18 physical trial supersedes “physical behavior is unverified” in the earlier prototype description.
+This section is a **historical snapshot of [3f251b8](https://github.com/qayshp/AmbientGuardian/tree/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5)**. Pinned references preserve that review. Check the [living handoff](handoff.md) and [journal](experiments.md) for subsequent results. The December 18 trial superseded the earlier simulated-only recovery checkpoint.
 
 ### What exists today
 
@@ -139,7 +139,7 @@ Two investigations remain separate. One concerns a supported way to regain foreg
 > 5:51 AM · Hallway activity. No return or destination was observed.  
 > The hallway was offline from 3:10 to 3:40 AM. Other activity may have been missed. The system could not tell who was present.
 
-The two supported starts were **1 hour 54 minutes apart**. That gives one measured interval. Hall coverage was **8 hours 30 minutes out of 9 hours**. Neither number describes sleep. A caregiver opening the bathroom row should see both hall timestamps and the occupancy interval, with the confidence reduced if corroboration is removed. Removing the last hall pass must remove the paired duration. The sensor's own occupancy reading can still be displayed.
+The two supported starts were **1 hour 54 minutes apart**. That gives one measured interval. Hall coverage was **8 hours 30 minutes out of 9 hours**. Neither number describes sleep. A caregiver opening the bathroom row should see both hall timestamps and the occupancy interval, with the confidence reduced if corroboration is removed. Removing the 1:20 AM hallway return must remove that paired eight-minute duration. The sensor's own occupancy reading can still be displayed.
 
 **Additional cases for the same implementation**
 
@@ -305,7 +305,7 @@ Use local wall time for familiar schedules, absolute instants and offsets for or
 
 ## 10. Delivery plan
 
-**Proposed sequencing.** The product stages below describe usable outcomes. The repository's [M0–M6 sequence](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/deployment-proposal.md) describes deployment evidence and rollout. Keep both. A reporting prototype can be developed on the existing computer without waiting for a Portal hub. A working prototype is insufficient reason to deploy it.
+**Confirmed starting priorities.** Keep #4 first, with orientation improvements and a synthetic morning report in parallel. Later ordering remains proposed. The product stages below describe usable outcomes. The repository's [M0–M6 sequence](deployment-proposal.md#implementation-and-acceptance) describes deployment evidence and rollout. Keep both. A reporting prototype can be developed on the existing computer without waiting for a Portal hub. A working prototype is insufficient reason to deploy it.
 
 | Stage | Useful result | Exit evidence |
 | --- | --- | --- |
@@ -331,6 +331,8 @@ Privacy, affordability, offline behavior, evidence quality, access control and c
 | M4–M6 | Attended rollout, mixed versions, outage trials and sustained operation including the planned seven-day fixture soak. | Carry forward gates for the selected topology. Track display, sensing, hub, network and delivery independently. No change to live deployment follows from this review. |
 
 ### Three bounded starting tasks
+
+These are workstreams. Assign the smaller [development tasks and separate research spikes](tasks.md) one at a time. Their examples set fixture expectations without fixing production policy.
 
 **A · The first engineering task, M0C.** Read [Recovery.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/main/java/com/qayshp/ambientguardian/clock/Recovery.java), [ClockActivity.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java), [CaptureService.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java), [the manifest](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/main/AndroidManifest.xml) and [RecoveryTest.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/test/java/com/qayshp/ambientguardian/clock/RecoveryTest.java).
 
@@ -364,39 +366,12 @@ Use these as a queue, one at a time. The broad product direction is settled. Pre
 
 ### Paste into a new planning chat
 
-> I’m continuing AmbientGuardian. Use the attached product handoff as the record of our review. Read the first page and the relevant sections before asking questions. Keep agreed goals, proposals, current code and hardware evidence separate. Check for newer project evidence if available. We have finished the broad discovery discussion. Focus next on a concrete decision or deliverable. If no narrower task is specified, walk me through the first morning report using the worked night, including what the existing system can and cannot support. Raise only consequential unresolved choices, one at a time. Preserve household privacy and leave deployed systems untouched.
+> I’m continuing AmbientGuardian. Use the repository product handoff as the record of our review. Read the first page and the relevant sections before asking questions. Keep agreed goals, proposals, current code and hardware evidence separate. Check for newer project evidence if available. We have finished the broad discovery discussion. Focus next on a concrete decision or deliverable. If no narrower task is specified, walk me through the first morning report using the worked night, including what the existing system can and cannot support. Raise only consequential unresolved choices, one at a time. Preserve household privacy and leave deployed systems untouched.
 
-### Paste into Codex or another engineering agent for documentation reconciliation
+### Continue one engineering task
 
-> Work in qayshp/AmbientGuardian. Use the accompanying AmbientGuardian-Product-Handoff.md as product context. First inspect repository instructions, status, branch, upstream, current issues, PRs, CI, dated experiments and actual source. Preserve concurrent work. Reconcile the review into a small durable product-goals document and minimal cross-links or corrections in the existing handoff, roadmap and deployment proposal. Preserve the historical evidence, especially the December 18 Portal recovery trial and any newer results. Identify conflicts explicitly. Separate accepted requirements, implementation proposals, pilot restrictions and demonstrated behavior. Keep M0C first unless newer evidence resolves it. Retain the distinction between a supported computer hub and the Android experiment, and between future remote notices and current restrictions. Use synthetic examples only. Check links and report the diff, tested revision, unresolved decisions and next acceptance test. Keep this task documentation-only and local. Do not publish, operate hardware, access private archives or activate services.
-
-### Paste into a coding agent when ready for implementation
-
-> Continue AmbientGuardian using the attached handoff and current repository instructions. Verify whether issue #4 is still open and whether the December 18 result has been superseded. If unresolved, take only section 10 task A, the non-device portion of M0C. Write lifecycle regression tests, trace foreground recovery separately from the live-session marker, make the smallest justified change and document remaining platform limits. Preserve independent default-off controls, intentional exit, Stop, errors, permissions and the fallback clock. If M0C has already been resolved, verify the evidence and identify the next unsatisfied acceptance criterion before changing code. Work with synthetic or public inputs only. No device operations, deployment, external delivery, household data or repository publication under this prompt. Return the change, evidence, failures, untested scope and exact next check.
-
-For an independent reporting session, replace task A with task C, explicitly limiting the work to synthetic data and a local computer dashboard. For clock design, choose task B separately. Avoid combining lifecycle changes, report modeling and remote delivery in one patch.
+Use the [assignment instructions](tasks.md#how-to-assign-one-task) with a specific task ID. Check the issue first. Default to #4 if unresolved. Work on one question or acceptance test per change. Keep lifecycle policy, foreground restoration, report modeling and external delivery separate.
 
 ### Engineering entry points and checks
 
-1. Read [AGENTS.md](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/AGENTS.md), [CONTRIBUTING.md](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/CONTRIBUTING.md), [handoff](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/handoff.md), [architecture](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/architecture.md), [privacy](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/privacy.md) and [roadmap](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/roadmap.md). Follow the corresponding current files in the checkout. Verify [issues](https://github.com/qayshp/AmbientGuardian/issues), [pull requests](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases). Pinned links preserve what was reviewed here.
-2. Inspect the checkout before switching branches or fetching. Verify the intended remote privately. Preserve uncommitted work and compare the local and upstream revisions. If offline, report the known local SHA and what could not be verified.
-3. Use the smallest relevant checks from the current contributor guide. The commands below are reproduced for the reviewed revision, from the repository root. Use a fresh environment and disposable fixtures. None of the commands requires a physical device.
-4. For a browser demo, follow [isolated dashboard instructions](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/CONTRIBUTING.md#isolated-dashboard) and the [two-room rehearsal](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/two-room-pilot.md). Use new settings, key, browser profile and history paths. Keep any real credentials, device IDs, addresses, images, logs, household maps and archives outside version control and shared prompts.
-5. Before any future physical trial, follow [the device boundaries](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/CONTRIBUTING.md#physical-and-deployment-boundaries) and [clock setup guide](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/orientation-clock-setup.md). Arrange the specific target, current consent, notice, duration, restoration and operator availability. Preserve Day Clock and its data, launchers, startup, package verification and connectivity. No deployment, installation, reboot, migration, special access or service change follows from this document.
-
-**Host checks** with CPython 3.12 in an activated clean virtual environment
-
-```sh
-python -m pip install --only-binary=:all: -r hub/requirements.txt
-python -m pip check
-python -m unittest discover -s tests -v
-```
-
-**Android checks** with JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. On Windows use `.\android\gradlew.bat` in place of `./android/gradlew`.
-
-```sh
-./android/gradlew -p android :clock:testDebugUnitTest :node:testDebugUnitTest :m0test:testDebugUnitTest :m0test:lintDebug :app:assembleDebug :clock:assembleDebug :node:assembleDebug :m0test:assembleDebug
-```
-
-**Leave the next person a usable record.** Update affected documentation alongside meaningful changes. Record the date, agent or author and model if known, exact revision tested, changed requirement IDs, decisions and reasons, failed approaches, evidence and its limits, tests run or skipped, remaining risks, and one specific next action with a pass condition. Link to existing records instead of copying the whole journal. Keep sensitive artifacts private. When a device result contradicts an earlier plan or a simulated pass, preserve both and make the operational conclusion unambiguous.
-
+Start with [project guidance](../AGENTS.md), [verified state](handoff.md#establish-the-current-state) and the relevant [component](../README.md#project-records). [Contributing](../CONTRIBUTING.md) maintains the host and Android commands, disposable demo setup, operator boundaries and verification record. Follow the [privacy rules](privacy.md) even for local work. Reference the requirement ID and record the revision, evidence, limits and next acceptance check. Never infer deployment authority from this document.
