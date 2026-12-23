@@ -14,6 +14,8 @@
 *.pcap*
 *.jks
 *.keystore
+*.p12
+*.pfx
 *.pem
 *.key
 *.apk

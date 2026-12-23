@@ -32,7 +32,7 @@ The authenticated frame response repeats up to 16 recent events for up to 10 sec
 
 ## Build
 
-Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME` to those installations. The project wrapper pins Gradle 8.10.2 and its distribution checksum. The project uses Android Gradle Plugin 8.7.3. All four app modules compile and target API 35. Node and Lab require API 24 or newer. Clock and M0 require API 28 or newer. The lab APK ships native libraries for ARMv7 and ARM64; CI replaces its ABI filter with x86-64 for the emulator. None of the app modules defines a release signing config; the [release notes](../docs/guardianclock-updates.md#why-the-current-builds-need-a-transition) record the version and signing limits. A first build needs internet access to obtain dependencies. Build the standalone Node and Lab APKs from this directory.
+Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME` to those installations. The project wrapper pins Gradle 8.10.2 and its distribution checksum. The project uses Android Gradle Plugin 8.7.3. All four app modules compile and target API 35. Node and Lab require API 24 or newer. Clock and M0 require API 28 or newer. The lab APK ships native libraries for ARMv7 and ARM64; CI replaces its ABI filter with x86-64 for the emulator. Only the `:clock` release build has a signing configuration. It reads a dedicated Home key from environment variables and stays unsigned when they are unset; see [GuardianClock Home release build](#guardianclock-home-release-build). The [release notes](../docs/guardianclock-updates.md#why-the-current-builds-need-a-transition) record the version and signing limits. A first build needs internet access to obtain dependencies. Build the standalone Node and Lab APKs from this directory.
 
 ~~~powershell
 .\gradlew.bat :node:assembleDebug :app:assembleDebug
@@ -53,15 +53,17 @@ Skip the capture APK if running only fixtures. Inspect any preexisting package w
 
 The `:clock` release build type is **GuardianClock Home**. It uses application ID `com.qayshp.ambientguardian.clock.home`, a distinct adaptive icon and the label **GuardianClock Home**. It is non-debuggable. The debug clock keeps package `com.qayshp.ambientguardian.clock`, label **GuardianClock** and its own data. Android therefore installs Home beside the debug clock and Day Clock with separate permissions, pairing and settings.
 
-Home is unsigned in this change. No signing config, release workflow or published Home release exists yet. Build it from `android/` with:
+Build it from `android/` with:
 
 ~~~powershell
 .\gradlew.bat :clock:assembleRelease
 ~~~
 
-The output is `clock\build\outputs\apk\release\clock-release-unsigned.apk`. The committed version defaults are `versionCode` 1 and `versionName` 0.1.0. Override them with `-PhomeVersionCode=<positive integer>` and `-PhomeVersionName=<x.y.z>`; invalid values fail the build. Keep release versions in the reviewed commit. [Release contract and remaining work](../docs/guardianclock-updates.md#why-the-current-builds-need-a-transition)
+Without signing variables, the output is `clock\build\outputs\apk\release\clock-release-unsigned.apk`. To sign the Home release locally, set `AG_HOME_KEYSTORE`, `AG_HOME_KEY_ALIAS`, `AG_HOME_STORE_PASSWORD`, `AG_HOME_KEY_PASSWORD` and `AG_HOME_CERT_SHA256` in a private shell. All five must be non-empty together. The signed output is `clock\build\outputs\apk\release\clock-release.apk`. The build rejects invalid or unsafe key settings and does not print the values. Never put these values in Gradle files, `gradle.properties`, command-line properties or logs. [Home signing key](../docs/guardianclock-updates.md#home-signing-key) covers storage, encrypted offline backup, the rejection checks and certificate fingerprint verification.
 
-Status at December 23, 2026: the Home release variant builds unsigned. No Home signing key, release workflow, published update, device install check or ADB-free pairing exists yet. Next, add the dedicated Home signing key and protected release workflow. Acceptance for this change: the release APK reports package `com.qayshp.ambientguardian.clock.home`, label **GuardianClock Home**, version defaults 1 and 0.1.0 and no debuggable flag, while the debug clock is unchanged.
+The committed version defaults are `versionCode` 1 and `versionName` 0.1.0. Override them with `-PhomeVersionCode=<positive integer>` and `-PhomeVersionName=<x.y.z>`; invalid values fail the build. Keep release versions in the reviewed commit. [Release contract and remaining work](../docs/guardianclock-updates.md#why-the-current-builds-need-a-transition)
+
+Status at December 23, 2026: the Home release variant builds unsigned by default and can sign locally with the dedicated Home signing variables. No Home signing key is stored in the repository, and no protected release workflow, published update, device install check or ADB-free pairing exists yet. Next, add the protected release workflow for the reviewed commit. Acceptance for this change: the release APK reports package `com.qayshp.ambientguardian.clock.home`, label **GuardianClock Home**, version defaults 1 and 0.1.0 and no debuggable flag while the debug clock is unchanged, and a local build with the dedicated Home variables produces an APK whose signer matches the recorded certificate SHA-256.
 
 ## M0 install and boot test app
 

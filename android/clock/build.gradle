@@ -1,5 +1,66 @@
 plugins { id 'com.android.application' }
 
+def repoRoot = rootProject.projectDir.parentFile.canonicalFile
+def homeSigningNames = [
+        'AG_HOME_KEYSTORE',
+        'AG_HOME_KEY_ALIAS',
+        'AG_HOME_STORE_PASSWORD',
+        'AG_HOME_KEY_PASSWORD',
+        'AG_HOME_CERT_SHA256',
+]
+def homeSigning = homeSigningNames.collectEntries {
+    [(it): providers.environmentVariable(it).orNull]
+}
+def homeSigningRequested = homeSigning.values().any { it != null }
+def homeSigningMissing = homeSigning.findAll { name, value -> value == null || value.isEmpty() }.keySet()
+if (homeSigningRequested && !homeSigningMissing.isEmpty()) {
+    throw new GradleException("Home signing requires all five AG_HOME_* variables; missing: ${homeSigningMissing.join(', ')}")
+}
+def homeKeystoreFile = null
+if (homeSigningRequested) {
+    homeKeystoreFile = new File(homeSigning['AG_HOME_KEYSTORE']).canonicalFile
+    if (!homeKeystoreFile.isFile()) {
+        throw new GradleException('AG_HOME_KEYSTORE must point to an existing keystore file outside the repository.')
+    }
+    if (homeKeystoreFile.toPath().startsWith(repoRoot.toPath())) {
+        throw new GradleException('AG_HOME_KEYSTORE must be stored outside the repository.')
+    }
+    def debugKeystore = new File(System.getProperty('user.home'), '.android/debug.keystore').canonicalFile
+    if (homeKeystoreFile == debugKeystore || homeKeystoreFile.name.equalsIgnoreCase('debug.keystore')) {
+        throw new GradleException('AG_HOME_KEYSTORE must be a dedicated Home keystore, not the Android debug keystore.')
+    }
+    def expectedFingerprint = homeSigning['AG_HOME_CERT_SHA256'].trim()
+            .replaceFirst(/(?i)^sha-?256:\s*/, '')
+            .replaceAll(/[\s:]/, '')
+            .toLowerCase()
+    if (!(expectedFingerprint ==~ /[0-9a-f]{64}/)) {
+        throw new GradleException('AG_HOME_CERT_SHA256 must be the SHA-256 certificate fingerprint in hex.')
+    }
+    def keyStore
+    try {
+        keyStore = java.security.KeyStore.getInstance(homeKeystoreFile, homeSigning['AG_HOME_STORE_PASSWORD'].toCharArray())
+    } catch (Exception ignored) {
+        throw new GradleException('Could not open AG_HOME_KEYSTORE with AG_HOME_STORE_PASSWORD.')
+    }
+    if (!keyStore.isKeyEntry(homeSigning['AG_HOME_KEY_ALIAS'])) {
+        throw new GradleException('AG_HOME_KEY_ALIAS must name a private key in AG_HOME_KEYSTORE.')
+    }
+    try {
+        keyStore.getKey(homeSigning['AG_HOME_KEY_ALIAS'], homeSigning['AG_HOME_KEY_PASSWORD'].toCharArray())
+    } catch (Exception ignored) {
+        throw new GradleException('Could not unlock AG_HOME_KEY_ALIAS with AG_HOME_KEY_PASSWORD.')
+    }
+    def certificate = keyStore.getCertificate(homeSigning['AG_HOME_KEY_ALIAS'])
+    if (certificate.getSubjectX500Principal().getName().toLowerCase().contains('cn=android debug')) {
+        throw new GradleException('AG_HOME_KEYSTORE must not use the Android debug certificate.')
+    }
+    def fingerprint = java.security.MessageDigest.getInstance('SHA-256').digest(certificate.getEncoded())
+            .collect { String.format('%02x', it & 0xff) }.join()
+    if (fingerprint != expectedFingerprint) {
+        throw new GradleException('The Home keystore certificate does not match AG_HOME_CERT_SHA256.')
+    }
+}
+
 def homeCodeInput = findProperty('homeVersionCode') ?: '1'
 def homeNameInput = findProperty('homeVersionName') ?: '0.1.0'
 def homeCode
@@ -28,11 +89,24 @@ android {
         versionCode 1
         versionName '0.1'
     }
+    signingConfigs {
+        if (homeSigningRequested) {
+            home {
+                storeFile homeKeystoreFile
+                storePassword homeSigning['AG_HOME_STORE_PASSWORD']
+                keyAlias homeSigning['AG_HOME_KEY_ALIAS']
+                keyPassword homeSigning['AG_HOME_KEY_PASSWORD']
+            }
+        }
+    }
     buildTypes {
         release {
             // GuardianClock Home: a separate package, label and icon beside the debug clock.
             applicationIdSuffix '.home'
             debuggable false
+            if (homeSigningRequested) {
+                signingConfig signingConfigs.home
+            }
         }
     }
     compileOptions {
