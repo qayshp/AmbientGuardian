@@ -51,7 +51,7 @@ Skip the capture APK if running only fixtures. Inspect any preexisting package w
 
 ### GuardianClock Home release build
 
-The `:clock` release build type is **GuardianClock Home**. It uses application ID `com.qayshp.ambientguardian.clock.home`, a distinct adaptive icon and the label **GuardianClock Home**. It is non-debuggable. The debug clock keeps package `com.qayshp.ambientguardian.clock`, label **GuardianClock** and its own data. Android therefore installs Home beside the debug clock and Day Clock with separate permissions, pairing and settings.
+The `:clock` release build type is **GuardianClock Home**. It uses application ID `com.qayshp.ambientguardian.clock.home`, a distinct adaptive icon and the label **GuardianClock Home**. It is non-debuggable. The debug clock keeps package `com.qayshp.ambientguardian.clock`, label **GuardianClock** and its own data. Android therefore installs Home beside the debug clock and Day Clock with separate permissions, pairing and settings. Home currently inherits the experimental opt-in recovery controls from the shared clock code. The proposed first Home release plans manual Start on first install, upgrade and reboot. Decide whether to remove or validate recovery before household use; see [clock recovery](../docs/deployment-proposal.md#clock-recovery).
 
 Build it from `android/` with:
 
