@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' }
 
-def homeCodeInput = findProperty('homeVersionCode') ?: '1'
-def homeNameInput = findProperty('homeVersionName') ?: '0.1.0'
+def homeCodeInput = hasProperty('homeVersionCode') ? findProperty('homeVersionCode').toString() : '1'
+def homeNameInput = hasProperty('homeVersionName') ? findProperty('homeVersionName').toString() : '0.1.0'
 def homeCode
 try {
     homeCode = Integer.parseInt(homeCodeInput.toString())
