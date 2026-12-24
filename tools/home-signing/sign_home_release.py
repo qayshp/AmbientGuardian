@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 VARIABLES = (
@@ -263,11 +264,24 @@ def inspect_apk(
     return info, digest
 
 
+def signature_entries(names) -> list[str]:
+    return [
+        name
+        for name in names
+        if re.fullmatch(r"META-INF/[^/]+\.(SF|RSA|DSA|EC)", name, re.I)
+    ]
+
+
 def ensure_unsigned(apksigner: str, apk: Path, environ) -> None:
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            signature_files = signature_entries(archive.namelist())
+    except (OSError, zipfile.BadZipFile) as error:
+        raise SigningError("Could not read the input APK as a ZIP archive.") from error
     result = run_command(
         [apksigner, "verify", "--min-sdk-version", "28", str(apk)], environ
     )
-    if result.returncode == 0:
+    if signature_files or result.returncode == 0:
         raise SigningError(
             "The input APK is already signed; sign the unsigned release output instead."
         )
@@ -331,12 +345,12 @@ def sign_release(args, environ) -> None:
     output_apk = Path(args.output_apk)
     if not input_apk.is_file():
         raise SigningError(f"Input APK not found: {input_apk}")
+    if output_apk.resolve() == input_apk.resolve():
+        raise SigningError("Output path must differ from the input APK.")
     if output_apk.exists():
         raise SigningError(
             "Output path already exists; remove it or choose a new path."
         )
-    if output_apk.resolve() == input_apk.resolve():
-        raise SigningError("Output path must differ from the input APK.")
     if not output_apk.parent.is_dir():
         raise SigningError(f"Output directory not found: {output_apk.parent}")
     build_tools = resolve_build_tools(args.build_tools, environ)

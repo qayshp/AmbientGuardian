@@ -1,6 +1,11 @@
+import hashlib
 import importlib.util
+import io
+import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 SCRIPT = (
     Path(__file__).resolve().parents[1]
@@ -113,6 +118,95 @@ class HomeSigningTests(unittest.TestCase):
         self.assertNotIn("store-secret", joined)
         self.assertNotIn("key-secret", joined)
         self.assertEqual(command[-1], "/build/unsigned.apk")
+
+    def test_signature_entries_detects_v1_signature_files(self):
+        names = [
+            "AndroidManifest.xml",
+            "META-INF/MANIFEST.MF",
+            "META-INF/CERT.SF",
+            "META-INF/CERT.RSA",
+            "META-INF/services/example.Service",
+        ]
+        self.assertEqual(
+            home_signing.signature_entries(names),
+            ["META-INF/CERT.SF", "META-INF/CERT.RSA"],
+        )
+
+    def test_main_stops_when_credentials_are_missing(self):
+        stderr = io.StringIO()
+        with mock.patch("sys.stderr", stderr):
+            code = home_signing.main(["--check-key"], environ={})
+        self.assertEqual(code, 1)
+        self.assertIn("missing or empty", stderr.getvalue())
+
+    def test_inspect_apk_checks_approved_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "clock-release-unsigned.apk"
+            apk.write_bytes(b"unsigned apk")
+            digest = hashlib.sha256(b"unsigned apk").hexdigest()
+            result = SimpleNamespace(returncode=0, stdout=BADGING, stderr="")
+            with mock.patch.object(home_signing, "run_command", return_value=result):
+                info, actual = home_signing.inspect_apk(
+                    apk,
+                    "aapt2",
+                    {},
+                    expected_digest=digest,
+                    expected_code=7,
+                    expected_name="1.2.3",
+                )
+            self.assertEqual(actual, digest)
+            self.assertEqual(
+                info["package"], "com.qayshp.ambientguardian.clock.home"
+            )
+
+    def test_inspect_apk_rejects_changed_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "clock-release-unsigned.apk"
+            apk.write_bytes(b"unsigned apk")
+            digest = hashlib.sha256(b"unsigned apk").hexdigest()
+            base = {
+                "expected_digest": digest,
+                "expected_code": 7,
+                "expected_name": "1.2.3",
+            }
+            cases = [
+                ({"expected_digest": "0" * 64}, "does not match --expected-sha256"),
+                ({"expected_code": 8}, "does not match the approved version"),
+                ({"expected_name": "1.2.4"}, "does not match the approved version"),
+            ]
+            result = SimpleNamespace(returncode=0, stdout=BADGING, stderr="")
+            for overrides, message in cases:
+                kwargs = dict(base, **overrides)
+                with self.subTest(overrides=overrides):
+                    with mock.patch.object(
+                        home_signing, "run_command", return_value=result
+                    ):
+                        with self.assertRaisesRegex(home_signing.SigningError, message):
+                            home_signing.inspect_apk(apk, "aapt2", {}, **kwargs)
+            debuggable = SimpleNamespace(
+                returncode=0, stdout=BADGING + "application-debuggable\n", stderr=""
+            )
+            with mock.patch.object(
+                home_signing, "run_command", return_value=debuggable
+            ):
+                with self.assertRaisesRegex(
+                    home_signing.SigningError, "must not have a debuggable flag"
+                ):
+                    home_signing.inspect_apk(apk, "aapt2", {}, **base)
+            missing_permission = SimpleNamespace(
+                returncode=0,
+                stdout=BADGING.replace(
+                    "uses-permission: name='android.permission.CAMERA'\n", ""
+                ),
+                stderr="",
+            )
+            with mock.patch.object(
+                home_signing, "run_command", return_value=missing_permission
+            ):
+                with self.assertRaisesRegex(
+                    home_signing.SigningError, "missing: android.permission.CAMERA"
+                ):
+                    home_signing.inspect_apk(apk, "aapt2", {}, **base)
 
 
 if __name__ == "__main__":
