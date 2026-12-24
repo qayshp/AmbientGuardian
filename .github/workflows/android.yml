@@ -10,6 +10,7 @@ on:
       - 'hub/models/**'
       - '.github/workflows/android.yml'
       - '.github/scripts/android-smoke.py'
+      - '.github/scripts/android-home-check.py'
   pull_request:
     paths:
       - 'android/**'
@@ -19,6 +20,7 @@ on:
       - 'hub/models/**'
       - '.github/workflows/android.yml'
       - '.github/scripts/android-smoke.py'
+      - '.github/scripts/android-home-check.py'
   workflow_dispatch:
 
 permissions:
@@ -111,6 +113,8 @@ jobs:
             android/node/build/outputs/apk/debug/node-debug.apk
             android/clock/build/outputs/apk/debug/clock-debug.apk
             tools/portal-framing/build/outputs/apk/debug/PortalWideProbe-debug.apk
+      - name: Check the unsigned Home release build and version inputs
+        run: python3 .github/scripts/android-home-check.py
       - name: Build a lab APK using OpenCV's x86_64 native library for the emulator
         run: |
           cat > "$RUNNER_TEMP/emulator.init.gradle" <<'GRADLE'
