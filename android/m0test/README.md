@@ -2,13 +2,13 @@
 
 [Project handoff](../../docs/handoff.md) · [Deployment tests](../../docs/deployment-proposal.md#implementation-and-acceptance) · [Release design](../../docs/guardianclock-updates.md)
 
-**Question.** Can an operator update an app from the device itself and keep its settings? Run an attended trial on Portal first, then each Fire. Record what each device actually permits. The lab is a disposable debug package, `com.qayshp.ambientguardian.m0test`, for API 28 and up. It has no camera, microphone, internet permission or account. It never updates a clock. Keep Day Clock, GuardianClock and all startup choices intact.
+**Question.** Can an operator update an app from the device itself and keep its settings? Run an attended trial on Portal first, then each Fire. Record what each device actually permits. The lab is a disposable debug package, `com.qayshp.ambientguardian.m0test`, for API 28 and up. It has no camera, microphone, internet permission or account. It requests install-package access, boot receipt, foreground-service and notification permissions. It never updates a clock. Keep Day Clock, GuardianClock and all startup choices intact.
 
 ## Get a matching pair
 
-Use **m0-install-test-pair** from one reviewed [Android workflow run](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml). Both APKs use one debug key. Never mix runs or substitute a clock APK. CI verifies the package, version codes, signer and absence of camera, audio and internet permissions. On the API 35 emulator it installs both versions with ADB and checks that a private file survives. Those checks leave the system confirmation screen, OEM policy and physical reboot untested.
+Use **m0-install-test-pair** from one reviewed [Android workflow run](https://github.com/qayshp/AmbientGuardian/actions/workflows/android.yml). Both APKs use one debug key; a later run can use a different debug certificate. Never mix runs or substitute a clock APK. The artifact expires after five days. CI verifies the package, version codes, signer and absence of camera, audio and internet permissions. On the API 35 emulator it installs both versions with ADB and checks that a private file survives. Those checks leave the system confirmation screen, OEM policy and physical reboot untested.
 
-Alternatively, from `android/` with JDK 17 and Android SDK 35, build both versions on the same machine. Set `$pair` to the extracted folder if using CI.
+Alternatively, from `android/` with JDK 17, Android SDK Platform 35 and Build Tools 35.0.0, build both versions on the same machine. Set `$pair` to the extracted folder if using CI.
 
 ```powershell
 $pair = Join-Path ([System.IO.Path]::GetTempPath()) ("M0-" + [guid]::NewGuid())
@@ -44,7 +44,7 @@ The staged file takes precedence over the picker. Record which path you used. A 
 
 1. Leave **Start the test service after boot** off. Start and stop the test service once to create a dated event in private settings. Record that value and both counters. If notifications are denied, record the result. The app should wait for a new user action.
 2. Check **Install permission**. Opening **Allow installs from this app** may lead to a special access setting. Obtain explicit approval before changing it. Record a missing settings screen or a block and keep package verification enabled.
-3. Tap **Choose a newer APK and install**. Pick version 2 if asked. The lab copies at most 8 MiB into its private cache and requires its own package, a higher version code and the same single current signing certificate. Android performs the install.
+3. Tap **Choose a newer APK and install**. Pick version 2 if asked. The lab copies at most 8 MiB into its private cache and requires its own package, a higher version code and the same single current signing certificate. Android performs the install. On API 31 and newer, the lab keeps the system confirmation requirement.
 4. Record the actual confirmation screen, app name and tap count. **Confirmation requested** only means the app asked Android to open a screen. A missing screen is an unresolved result. Cancel once, verify version 1 remains and wait for the result before retrying.
 5. Retry and confirm. Reopen **M0 install test**. Check **0.2 (2)**, the retained service event and separate boot and replacement counts. Record the final callback or its absence. A replacement should never start the service or increment the boot counter. Offering version 2 again should fail before installation.
 
