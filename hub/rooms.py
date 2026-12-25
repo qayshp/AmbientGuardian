@@ -13,6 +13,29 @@ from .history import ArchiveSettingsError
 MAX_AGE_S = 2.0
 
 
+@dataclass
+class SampleChecks:
+    """Settled scheduler slots for one configuration. Never elapsed-time coverage."""
+    total: int = 0
+    person_usable: int = 0
+    scene_received: int = 0
+    missed: int = 0
+    interrupted: int = 0
+
+    def miss(self):
+        self.total += 1
+        self.missed += 1
+
+    def cancel(self):
+        self.total += 1
+        self.interrupted += 1
+
+    def observe(self, reading, scene):
+        self.total += 1
+        self.person_usable += reading.status in ("positive", "negative")
+        self.scene_received += scene is True
+
+
 def validate_settings(settings, expected_ids, *, persistent=False):
     """Normalize a full replacement, preserving the operator's source order."""
     ids = tuple(expected_ids)
@@ -110,6 +133,8 @@ class RoomState:
         self._settings = validate_settings(settings, settings, persistent=self._persistent)
         self._lock = threading.Lock()
         self._generations = dict.fromkeys(self._settings, 0)
+        self._checks = {source: SampleChecks() for source in self._settings}
+        self._placement_since = {}
         self._readings = {}
         self._cursors = {}
         self._last = None
@@ -126,17 +151,24 @@ class RoomState:
             updated = validate_settings(settings, self._settings, persistent=self._persistent)
             self._timeline.prepare_settings(updated)
             if updated != self._settings:
+                for source in self._pending:
+                    self._checks[source].cancel()
                 self._pending.clear()
                 self._hits.clear()
                 self._confirmed_room = None
             for source, item in updated.items():
                 if self._settings[source] != item:
                     previous = self._settings[source]
-                    self._timeline.reconfigure(source, time.monotonic() if now is None else now,
+                    changed_at = time.monotonic() if now is None else now
+                    moved = (item["room"], item["enabled"]) != (previous["room"], previous["enabled"])
+                    if moved:
+                        self._placement_since[source] = changed_at
+                    self._timeline.reconfigure(source, changed_at,
                                                purge=not item["event_images"] or not item["enabled"],
-                                               reset_person=(item["room"], item["enabled"]) != (previous["room"], previous["enabled"]))
+                                               reset_person=moved)
                     self._scene_support.pop(source, None)
                     self._generations[source] += 1
+                    self._checks[source] = SampleChecks()
                     self._readings.pop(source, None)
                     self._cursors.pop(source, None)
             self._settings = updated
@@ -159,6 +191,10 @@ class RoomState:
         with self._lock:
             now = time.monotonic() if now is None else now
             self._timeline.expire(now)
+            # A pending request missed its previous slot. A busy worker may
+            # also prevent a new request in the slot we are about to start.
+            for source in self._pending:
+                self._checks[source].miss()
             self._round += 1
             revisions = {}
             for source, item in self._settings.items():
@@ -167,6 +203,7 @@ class RoomState:
                 if source in available:
                     revisions[source] = self._generations[source]
                 else:
+                    self._checks[source].miss()
                     self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
                     self._scene_support.pop(source, None)
             self._pending = set(revisions)
@@ -209,11 +246,19 @@ class RoomState:
                 reading = Reading(now, None, "unknown", "Observation does not match the configured source")
             else:
                 reading, cursor = _classify(row, now, cursor)
+            # Even a newly requested frame may predate the assignment or re-enable.
+            since = self._placement_since.get(source_id)
+            before_move = (since is not None and reading.age is not None
+                           and cursor != previous_cursor and now - reading.age < since)
+            if before_move:
+                reading = Reading(now, reading.age, "unknown", "Frame may predate current assignment")
             self._readings[source_id] = reading
             self._cursors[source_id] = cursor
             wall = time.time() if wall is None else wall
-            trusted = cursor != previous_cursor and reading.age is not None and reading.age <= MAX_AGE_S
+            trusted = (not before_move and cursor != previous_cursor
+                       and reading.age is not None and reading.age <= MAX_AGE_S)
             self._scene_support[source_id] = row.get("scene_supported") if trusted else None
+            self._checks[source_id].observe(reading, self._scene_support[source_id])
             if trusted:
                 self._timeline.observe(source_id, setting, row, reading.status, now, wall, jpeg)
             self._settle_reading(source_id, reading, now, wall)
@@ -281,4 +326,6 @@ class RoomState:
             last = self._last
             seen = None if last is None else dict(room=last.room, at=last.at, age_s=max(0., now - last.observed))
             return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources,
+                        sample_checks={key: vars(value).copy() for key, value in self._checks.items()
+                                       if self._settings[key]["enabled"]},
                         events=self._timeline.snapshot(now), history=self._timeline.health())

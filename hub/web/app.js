@@ -87,6 +87,11 @@ function reset() {
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
   el("night-form").reset();
+  el("night-group").value = "room";
+  el("check-panel").open = false;
+  el("check-panel").hidden = true;
+  el("checks").replaceChildren();
+  text("check-status", "");
   el("key").value = "";
   el("key-file").value = "";
   for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","room-editor","merge-summary","notice","pair-message","passkey-message"]) text(id, "");
@@ -347,7 +352,10 @@ function clearNight() {
     el(id).replaceChildren();
   }
   el("night-all").onclick = null;
-  el("night-breakdown").textContent = "By room";
+  el("night-group").onchange = null;
+  el("night-more").onclick = null;
+  text("night-group-note", "");
+  text("night-breakdown", "Recorded activity");
   el("night-report").hidden = true;
 }
 function localDate(date) {
@@ -377,14 +385,43 @@ function nightWindow() {
   if (start > new Date()) throw new Error("Choose a window that has already started.");
   return {start, end};
 }
-function nightRoom(rows) {
+// A display grouping of the selected records. No duration or trip inference.
+function groupRecords(rows, mode) {
+  const groups = new Map();
+  let previous = -Infinity, number = 0;
+  for (const row of rows) {
+    let key = row.room_id;
+    if (mode === "hour") {
+      const stamp = new Date(row.at);
+      // Distinguish both occurrences of a repeated local hour.
+      key = [localDate(stamp), stamp.getHours(), stamp.getTimezoneOffset()].join("/");
+    } else if (mode !== "room") {
+      const stamp = Date.parse(row.at);
+      if (stamp - previous > Number(mode) * 60000) number++;
+      previous = stamp;
+      key = number;
+    }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return Array.from(groups.values());
+}
+function nightGroup(rows, byTime) {
   const details = document.createElement("details");
   const summary = document.createElement("summary");
-  summary.append(element("strong", rows[0].room_label),
-    element("span", rows.length.toLocaleString() + (rows.length === 1 ? " record" : " records"), "night-number"));
   const times = (rows.length > 1 ? "First " : "") + nightClock.format(new Date(rows[0].at)) +
     (rows.length > 1 ? " · Last " + nightClock.format(new Date(rows.at(-1).at)) : "");
-  summary.append(element("span", times, "sub"));
+  const rooms = [...new Set(rows.map(row => row.room_label))].join(", ");
+  summary.append(element("strong", byTime ? times : rooms),
+    element("span", rows.length.toLocaleString() + (rows.length === 1 ? " record" : " records"), "night-number"),
+    element("span", byTime ? rooms : times, "sub"));
+  if (byTime) {
+    const signals = nightSignals.map(([name, types]) => {
+      const n = rows.filter(row => types.includes(row.type)).length;
+      return n ? name + " " + n.toLocaleString() : "";
+    });
+    summary.append(element("span", signals.filter(Boolean).join(" · "), "sub"));
+  }
   const list = document.createElement("ol");
   const more = element("button", "Show more records");
   more.type = "button";
@@ -394,7 +431,8 @@ function nightRoom(rows) {
       const line = document.createElement("li");
       const when = element("time", dateFormat.format(new Date(row.at)));
       when.dateTime = row.at;
-      line.append(when, element("strong", eventName(row)), element("span", row.device_label, "sub"));
+      line.append(when, element("strong", eventName(row)),
+        element("span", byTime ? row.room_label + " · " + row.device_label : row.device_label, "sub"));
       list.append(line);
       ++offset;
     }
@@ -426,18 +464,33 @@ function showNight(data, start, end) {
   function filter(index) {
     selected = index;
     buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(index === i)));
-    const rooms = new Map();
-    for (const row of rows) {
-      if (index !== null && !nightSignals[index][1].includes(row.type)) continue;
-      if (!rooms.has(row.room_id)) rooms.set(row.room_id, []);
-      rooms.get(row.room_id).push(row);
-    }
+    const mode = el("night-group").value;
+    const visible = index === null ? rows : rows.filter(row => nightSignals[index][1].includes(row.type));
+    const groups = groupRecords(visible, mode);
     el("night-all").hidden = index === null;
-    text("night-breakdown", index === null ? "By room" : nightSignals[index][0] + " by room");
-    text("night-empty", rooms.size ? "" : rows.length ? "No records for this signal." :
+    text("night-breakdown", index === null ? "Recorded activity" : nightSignals[index][0]);
+    let note = "";
+    if (mode === "hour") note = "Only hours with matching records appear. Times use this device’s clock.";
+    else if (mode !== "room") {
+      note = groups.length.toLocaleString() + (groups.length === 1 ? " time group. " : " time groups. ") +
+        "A new group starts after a gap of more than " + mode +
+        " minutes between selected records. A group can span hours without indicating continuous activity.";
+    }
+    text("night-group-note", note);
+    text("night-empty", groups.length ? "" : rows.length ? "No records for this signal." :
       "No retained records for this window. Activity may have gone unobserved.");
-    el("night-rooms").replaceChildren(...Array.from(rooms.values(), nightRoom));
+    el("night-rooms").replaceChildren();
+    let offset = 0;
+    function appendGroups() {
+      const batch = groups.slice(offset, offset + 25);
+      el("night-rooms").append(...batch.map(group => nightGroup(group, mode !== "room")));
+      offset += batch.length;
+      el("night-more").hidden = offset === groups.length;
+    }
+    el("night-more").onclick = appendGroups;
+    appendGroups();
   }
+  el("night-group").onchange = () => filter(selected);
   el("night-all").onclick = () => filter(null);
   el("night-counts").replaceChildren(...buttons);
   filter(null);
@@ -478,6 +531,30 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
+function renderChecks(lost) {
+  const panel = el("check-panel");
+  panel.hidden = !latest.sample_checks;
+  if (panel.hidden || !panel.open) return;
+  text("check-status", lost ? "Disconnected. Showing the last received counts." : "");
+  const devices = [];
+  for (const source of latest.sources) {
+    if (!source.enabled || !Object.hasOwn(latest.sample_checks, source.id)) continue;
+    const info = latest.sample_checks[source.id];
+    const row = element("div", "");
+    row.append(element("strong", roomLabel(source.room) + " · " + source.label));
+    const counts = info.total ? [
+      info.total.toLocaleString() + (info.total === 1 ? " check" : " checks"),
+      "Usable person results " + info.person_usable.toLocaleString(),
+      "Motion and light replies " + info.scene_received.toLocaleString(),
+      "Missed deadlines " + info.missed.toLocaleString(),
+      info.interrupted ? "Interrupted by settings " + info.interrupted.toLocaleString() : ""
+    ].filter(Boolean).join(" · ") : "Waiting for first check";
+    row.append(element("span", counts, "sub"));
+    devices.push(row);
+  }
+  el("checks").replaceChildren(...(devices.length ? devices : [element("p", "No enabled devices")]));
+}
+el("check-panel").addEventListener("toggle", () => { if (el("check-panel").open) render(); });
 function render() {
   if (!latest) return;
   const issue = latest.history?.status === "degraded" ? latest.history.message || "The local event archive needs attention." : "";
@@ -486,6 +563,7 @@ function render() {
   const lost = disconnected || elapsed >= 2;
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
+  renderChecks(lost);
   const seen = latest.last_seen;
   text("last-room", seen ? roomLabel(seen.room) : "No sighting yet");
   text("last-time", seen ? dateFormat.format(new Date(seen.at)) : "");

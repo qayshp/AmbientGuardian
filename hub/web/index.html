@@ -38,6 +38,12 @@
       </div>
       <div class="section-title devices-title"><h2>Devices</h2><span id="mode"></span></div>
       <table><thead><tr><th scope="col">Room / device</th><th scope="col">Person evidence</th><th scope="col">Motion and light feed</th></tr></thead><tbody id="sources"></tbody></table>
+      <details id="check-panel" hidden>
+        <summary>Sample quality since startup</summary>
+        <p class="sub">Each scheduled check can return a usable person result, a motion and light reply, both or neither. Counts reset on restart or device settings changes. They cannot measure how many minutes a room was visible.</p>
+        <p id="check-status" role="status"></p>
+        <div id="checks"></div>
+      </details>
     </section>
     <section aria-labelledby="activity-title" id="timeline" hidden>
       <h1 id="activity-title">Event timeline</h1>
@@ -88,11 +94,20 @@
         <div id="night-counts" role="group" aria-label="Filter records by signal"></div>
         <p class="sub">Select a signal to filter records. One person can appear repeatedly. Motion and light changes can have other causes.</p>
         <div class="section-title">
-          <h2 id="night-breakdown">By room</h2>
+          <h2 id="night-breakdown">Recorded activity</h2>
           <button type="button" id="night-all" hidden>Show all signals</button>
         </div>
+        <label for="night-group">Group records</label>
+        <select id="night-group">
+          <option value="room">By room</option>
+          <option value="hour">By clock hour</option>
+          <option value="2">By time · 2 min gap</option>
+          <option value="5">By time · 5 min gap</option>
+        </select>
+        <p class="sub" id="night-group-note"></p>
         <p id="night-empty" role="status"></p>
         <div id="night-rooms"></div>
+        <button type="button" id="night-more" hidden>Show more groups</button>
       </div>
     </section>
     <section id="settings" hidden>

@@ -20,6 +20,58 @@ def single_source_round(state, source, observation, now, wall, **kwargs):
 
 
 class RoomsTests(unittest.TestCase):
+    def test_sample_checks_split_person_from_scene_and_preserve_unknown(self):
+        state = RoomState(settings(), now=0)
+        for n, observation in enumerate((
+                row(False, seq=1, scene_supported=True),
+                row(seq=2, scene_supported=True, health="unusable_frame", error="low_contrast"),
+                row(seq=2, scene_supported=True),  # repeated sequence
+                row(seq=3, scene_supported=False),
+                row(seq=4, scene_supported=True, age=3000),
+                dict(freshness="unknown", health="unpaired")), 1):
+            single_source_round(state, "a", observation, n, 1000+n)
+        checks = state.snapshot(7)["sample_checks"]
+        self.assertEqual(checks["a"], dict(total=6, person_usable=2, scene_received=2, missed=0, interrupted=0))
+        self.assertEqual(checks["b"], dict(total=6, person_usable=0, scene_received=0, missed=6, interrupted=0))
+        self.assertEqual(checks, state.snapshot(10)["sample_checks"])
+        self.assertEqual(RoomState(settings()).snapshot()["sample_checks"]["a"]["total"], 0)
+
+    def test_late_duplicate_reconfigured_and_disabled_samples(self):
+        state = RoomState(settings(), now=0)
+        first, generation = state.begin_round({"a"}, now=1)
+        second, _ = state.begin_round({"a"}, now=2)
+        for number in [first, second, second]:
+            state.observe("a", row(), poll_round=number, now=2.1, wall=1000)
+        checks = state.snapshot(3)["sample_checks"]
+        self.assertEqual(checks["a"], dict(total=2, person_usable=1, scene_received=0, missed=1, interrupted=0))
+        changed = settings()
+        changed["a"]["room"] = "Hall"
+        changed["b"]["enabled"] = False
+        state.configure(changed, now=4)
+        current, _ = state.begin_round({"a", "b"}, now=5)
+        state.observe("a", row(seq=2), poll_round=current, generation=generation["a"], now=5.1)
+        self.assertEqual(state.snapshot(6)["sample_checks"],
+                         {"a": dict(total=0, person_usable=0, scene_received=0, missed=0, interrupted=0)})
+        self.assertEqual(checks["a"]["total"], 2)
+
+    def test_move_cancels_peer_and_rejects_pre_move_frames_for_both_capabilities(self):
+        state = RoomState(settings(), now=0)
+        old, _ = state.begin_round({"a", "b"}, now=.5)
+        state.configure(settings(room_b="Hall"), now=1)
+        state.observe("a", row(), poll_round=old, now=1.05, wall=10)
+        self.assertEqual(state.snapshot(1.05)["sample_checks"]["a"],
+                         dict(total=1, person_usable=0, scene_received=0, missed=0, interrupted=1))
+        single_source_round(state, "b", row(age=900, scene_supported=True), 1.1, 10)
+        data = state.snapshot(1.2)
+        self.assertEqual(data["sample_checks"]["b"],
+                         dict(total=1, person_usable=0, scene_received=0, missed=0, interrupted=0))
+        self.assertIsNone(data["current"]["room"])
+        self.assertIsNone(data["last_seen"])
+        self.assertIsNone(data["sources"][1]["scene_supported"])
+        self.assertEqual(data["events"], [])
+        single_source_round(state, "b", row(seq=2, scene_supported=True), 2, 11)
+        self.assertEqual(state.snapshot(2)["current"]["room"], "Hall")
+
     def test_staggered_overlapping_rounds_never_update_current_or_history(self):
         state = RoomState(settings())
 
@@ -164,7 +216,7 @@ class RoomsTests(unittest.TestCase):
         single_source_round(state, "a", row(), now=1, wall=10, generation=gen_a)
         update = settings()
         update["a"].update(enabled=False, room="Porch")
-        state.configure(update)
+        state.configure(update, now=1.5)
         self.assertIsNone(state.enabled_generation("a"))
         self.assertNotEqual(state.generation("a"), gen_a)
         self.assertEqual(state.generation("b"), gen_b)
@@ -173,7 +225,7 @@ class RoomsTests(unittest.TestCase):
         self.assertEqual(snapshot["sources"][0]["status"], "disabled")
         self.assertEqual(snapshot["last_seen"]["room"], "Office")
         update["a"]["enabled"] = True
-        state.configure(update)
+        state.configure(update, now=2.5)
         single_source_round(state, "a", row(seq=3), now=3, wall=30, generation=gen_a)
         self.assertIsNone(state.snapshot(now=3)["current"]["room"])
         single_source_round(state, "a", row(session="new"), now=4, wall=40, generation=state.enabled_generation("a"))

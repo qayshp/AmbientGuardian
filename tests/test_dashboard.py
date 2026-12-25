@@ -153,13 +153,16 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(self.dashboard.snapshot(), state)
         self.assertEqual(json.loads(self.path.read_text()), saved)
         poll_round, revs = self.dashboard.state.begin_round({"left", "right"})
-        positive = fixture_observation(1)
+        # Simulate a capture after the room change even on sub-25 ms test runs.
+        positive = dict(fixture_observation(1), age_upper_ms=0)
         self.dashboard.state.observe("left", positive, generation=revs["left"], poll_round=poll_round)
         self.dashboard.state.observe("right", dict(positive, person_visible=False), generation=revs["right"],
                                      poll_round=poll_round)
         before = json.loads(self.request("GET", "/api/state", token=self.token)[2])
         self.assertEqual(before["last_seen"]["room"], "West room")
+        self.assertEqual([c["person_usable"] for c in before["sample_checks"].values()], [1, 1])
         restarted = Dashboard(self.sources, self.path, False).snapshot()
+        self.assertEqual([c["total"] for c in restarted["sample_checks"].values()], [0, 0])
         self.assertEqual(restarted["settings_version"], state["settings_version"])
         self.assertEqual(restarted["sources"], state["sources"])
         self.assertIsNone(restarted["last_seen"])
