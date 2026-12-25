@@ -50,6 +50,14 @@ Localized movement and sustained brightening or dimming of the view each keep th
 
 The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
 
+### Overnight activity
+
+Unlock the dashboard and select **Overnight activity** (`#overnight`). It opens the most recently started 10 PM–7 AM window, dated by its **starting day** in the browser's time zone. For another night, change the date or hours and select **Show report**. An earlier end time means the next day. The start is included and the end excluded. Clock changes can make a night shorter or longer. Repeated local boundary times use the first occurrence. Choose another time if a boundary falls in a skipped hour.
+
+Select a signal to see matching rooms. Expand a room to inspect times, device labels and any recorded doorway direction. Each total counts individual records, including repeated person detections. Motion includes ordinary and doorway movement. A brightness change can have several causes. These records cannot identify who moved, who touched a switch, how often someone got up, or whether someone slept.
+
+The report is an on-demand snapshot through the displayed update time. Select **Show report** again to refresh it. It reads [retained metadata](../protocol/README.md#dashboard-history) without requesting stills or storing another report. A session-only demo has a short history. Storage limits and the rolling retention cutoff apply. **Coverage unknown** means the archive has no reliable intervals of usable observation. An empty report cannot establish inactivity. There is no scheduled delivery.
+
 ### Offline sources
 
 Keep **all stable IDs** in the private source configuration and matching settings. Each needs its own approved endpoint and credential. A route can be unreachable when you start the dashboard. Missing credentials, failed authorization, transport errors and a camera returning 503 each leave that source **unknown**. The dashboard waits 2, 4, 8, 16 and then 30 seconds after successive failures, retrying on the next scheduled round. Healthy peers continue. Authenticated history remains available even with every source offline. Stop ends retries. The hub does not create forwards, enroll devices, start cameras or remove devices from the roster.

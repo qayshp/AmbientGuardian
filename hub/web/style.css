@@ -89,7 +89,50 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #preview-image { display: block; width: auto; max-width: 100%; max-height: 55vh; object-fit: contain; margin: .75rem auto 0; }
 #preview-caption { font-weight: 650; overflow-wrap: anywhere; }
 #notice, #pair-message { color: #744407; margin-top: 1rem; }
+#night-form { display: grid; grid-template-columns: 1.25fr 1fr 1fr auto; align-items: end; gap: 1rem; margin: 1.5rem 0; }
+#night-form label { font-size: .9rem; min-width: 0; }
+#night-form input, #night-form button { height: 2.95rem; font-size: 1rem; }
+#night-form input { font-weight: 450; margin-top: .3rem; padding: .35rem .55rem; min-width: 0; }
+.night-heading { border-top: 1px solid var(--line); padding-top: 1.6rem; }
+#night-snapshot { margin-top: .45rem; }
+.night-coverage { margin: 1.2rem 0; background: #fff3d9; color: #644009; border-left: .24rem solid #b77721; padding: .7rem 1rem; font-size: .95rem; }
+#night-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: .7rem; margin: 1.35rem 0 .7rem; }
+#night-counts button { color: #234f46; border: 1px solid var(--line); padding: 1rem; font-size: .94rem; text-align: left; }
+#night-counts strong { display: block; margin-top: .4rem; font-size: 2.25rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#night-counts button[aria-pressed=true] { background: #10483c; color: white; border-color: #10483c; }
+#night-report .section-title { margin: 1.7rem 0 .8rem; min-height: 2.7rem; }
+#night-rooms details { background: white; border: 1px solid var(--line); border-radius: .5rem; margin: .65rem 0; overflow-wrap: anywhere; }
+#night-rooms summary { cursor: pointer; padding: .85rem 1rem; color: var(--teal); }
+#night-rooms summary .sub { margin: .15rem 0 0 1.25rem; }
+#night-rooms ol { margin: 0; padding: 0; }
+#night-rooms li { list-style: none; display: grid; grid-template-columns: 1.2fr 1fr .75fr; align-items: baseline; padding: .7rem 1rem; border-top: 1px solid var(--line); gap: .5rem; font-size: .93rem; }
+#night-rooms button { margin: .8rem; }
+.night-number { margin-left: .8rem; color: #435e56; font-size: .95rem; }
+@media (max-width: 48rem) {
+  #views { flex-wrap: wrap; gap: .2rem 1.1rem; }
+  #night-form, #night-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+  #night-form label:first-child, #night-form button { grid-column: 1 / -1; }
+  #night-counts button { padding: .65rem; font-size: .85rem; }
+  #night-counts strong { font-size: 1.9rem; }
+  #night-rooms li { grid-template-columns: 1fr; gap: .1rem; }
+  #night-report .section-title { flex-wrap: wrap; }
+}
+
 @media (max-width: 38rem) {
+  .bar { gap: .5rem; min-height: 3.65rem; }
+  .bar strong { font-size: clamp(.98rem, 4.8vw, 1.25rem); }
+  .bar button { font-size: .85rem; padding: .3rem .55rem; min-height: 2.4rem; }
+  main { padding-top: .7rem; }
+  #views { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; margin-bottom: 1.1rem; }
+  #views a { display: grid; place-items: center; text-align: center; font-size: .88rem; line-height: 1.25; }
+  #night-form { gap: .45rem .7rem; margin: .9rem 0; }
+  #night-form input, #night-form button { height: 2.55rem; font-size: .92rem; }
+  #night-form input { margin-top: .1rem; }
+  .night-heading { padding-top: .85rem; }
+  #night-range { font-size: 1.22rem; line-height: 1.25; }
+  #night-snapshot { margin-top: .2rem; font-size: .8rem; }
+  .night-coverage { margin: .75rem 0; padding: .55rem .7rem; font-size: .85rem; }
+  #night-counts { margin-top: .8rem; }
   .summary, .fields { grid-template-columns: 1fr; }
   .section-title { align-items: flex-start; flex-wrap: wrap; gap: .65rem; }
   .summary { margin-top: 1rem; }

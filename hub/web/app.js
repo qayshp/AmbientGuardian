@@ -54,20 +54,25 @@ function ago(seconds) {
 }
 function show(section) {
   if (section !== "timeline") closePreview();
-  for (const id of ["pair", "overview", "timeline", "settings"]) el(id).hidden = id !== section;
+  clearNight();
+  for (const id of ["pair", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
   el("lock").hidden = section === "pair";
-  el("views").hidden = section !== "timeline" && section !== "overview";
+  el("views").hidden = section === "pair" || section === "settings";
   for (const link of el("views").querySelectorAll("a")) {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  document.title = (section === "timeline" ? "Event timeline" : section === "settings" ? "Device settings" : "Room overview") + " · AmbientGuardian";
+  document.title = (section === "overnight" ? "Overnight activity" : section === "timeline" ? "Event timeline" :
+    section === "settings" ? "Device settings" : "Room overview") + " · AmbientGuardian";
   window.scrollTo(0, 0);
 }
 function showRoute() {
   clearPage();
   if (location.hash === "#settings") { edit(); return; }
-  show(location.hash === "#timeline" ? "timeline" : "overview");
+  if (location.hash === "#overnight") {
+    show("overnight");
+    loadNight();
+  } else show(location.hash === "#timeline" ? "timeline" : "overview");
   render();
 }
 window.addEventListener("hashchange", () => { if (latest) showRoute(); });
@@ -81,6 +86,7 @@ function reset() {
   text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
+  el("night-form").reset();
   el("key").value = "";
   el("key-file").value = "";
   for (const id of ["location","last-room","last-time","elapsed","explanation","sources","mode","editor","room-editor","merge-summary","notice","pair-message","passkey-message"]) text(id, "");
@@ -323,6 +329,155 @@ for (const id of ["timeline-room", "timeline-type", "individual-sightings"]) el(
 el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage(page.next_cursor); });
 el("newer").addEventListener("click", () => loadPage(null, true));
 el("retry-events").addEventListener("click", () => { if (pageError) loadPage(pageError.before, pageError.jumpToNewest); });
+// A report is a local-time snapshot. It never uses the grouped timeline or loads stills.
+const nightSignals = [
+  ["Person detections", ["person_detected"]],
+  ["Motion", ["motion_in_view", "doorway_motion"]],
+  ["Brightened", ["view_brighter"]],
+  ["Dimmed", ["view_darker"]]
+];
+const nightClock = new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+});
+let nightVersion = 0, nightExpiry;
+function clearNight() {
+  ++nightVersion;
+  clearTimeout(nightExpiry);
+  for (const id of ["night-counts", "night-rooms", "night-range", "night-snapshot", "night-empty", "night-status"]) {
+    el(id).replaceChildren();
+  }
+  el("night-all").onclick = null;
+  el("night-breakdown").textContent = "By room";
+  el("night-report").hidden = true;
+}
+function localDate(date) {
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+}
+function nightWindow() {
+  const today = new Date();
+  const date = el("night-date"), from = el("night-from").value, to = el("night-to").value;
+  date.max = localDate(today);
+  if (!date.value) {
+    if (new Date(date.max + "T" + from) > today) today.setDate(today.getDate() - 1);
+    date.value = localDate(today);
+  }
+  if (!from || !to || from === to) throw new Error("Choose different start and end times.");
+  // Construct each boundary in local civil time so a clock change alters the elapsed interval.
+  const last = new Date(date.value + "T12:00");
+  if (to < from) last.setDate(last.getDate() + 1);
+  function boundary(day, time) {
+    const d = new Date(day + "T" + time);
+    if (!Number.isFinite(+d) || localDate(d) !== day || d.getHours() * 60 + d.getMinutes() !==
+        Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))) {
+      throw new Error("That local time doesn't exist. Choose a different time.");
+    }
+    return d;
+  }
+  const start = boundary(date.value, from), end = boundary(localDate(last), to);
+  if (start > new Date()) throw new Error("Choose a window that has already started.");
+  return {start, end};
+}
+function nightRoom(rows) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.append(element("strong", rows[0].room_label),
+    element("span", rows.length.toLocaleString() + (rows.length === 1 ? " record" : " records"), "night-number"));
+  const times = (rows.length > 1 ? "First " : "") + nightClock.format(new Date(rows[0].at)) +
+    (rows.length > 1 ? " · Last " + nightClock.format(new Date(rows.at(-1).at)) : "");
+  summary.append(element("span", times, "sub"));
+  const list = document.createElement("ol");
+  const more = element("button", "Show more records");
+  more.type = "button";
+  let offset = 0;
+  function appendRecords() {
+    for (const row of rows.slice(offset, offset + 50)) {
+      const line = document.createElement("li");
+      const when = element("time", dateFormat.format(new Date(row.at)));
+      when.dateTime = row.at;
+      line.append(when, element("strong", eventName(row)), element("span", row.device_label, "sub"));
+      list.append(line);
+      ++offset;
+    }
+    more.hidden = offset === rows.length;
+    if (!more.hidden) more.textContent = "Show more records (" + (rows.length - offset).toLocaleString() + " left)";
+  }
+  details.addEventListener("toggle", () => { if (details.open && !offset) appendRecords(); });
+  more.onclick = appendRecords;
+  details.append(summary, list, more);
+  return details;
+}
+function showNight(data, start, end) {
+  const rows = data.events, now = data.as_of_ms;
+  const caveats = [now < end ? "In progress" : "Updated", dateFormat.format(now)];
+  if (!data.history.persistent) caveats.push("This session only");
+  else if (+start < now - data.history.retention_days * 86400000) caveats.push("Outside retention for part or all of this window");
+  if (data.history.status === "degraded" || data.history.unsaved_dropped) caveats.push("History incomplete");
+  text("night-range", nightClock.format(start) + " – " + nightClock.format(end));
+  text("night-snapshot", caveats.join(" · "));
+  let selected = null;
+  const buttons = nightSignals.map(([title, types], index) => {
+    const count = rows.filter(row => types.includes(row.type)).length;
+    const button = element("button", "");
+    button.type = "button";
+    button.append(element("span", title), element("strong", count.toLocaleString()));
+    button.onclick = () => filter(selected === index ? null : index);
+    return button;
+  });
+  function filter(index) {
+    selected = index;
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(index === i)));
+    const rooms = new Map();
+    for (const row of rows) {
+      if (index !== null && !nightSignals[index][1].includes(row.type)) continue;
+      if (!rooms.has(row.room_id)) rooms.set(row.room_id, []);
+      rooms.get(row.room_id).push(row);
+    }
+    el("night-all").hidden = index === null;
+    text("night-breakdown", index === null ? "By room" : nightSignals[index][0] + " by room");
+    text("night-empty", rooms.size ? "" : rows.length ? "No records for this signal." :
+      "No retained records for this window. Activity may have gone unobserved.");
+    el("night-rooms").replaceChildren(...Array.from(rooms.values(), nightRoom));
+  }
+  el("night-all").onclick = () => filter(null);
+  el("night-counts").replaceChildren(...buttons);
+  filter(null);
+  text("night-status", "");
+  el("night-report").hidden = false;
+  if (rows.length && data.history.persistent) {
+    const left = Date.parse(rows[0].at) + data.history.retention_days * 86400000 - now;
+    nightExpiry = setTimeout(() => {
+      clearNight();
+      text("night-status", "Some records have expired. Show the report again to update it.");
+    }, Math.max(0, left));
+  }
+}
+async function loadNight() {
+  clearNight();
+  const version = nightVersion;
+  let range;
+  try { range = nightWindow(); }
+  catch (error) { text("night-status", error.message); return; }
+  const {start, end} = range;
+  text("night-status", "Reading saved records…");
+  try {
+    const data = await request("/api/overnight?" + new URLSearchParams({start: +start, end: +end}));
+    if (version !== nightVersion) return;
+    if (data.settings_version !== latest.settings_version) {
+      text("night-status", "Room settings changed. Show the report again to refresh.");
+      return;
+    }
+    showNight(data, start, end);
+  } catch (error) {
+    if (version !== nightVersion) return;
+    if ([401, 403].includes(error.status)) { reset(); return; }
+    text("night-status", error.status === 422 ? "Too many records. Choose a shorter window." :
+      "Couldn't read the history. Check the connection and try again.");
+  }
+}
+el("night-form").addEventListener("input", clearNight);
+el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
+el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
+
 function render() {
   if (!latest) return;
   const issue = latest.history?.status === "degraded" ? latest.history.message || "The local event archive needs attention." : "";
@@ -374,7 +529,7 @@ function render() {
 }
 async function request(path, method = "GET", body, image = false, pairingKey) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2200);
+  const timeout = setTimeout(() => controller.abort(), path.startsWith("/api/overnight?") ? 12000 : 2200);
   try {
     const headers = {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;
@@ -413,6 +568,7 @@ async function poll(id) {
     if (roomsMerged) clearPage();
     if (accessChanged || archiveRecovered) pageAnchor = null;
     if (settingsChanged || archiveRecovered) {
+      if (!el("overnight").hidden) loadNight();
       if (settingsChanged) closePreview();
       if (!el("settings").hidden) {
         for (const checkbox of el("editor").querySelectorAll('input[name="event_images"]')) {

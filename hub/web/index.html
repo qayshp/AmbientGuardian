@@ -27,6 +27,7 @@
     <nav id="views" aria-label="Dashboard views" hidden>
       <a href="#overview">Room overview</a>
       <a href="#timeline">Event timeline</a>
+      <a href="#overnight">Overnight activity</a>
     </nav>
     <p id="history-issue" role="status" hidden></p>
     <section id="overview" hidden>
@@ -67,6 +68,31 @@
         <button type="button" id="older" hidden>Load older events</button>
         <button type="button" id="retry-events" hidden>Retry timeline</button>
         <p id="timeline-message" role="status" hidden></p>
+      </div>
+    </section>
+    <section id="overnight" aria-labelledby="night-title" hidden>
+      <h1 id="night-title">Overnight activity</h1>
+      <form id="night-form">
+        <label>Starting date<input id="night-date" type="date" required></label>
+        <label>From<input id="night-from" type="time" value="22:00" required></label>
+        <label>Until<input id="night-to" type="time" value="07:00" required></label>
+        <button class="primary" type="submit">Show report</button>
+      </form>
+      <p id="night-status" role="status"></p>
+      <div id="night-report" hidden>
+        <div class="night-heading">
+          <h2 id="night-range"></h2>
+          <p id="night-snapshot" class="sub"></p>
+        </div>
+        <p class="night-coverage"><strong>Coverage unknown.</strong> The history doesn’t show when each camera had a usable view. Gaps can hide activity.</p>
+        <div id="night-counts" role="group" aria-label="Filter records by signal"></div>
+        <p class="sub">Select a signal to filter records. One person can appear repeatedly. Motion and light changes can have other causes.</p>
+        <div class="section-title">
+          <h2 id="night-breakdown">By room</h2>
+          <button type="button" id="night-all" hidden>Show all signals</button>
+        </div>
+        <p id="night-empty" role="status"></p>
+        <div id="night-rooms"></div>
       </div>
     </section>
     <section id="settings" hidden>

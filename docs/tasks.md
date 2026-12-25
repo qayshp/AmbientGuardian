@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | Clock recovery | [DEV-1](https://github.com/qayshp/AmbientGuardian/issues/6) | [SPIKE-1](https://github.com/qayshp/AmbientGuardian/issues/11) and [SPIKE-2](https://github.com/qayshp/AmbientGuardian/issues/12) separately | Review both results before changing recovery behavior. Physical acceptance remains with #4. |
 | Orientation | [DEV-2](https://github.com/qayshp/AmbientGuardian/issues/7) | Later compare two layouts, long labels, glare and night comfort | Preserve ICU. Choose layout with user feedback before changing defaults. |
-| Morning report | [DEV-3](https://github.com/qayshp/AmbientGuardian/issues/8), [DEV-4](https://github.com/qayshp/AmbientGuardian/issues/9) and [DEV-5](https://github.com/qayshp/AmbientGuardian/issues/10) use independent test inputs | [SPIKE-3](https://github.com/qayshp/AmbientGuardian/issues/13) | Show [DEV-5](https://github.com/qayshp/AmbientGuardian/issues/10) first. Review [SPIKE-3](https://github.com/qayshp/AmbientGuardian/issues/13) before recording coverage. Use [DEV-3](https://github.com/qayshp/AmbientGuardian/issues/8) to check [DEV-4](https://github.com/qayshp/AmbientGuardian/issues/9) and a later episode builder. |
+| Morning report | [DEV-3](https://github.com/qayshp/AmbientGuardian/issues/8) and [DEV-4](https://github.com/qayshp/AmbientGuardian/issues/9) use independent synthetic inputs | [SPIKE-3](https://github.com/qayshp/AmbientGuardian/issues/13) | [Overnight activity](../hub/README.md#overnight-activity) uses the DEV-5 helper. Review SPIKE-3 before recording coverage. Use DEV-3 to check DEV-4 and a later episode builder. |
 
 ## How to assign one task
 
@@ -61,6 +61,8 @@ Add a pure Python helper in a new hub module and focused tests. Input is an expl
 **Limits.** Do not derive validity from frame cadence, fill missing spans from another capability, choose comparison thresholds, or touch storage. A gap means no supplied usable span. Its cause is unknown unless supplied.
 
 ### DEV-5 · Show what legacy sightings can support without estimating trips
+
+Implemented in [night.py](../hub/night.py) with [synthetic tests](../tests/test_night.py). The limits below scope that pure helper. The separate [API and dashboard integration](../tests/test_overnight_api.py) now uses it for an on-demand summary.
 
 [Issue #10](https://github.com/qayshp/AmbientGuardian/issues/10) · AC-05, AC-07, RP-01 · [#1](https://github.com/qayshp/AmbientGuardian/issues/1) and [#2](https://github.com/qayshp/AmbientGuardian/issues/2)
 

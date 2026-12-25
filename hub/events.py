@@ -17,6 +17,7 @@ MAX_EVENTS = 100
 MAX_IMAGE_BYTES = 16 * 1024 * 1024
 MAX_SCENE_AGE = 10.
 SIGHTING_GAP_MS = 120_000
+MAX_WINDOW_EVENTS = 50_000
 DIRECTIONS = {"left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top"}
 KINDS = {"brightened": "view_brighter", "dimmed": "view_darker", "movement": "motion_in_view",
          **dict.fromkeys(DIRECTIONS, "doorway_motion")}
@@ -57,6 +58,10 @@ class Event:
     evidence: tuple | None
     attempted: bool = False
     archived: bool = False
+
+
+class WindowTooLarge(ValueError):
+    """An activity report must never silently omit events."""
 
 
 class Timeline:
@@ -240,6 +245,30 @@ class Timeline:
 
     def snapshot(self, now):
         return self.page(now, include_rooms=False)["events"]
+
+    def window(self, now, start_ms, end_ms):
+        """Snapshot retained metadata in [start, end) without running storage maintenance."""
+        cutoff = start_ms - 1
+        rows = {}
+        if self.archive:
+            # records() excludes its lower bound. An empty ID sorts before
+            # every real ID so the upper millisecond is excluded in full.
+            cutoff = max(cutoff, History.cutoff())
+            for ms, key, kind, source, label, room, direction, _, _ in self.archive.records(
+                    cutoff, (end_ms, ""), None, None, limit=MAX_WINDOW_EVENTS + 1, check_images=False):
+                rows[key] = ms, kind, source, label, room, direction
+        for key, event in self.events.items():
+            if event.archived or now - event.time >= TTL:
+                continue
+            data = event.data
+            ms = millis(data["at"])
+            if cutoff < ms < end_ms:
+                rows[key] = ms, data["type"], data["source_id"], data["label"], data["room"], data["direction"]
+        if len(rows) > MAX_WINDOW_EVENTS:
+            raise WindowTooLarge
+        # Format and sort the detached rows after releasing the observation lock.
+        return (dict(id=key, at=iso(ms), type=kind, source_id=source, label=label, room=room, direction=direction)
+                for key, (ms, kind, source, label, room, direction) in rows.items())
 
     def page(self, now, before=None, room=None, kind=None, *, include_rooms=True, grouped=False, room_aliases=None):
         self.expire(now)
