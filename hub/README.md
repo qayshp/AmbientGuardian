@@ -50,11 +50,19 @@ Localized movement and sustained brightening or dimming of the view each keep th
 
 The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
 
+### Sample quality
+
+In **Room overview** expand **Sample quality since startup**. Each enabled device has separate counts for settled checks, usable person results, valid motion and light replies and missed deadlines. Low contrast can make person detection unusable while a scene reply is valid. A usable negative counts as a person result. A retry can consume a check without returning either result.
+
+These counts live in memory, reset on hub restart or a device settings change, and exclude checks still in flight. A settings change can interrupt a pending check on another device. A frame that might predate a move or re-enable cannot establish presence in the new assignment. The counters do not measure elapsed coverage. See [measurement and limitations](../docs/coverage.md).
+
 ### Overnight activity
 
 Unlock the dashboard and select **Overnight activity** (`#overnight`). It opens the most recently started 10 PM–7 AM window, dated by its **starting day** in the browser's time zone. For another night, change the date or hours and select **Show report**. An earlier end time means the next day. The start is included and the end excluded. Clock changes can make a night shorter or longer. Repeated local boundary times use the first occurrence. Choose another time if a boundary falls in a skipped hour.
 
 Select a signal to see matching rooms. Expand a room to inspect times, device labels and any recorded doorway direction. Each total counts individual records, including repeated person detections. Motion includes ordinary and doorway movement. A brightness change can have several causes. These records cannot identify who moved, who touched a switch, how often someone got up, or whether someone slept.
+
+Under **Group records**, switch from rooms to local clock hours or to records near each other in time. Repeated hours with different UTC offsets stay separate. A new time group starts when the gap between consecutive **selected** records exceeds two or five minutes, whichever you choose. Filtering can therefore change the groups. A chain can last hours. Expand it to inspect individual records and switch to clock hours for a smaller view. The gaps are browsing choices only. A group has no associated person, trip count or known occupancy duration.
 
 The report is an on-demand snapshot through the displayed update time. Select **Show report** again to refresh it. It reads [retained metadata](../protocol/README.md#dashboard-history) without requesting stills or storing another report. A session-only demo has a short history. Storage limits and the rolling retention cutoff apply. **Coverage unknown** means the archive has no reliable intervals of usable observation. An empty report cannot establish inactivity. There is no scheduled delivery.
 

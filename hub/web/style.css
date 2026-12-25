@@ -101,8 +101,14 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #night-counts strong { display: block; margin-top: .4rem; font-size: 2.25rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 #night-counts button[aria-pressed=true] { background: #10483c; color: white; border-color: #10483c; }
 #night-report .section-title { margin: 1.7rem 0 .8rem; min-height: 2.7rem; }
-#night-rooms details { background: white; border: 1px solid var(--line); border-radius: .5rem; margin: .65rem 0; overflow-wrap: anywhere; }
-#night-rooms summary { cursor: pointer; padding: .85rem 1rem; color: var(--teal); }
+#night-group { margin: .3rem 0 .65rem .25rem; padding: .5rem; color: var(--teal); background: white; border: 1px solid #7c928a; border-radius: .35rem; }
+#night-group-note:not(:empty) { margin-bottom: 1rem; }
+#night-rooms details, #check-panel { background: white; border: 1px solid var(--line); border-radius: .5rem; margin: .65rem 0; overflow-wrap: anywhere; }
+#night-rooms summary, #check-panel summary { cursor: pointer; padding: .85rem 1rem; color: var(--teal); }
+#check-panel summary { font-weight: 650; }
+#check-panel p, #checks > div { padding: 0 1rem .8rem; }
+#check-status:empty { display: none; }
+#checks > div { border-top: 1px solid var(--line); padding-top: .8rem; }
 #night-rooms summary .sub { margin: .15rem 0 0 1.25rem; }
 #night-rooms ol { margin: 0; padding: 0; }
 #night-rooms li { list-style: none; display: grid; grid-template-columns: 1.2fr 1fr .75fr; align-items: baseline; padding: .7rem 1rem; border-top: 1px solid var(--line); gap: .5rem; font-size: .93rem; }

@@ -1,0 +1,53 @@
+# What can count as usable coverage?
+
+[SPIKE-3 / #13](https://github.com/qayshp/AmbientGuardian/issues/13) · December 25, 2026 · Source review at [d14ea42](https://github.com/qayshp/AmbientGuardian/commit/d14ea428e2a21189e504fad1fc7d3aa102fadead) and synthetic cases. No field validation.
+
+**Keep historical coverage unknown.** A successful sample answers a particular question about one view at one instant. The time until the next sample may include activity that went unseen. Neither an onset count nor a heartbeat establishes occupancy.
+
+## Evidence and proposed capture point
+
+| Path at the reviewed revision | What survives |
+| --- | --- |
+| [Dashboard.poll and sample](../hub/dashboard.py) | One in-flight request per source. Busy workers miss a round. Backoff can settle a round without a request. A stalled scheduler can skip ticks entirely. |
+| [Camera._sample](../hub/core.py) and [frame timing](../protocol/README.md) | Session, sequence, receipt time, capture clock, basis and an upper age bound through processing. A fresh scene journal can survive a failed person inference. |
+| [RoomState.begin_round and observe](../hub/rooms.py) | The hub checks assignment generation, pending round, advancing capture and freshness. Results from an obsolete assignment or round cannot update it. |
+| [Timeline.observe](../hub/events.py) and [History](../hub/history.py) | Selected positive onsets and scene changes reach history. There is no complete stream of negatives, failures or loss intervals to reconstruct later. |
+
+**Proposed capture point.** Measure once per enabled source and scheduled slot at the room-state decision, before timeline filtering. Settle expired pending work at the round boundary. Keep skipped scheduler time separate.
+
+**Implemented diagnostics beyond the reviewed baseline.** In [sample quality](../hub/README.md#sample-quality), `GET /api/state` includes `sample_checks` keyed by enabled source ID. Counters live in memory. They reset on source settings changes or hub restart. There is no history backfill.
+
+- `total` counts settled scheduler slots. A worker still busy at the next round misses the old slot and cannot begin the new one. Both slots count as `missed`. A retry that reports no reading settles a slot without adding a deadline miss. Skipped scheduler time never creates slots.
+- `person_usable` counts fresh positive and negative results. `scene_received` counts valid scene replies from advancing fresh frames independently. A sample can increment both. Neither proves continuous monitoring or journal completeness.
+- `interrupted` counts pending checks canceled on an unchanged source when settings invalidate a round. Changed sources begin new counters. A frame whose age bound reaches before a move or re-enable cannot credit the new placement. [Regression tests](../tests/test_rooms.py)
+
+For a future [record](AmbientGuardian-Product-Handoff.md#proposed-minimum-data-contract), keep the observing source ID, capability, room ID, placement version and effective time, assignment generation, hub run and slot, source session and sequence or event ID. Distinguish observer, inference provider and hub roles. Include the model or adapter revision, sampled cadence or event-only contract, observed time and basis, receipt UTC, hub monotonic time, uncertainty, per-capability usability and loss reason. Preserve placement across renames. Split on moves and never assign an earlier capture to a new placement.
+
+## Synthetic decisions
+
+| Input | Conservative result |
+| --- | --- |
+| Fresh, advancing, usable negative | Credit one person sample. Only that frame lacked a detection. |
+| Low contrast and a valid brightening entry | Person unknown. Preserve eligible scene evidence. A valid empty journal also counts as a reply, without proving a quiet interval. |
+| Busy worker, retry or missed deadline | No successful sample. Distinguish backoff from a missed deadline and discard a superseded reply. |
+| Stop or consent withdrawn | End eligibility immediately. Record intentional Stop only with explicit evidence. A lost connection alone leaves the cause unknown. |
+| Hub outage or queue loss | Leave a gap unless an authorized source can replay verifiable evidence. A frame-only source cannot backfill it. |
+| Wall clock jump or incompatible source clocks | Compare monotonic times only within one clock generation. Flag uncertain UTC placement. Image delivery may exclude earlier buffering. |
+| Late duplicate | Deduplicate by source, session and occurrence ID. A verified new late result may revise history at observation time without refreshing current presence. |
+| Restart or source move | Begin a new generation. Reject earlier in-flight results and never bridge the boundary by default. |
+
+## When to report elapsed time
+
+Prefer point counts for sampled cameras. Consider bounded validity between neighboring samples only after a capability-specific validation study. For event-only sensors, require explicit validity or an independently tested heartbeat and loss contract. An asserted occupancy interval describes a reading. It cannot certify the sensor's availability outside that interval.
+
+Feed only justified half-open spans to [measure_coverage](../hub/coverage.py) per source and capability, splitting windows by placement and generation first. Omit a key when availability is unknown. Supply an empty list only for explicitly zero usable time. Preserve unknown reasons separately. Never borrow coverage from another room or signal.
+
+**Before persistence**, agree on consent and Stop behavior, eligible denominators, maximum validity, time uncertainty, replay and correction limits, retention and deletion. Avoid storing images or identity for coverage. Next, replay a scheduler outage across a restart with explicit loss reasons and check that no elapsed coverage is invented.
+
+## Activity grouping
+
+The [overnight page](../hub/README.md#overnight-activity) groups by room, hour or time proximity. It preserves individual records and never feeds those display groups into a trip estimate.
+
+[Experimental candidates](../hub/episodes.py) are separate. A caller supplies a single route, destination source roles, explicit coverage, ambiguity flags and timing limits. Two route sightings must bracket destination evidence. Require uninterrupted usable spans on each participating source and capability through the return. Reject conflicts, unknown coverage and missing returns. Motion and lighting alone cannot create a candidate. An occupancy interval remains separate from the elapsed time between sightings. Counts use starts in the selected half-open window. Use the same surrounding evidence and coverage for adjacent windows to distinguish an overlap from another start.
+
+The [worked night](../tests/fixtures/overnight/README.md) has 510 of 540 usable hall minutes, two candidates 114 minutes apart, and an isolated hall sighting. The [test](../tests/test_episodes.py) uses a 20-minute maximum span and five-minute link limit for that example only. Removing one return drops the associated passage interval and retains the six-minute occupancy reading. These examples do not validate a household layout, establish identity or choose operational thresholds. The algorithm does not resolve multiple people, direction, reversals or overlapping camera views automatically. Validate against independent marks before use with real observations.

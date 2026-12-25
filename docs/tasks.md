@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | Clock recovery | [DEV-1](https://github.com/qayshp/AmbientGuardian/issues/6) | [SPIKE-1](https://github.com/qayshp/AmbientGuardian/issues/11) and [SPIKE-2](https://github.com/qayshp/AmbientGuardian/issues/12) separately | Review both results before changing recovery behavior. Physical acceptance remains with #4. |
 | Orientation | [DEV-2](https://github.com/qayshp/AmbientGuardian/issues/7) | Later compare two layouts, long labels, glare and night comfort | Preserve ICU. Choose layout with user feedback before changing defaults. |
-| Morning report | [DEV-3](https://github.com/qayshp/AmbientGuardian/issues/8) and [DEV-4](https://github.com/qayshp/AmbientGuardian/issues/9) use independent synthetic inputs | [SPIKE-3](https://github.com/qayshp/AmbientGuardian/issues/13) | [Overnight activity](../hub/README.md#overnight-activity) uses the DEV-5 helper. Review SPIKE-3 before recording coverage. Use DEV-3 to check DEV-4 and a later episode builder. |
+| Morning report | [Worked night](../tests/fixtures/overnight/README.md), [coverage](../hub/coverage.py) and [legacy display](../hub/night.py) implemented | [SPIKE-3 findings](coverage.md) | Review measurement assumptions before storing intervals. Test the [experimental grouper](../hub/episodes.py) with unknown and conflicting evidence before any field comparison. |
 
 ## How to assign one task
 
