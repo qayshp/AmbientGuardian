@@ -42,6 +42,9 @@ td { border-top: 1px solid var(--line); }
 .status { font-weight: 620; }
 .status::before { content: ""; display: inline-block; width: .52rem; height: .52rem; border-radius: 50%; background: #687970; margin-right: .45rem; }
 .positive::before { background: #1b7763; } .unknown::before { background: #a26812; }
+.sample-gap, .sample-return { display: block; margin-top: .4rem; padding: .4rem .6rem; border-radius: .35rem; font-size: .87rem; line-height: 1.35; }
+.sample-gap { color: #623b09; background: #fff1d1; }
+.sample-return { color: #164e41; background: #e1f2ed; }
 .pair { max-width: 35rem; }
 .pair p, #settings > p { margin: 1rem 0; }
 form label { display: block; font-weight: 650; }

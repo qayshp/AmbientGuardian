@@ -52,6 +52,8 @@ The demo moves a colored rectangle across the public Chelsea cat photograph and 
 
 ### Sample quality
 
+**Room overview** flags a [sample gap](../docs/coverage.md#source-interruptions) after three consecutive checks with neither a usable person result nor a valid scene reply. The device row shows the last usable reply and retry delay when known. For one minute after the first usable reply, it shows the previous gap length. Expand **Sample quality since startup** to see the longest run, skipped retries and how many gaps have ended. A scene-only recovery can leave person evidence unknown. Leave an unavailable device in the roster.
+
 In **Room overview** expand **Sample quality since startup**. Each enabled device has separate counts for settled checks, usable person results, valid motion and light replies and missed deadlines. Low contrast can make person detection unusable while a scene reply is valid. A usable negative counts as a person result. A retry can consume a check without returning either result.
 
 These counts live in memory, reset on hub restart or a device settings change, and exclude checks still in flight. A settings change can interrupt a pending check on another device. A frame that might predate a move or re-enable cannot establish presence in the new assignment. The counters do not measure elapsed coverage. See [measurement and limitations](../docs/coverage.md).

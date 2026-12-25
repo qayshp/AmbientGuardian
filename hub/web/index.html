@@ -41,6 +41,7 @@
       <details id="check-panel" hidden>
         <summary>Sample quality since startup</summary>
         <p class="sub">Each scheduled check can return a usable person result, a motion and light reply, both or neither. Counts reset on restart or device settings changes. They cannot measure how many minutes a room was visible.</p>
+        <p class="sub">A gap starts after three checks with neither result. It ends with the next usable reply, even if only motion and light are reporting. A gap alone cannot tell us why a camera stopped reporting.</p>
         <p id="check-status" role="status"></p>
         <div id="checks"></div>
       </details>
