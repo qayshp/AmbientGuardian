@@ -65,6 +65,8 @@ The paired dashboard combines camera observations with private room assignments.
 
 Resolve each event's stored room ID through `room_aliases` before looking up its current name. Filters include merged room IDs. A move affects future observations only. Use the stable source ID for the device's current label. Grouping changes presentation without rewriting the archive. [Dashboard operation and retention](../hub/README.md#local-room-dashboard)
 
+When [automatic reports](../hub/README.md#automatic-morning-reports) are enabled, authenticated `GET /api/state` includes `morning_reports` with a status (`starting`, `ready`, `catching_up`, `too_large` or `error`) and `mornings` newest first. Otherwise the field is null. `GET /api/mornings/YYYY-MM-DD.txt` returns the exact saved UTF-8 file for that ending morning under the same viewer authorization and no-store policy. Disabled, missing, expired or altered files return 404. No client-selected filesystem path, image or credential is included.
+
 The archive exposes detection onsets and scene changes. Missing rows cannot distinguish quiet time from a failed source. Group counts cannot support outing counts. [Future observation and coverage records](../docs/AmbientGuardian-Product-Handoff.md#proposed-minimum-data-contract) are design proposals. No v1 guarantee of replay, availability intervals, sustained presence, episode ends or report delivery exists.
 
 Zones, floor posture, transition events and caregiver notifications need additional evidence. [Room dashboard and caregiver review](../docs/architecture.md#room-dashboard-and-caregiver-review)

@@ -31,6 +31,12 @@ For a future opt-in household pilot, choose each room and feature separately. A 
 
 Agree on the rooms, access and image retention before enabling a household timeline. Use a directory accessible only to the hub operator, outside the repository and shared or synced folders. The SQLite file can be read directly by accounts with filesystem access. The viewer key protects access through the dashboard. External notices would also need explicit recipients and a choice of delivery method.
 
+## Morning snapshots
+
+[Automatic morning reports](../hub/README.md#automatic-morning-reports) require explicit opt-in. Plain text includes times, room names and grouped observations. Keep the index and files in the private archive directory, outside source control and cloud sync. They inherit host storage protection. No images, audio, identifying device fields, credentials or automatic external delivery. Room names can still be sensitive. Every paired viewer can read these reports.
+
+While enabled, the host checks at startup and periodically, expiring managed reports when their first window boundary reaches the 15-day cutoff. Downloads check expiry independently. Stopping the hub or disabling export stops on-disk rotation. An operator must review leftover files when retiring the host, changing retention or removing consent. Downloaded copies, backups and manually modified files need their own deletion plan. Locking the dashboard cannot retract a copy.
+
 ## Future access and retention
 
 [Product goals PV-01–05 and IN-01–02](AmbientGuardian-Product-Handoff.md#7-privacy-and-incident-review) do not expand pilot permissions. Keep reporting useful without photographs. Use non-imaging sensing inside bathrooms. Treat room histories, derived estimates, caregiver notes and exports as sensitive. A future testing mode needs visible status and automatic expiry.

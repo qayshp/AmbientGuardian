@@ -14,6 +14,8 @@ The [product handoff](AmbientGuardian-Product-Handoff.md) defines outcomes and s
 
 ## Product sequence
 
+The [local morning export](../hub/README.md#automatic-morning-reports) adds automatic text preservation to the morning workstream. Verify a new dated file after an unattended night and missed windows after restart. Treat remote delivery as a separate decision about recipients, consent, failure handling and retention.
+
 These three workstreams reflect the agreed priorities. The [later sequence and exit evidence](AmbientGuardian-Product-Handoff.md#10-delivery-plan) are proposals. Move a capability forward only on evidence for that use. Keep feature maturity, current source coverage and confidence in an interpretation distinct.
 
 | Outcome | Dependency and acceptance |

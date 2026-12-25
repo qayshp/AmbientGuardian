@@ -277,6 +277,10 @@ class RoomState:
             rows = self._timeline.window(time.monotonic(), start_ms, min(end_ms, as_of_ms + 1))
             return rows, self._timeline.health(), as_of_ms
 
+    def report_scope(self):
+        with self._lock:
+            return self._timeline.archive.report_scope()
+
     def close(self):
         with self._lock:
             self._timeline.close()

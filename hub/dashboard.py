@@ -25,6 +25,7 @@ from .guardianhub import detector_for
 from .history import ArchiveSettingsError, unique_fields
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
+from .report_store import MorningReports
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
 
@@ -172,7 +173,7 @@ class VersionConflict(Exception):
 
 
 class Dashboard:
-    def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=()):
+    def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=(), morning_reports=False):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
@@ -182,6 +183,8 @@ class Dashboard:
         self.retries = {}
         self.bindings = {name: token for name, _, token in sources if isinstance(token, Binding)}
         self.persistent = history_path is not None
+        if morning_reports and not self.persistent:
+            raise ValueError("Automatic morning reports require a persistent archive.")
         if self.persistent:
             history_path = private_path(history_path)
         if confirmed_removals and (not self.persistent or not history_path.is_file()):
@@ -212,6 +215,7 @@ class Dashboard:
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals)
+        self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
         for room in self.state.event_page()["rooms"]:
@@ -227,6 +231,7 @@ class Dashboard:
     def snapshot(self):
         with self.lock:
             return {**self.state.snapshot(), "rooms": dict(self.rooms), "demo": self.demo,
+                    "morning_reports": self.reports.status() if self.reports else None,
                     "room_aliases": dict(self.room_aliases),
                     "settings_version": self.version}
 
@@ -371,6 +376,17 @@ class Dashboard:
                 self.state.attach_evidence(key, reference, image)
 
     def poll(self, stop):
+        if self.reports is None:
+            return self._sample_loop(stop)
+        writer = threading.Thread(target=self.reports.run, args=(self.overnight, stop), daemon=True)
+        writer.start()
+        try:
+            self._sample_loop(stop)
+        finally:
+            stop.set()
+            writer.join(timeout=1)
+
+    def _sample_loop(self, stop):
         # A common round is used for room inference. Each camera has at most one
         # in-flight request, and a slow source cannot hold back the next round.
         cameras, workers = {}, {}
@@ -515,6 +531,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.session_status()
         elif self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
+        elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})\.txt", self.path):
+            reports = self.server.dashboard.reports
+            data = reports.download(match[1]) if reports else None
+            if data is None:
+                self.json_reply(404, {"error": "Saved morning report unavailable."})
+            else:
+                self.reply(200, data, "text/plain; charset=utf-8")
         elif self.path.partition("?")[0] == "/api/overnight":
             try:
                 params = dict(parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=2,
@@ -701,6 +724,8 @@ def main():
     parser.add_argument("--settings", type=Path, help="private source display settings file")
     parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
     parser.add_argument("--history", type=Path, help="private 15-day SQLite archive (configured cameras default to the settings directory)")
+    parser.add_argument("--morning-reports", action="store_true",
+                        help="save private text summaries beside persistent history after 07:00 host time")
     parser.add_argument("--confirm-remove-source", action="append", default=[], metavar="ID",
                         help="retire this omitted ID and permanently delete its stills, retaining event metadata")
     parser.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
@@ -733,7 +758,7 @@ def main():
             # Reserve the port before applying any irreversible consent change.
             # No requests are processed until setup is complete.
             server = stack.enter_context(DashboardServer(args.port, None, token, passkeys_path=passkeys))
-            dashboard = Dashboard(sources, settings, args.demo, history_path=history,
+            dashboard = Dashboard(sources, settings, args.demo, history_path=history, morning_reports=args.morning_reports,
                                   confirmed_removals=args.confirm_remove_source)
             stack.callback(dashboard.state.close)
             server.dashboard = dashboard

@@ -66,6 +66,21 @@ Under **Group records**, switch from rooms to local clock hours or to records ne
 
 The report is an on-demand snapshot through the displayed update time. Select **Show report** again to refresh it. It reads [retained metadata](../protocol/README.md#dashboard-history) without requesting stills or storing another report. A session-only demo has a short history. Storage limits and the rolling retention cutoff apply. **Coverage unknown** means the archive has no reliable intervals of usable observation. An empty report cannot establish inactivity. There is no scheduled delivery.
 
+### Automatic morning reports
+
+Opt in by adding `--morning-reports` to a dashboard with persistent history, or by passing `morning_reports=True` to `Dashboard` in a supervised host. Off by default. The running dashboard checks every 30 seconds. No browser, separate scheduler, mail account or Internet connection is needed. Keep the host clock and time zone correct.
+
+- At 07:01 host time, save the previous 22:00 through 07:00 window, allowing one minute for the final sample. [Text rendering](morning.py) includes room totals, clock hours and both gap settings across all signals. Missing coverage stays unknown. The report date is the **ending morning**. Browser dates use the viewer's zone and the **starting day**.
+- First use starts with the latest completed window. [The exporter](report_store.py) catches up after downtime, newest first, one window per pass, within the archive's 15-day limit. Downtime cannot recreate missing observations. A snapshot keeps its original labels and counts. Use the on-demand view for later corrections.
+- The private sibling directory `<history-file>.reports` contains `overnight-YYYY-MM-DD.txt` and a managed index. Use a local private filesystem with hard links. Keep the folder, index and matching archive together. An unknown directory or altered file is left alone. Failed reads or writes retry without stopping collection. A fixed window above 50,000 rows requires manual review in smaller intervals.
+- [Privacy and expiry](../docs/privacy.md#morning-snapshots) also apply to downloaded copies. No external delivery is configured.
+
+Under **Overnight activity → Saved morning reports**, choose the ending morning and select **Download text**. The date control is independent of the live report below it. Downloaded files are outside automatic rotation. If the host cannot write or verify a report, the dashboard shows a warning without exposing private paths.
+
+Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with `test_report_store.py` for synthetic grouping, clock changes, recovery, access control and rotation.
+
+For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the downloaded bytes, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots.
+
 ### Offline sources
 
 Keep **all stable IDs** in the private source configuration and matching settings. Each needs its own approved endpoint and credential. A route can be unreachable when you start the dashboard. Missing credentials, failed authorization, transport errors and a camera returning 503 each leave that source **unknown**. The dashboard waits 2, 4, 8, 16 and then 30 seconds after successive failures, retrying on the next scheduled round. Healthy peers continue. Authenticated history remains available even with every source offline. Stop ends retries. The hub does not create forwards, enroll devices, start cameras or remove devices from the roster.

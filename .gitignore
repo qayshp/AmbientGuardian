@@ -9,6 +9,8 @@
 *.jsonl
 *.sqlite3
 *.sqlite3-*
+*.reports/
+overnight-????-??-??.txt
 *.mp4
 *.mjpeg
 *.pcap*

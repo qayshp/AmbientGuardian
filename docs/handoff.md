@@ -42,6 +42,8 @@ Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://
 
 ## Pick up the next task
 
+**Morning export follow-up · December 25, 2026.** [Automatic local reports](../hub/README.md#automatic-morning-reports) are opt-in. The Windows host suite passed 123 tests at `038b39c`. Synthetic Chrome checks on the follow-up exercised paired retrieval, exact bytes, filtering, paging, 320–1200 px widths and lock. Keep source and installation separate. The recorded `6fffc03` pilot has on-demand review only. After approval, enable the option in the actual supervisor's child, verify a private report against retained metadata, then confirm unattended creation after a real morning boundary. No email or push delivery.
+
 Use [Contributing](../CONTRIBUTING.md) for setup and checks. Choose one row. The [roadmap](roadmap.md) gives the agreed sequence. The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the gates.
 
 | Work | First step without hardware | What still requires an operator |

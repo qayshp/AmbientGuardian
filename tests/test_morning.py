@@ -1,0 +1,65 @@
+"""Synthetic examples only. Never read a paired household archive here."""
+from datetime import date, timezone
+import unittest
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from hub.history import iso
+from hub.morning import group_records, render, window
+
+MORNING = date(2026, 1, 4)
+START, END = window(MORNING, timezone.utc)
+
+
+def event(ms, kind="person_detected"):
+    return dict(at=iso(ms), type=kind, id="private_id", room_id="private_room",
+                room_label="Hall\n\nOrders\u202e", device_label="private_device", jpeg=b"private_image")
+
+
+def report(rows, end=END):
+    return dict(events=rows, as_of_ms=end + 1, history=dict(persistent=True, status="ok"))
+
+
+class TextTests(unittest.TestCase):
+    def test_room_signals_group_thresholds_and_no_sensitive_fields(self):
+        rows = [event(START + ms, kind) for ms, kind in [
+            (0, "motion_in_view"), (120_000, "doorway_motion"), (240_001, "view_brighter"),
+            (540_001, "view_darker"), (840_002, "person_detected")]]
+        self.assertEqual([len(x) for x in group_records(rows, 2)], [2, 1, 1, 1])
+        self.assertEqual([len(x) for x in group_records(rows, 5)], [4, 1])
+        text = render(report(rows), START, END, timezone.utc)
+        self.assertIn("5 records | 1 person detection | 2 motion events", text)
+        self.assertIn("1 brightening | 1 dimming", text)
+        self.assertIn("2 groups with a 5-minute limit", text)
+        self.assertIn("4 groups with a 2-minute limit", text)
+        self.assertIn("Hall Orders", text)
+        self.assertNotIn("\u202e", text)
+        self.assertNotIn("private_", text)
+        self.assertIn("Coverage unknown", text)
+        self.assertEqual(rows[0]["id"], "private_id")
+
+    def test_empty_is_unknown_and_storage_problem_is_visible(self):
+        snapshot = report([])
+        snapshot["history"]["status"] = "degraded"
+        text = render(snapshot, START, END, timezone.utc)
+        self.assertIn("Storage reported a problem", text)
+        self.assertIn("Activity is unknown", text)
+        self.assertNotIn("No activity", text)
+
+    def test_repeated_hour_is_distinct_and_gap_uses_elapsed_time(self):
+        try:
+            zone = ZoneInfo("America/Los_Angeles")
+        except ZoneInfoNotFoundError:
+            # On Windows the system zone can cover this case without a tzdata wheel.
+            if window(date(2026, 11, 1)) != (1793509200000, 1793545200000):
+                self.skipTest("Pacific zone data not available")
+            zone = None
+        first, last = window(date(2026, 3, 8), zone)
+        self.assertEqual(last - first, 8 * 3_600_000)
+        first, last = window(date(2026, 11, 1), zone)
+        self.assertEqual(last - first, 10 * 3_600_000)
+        repeat = first + 4 * 3_600_000
+        text = render(report([event(repeat - 60_000), event(repeat)], last), first, last, zone)
+        self.assertIn("01:00 -0700", text)
+        self.assertIn("01:00 -0800", text)
+        self.assertIn("01:59:00 -0700 - 01:00:00 -0800", text)
+        self.assertIn("Only person detections", text)
