@@ -98,7 +98,10 @@ class HistoryTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 state.configure(self.settings)
             self.assertIsNone(state.event_image(ev["id"]))
-        reopened = RoomState({}, history_path=self.path)
+        # An incomplete roster cannot stand in for the explicit revocation.
+        with self.assertRaises(ValueError):
+            RoomState({}, history_path=self.path)
+        reopened = RoomState(off, history_path=self.path)
         self.addCleanup(reopened.close)
         self.assertIsNone(reopened.event_image(ev["id"]))
         self.assertEqual(reopened.event_page()["events"][0]["room"], "A")

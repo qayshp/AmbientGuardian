@@ -7,12 +7,13 @@ import time
 import unicodedata
 
 from .events import Timeline
+from .history import ArchiveSettingsError
 
 
 MAX_AGE_S = 2.0
 
 
-def validate_settings(settings, expected_ids):
+def validate_settings(settings, expected_ids, *, persistent=False):
     """Normalize a full replacement, preserving the operator's source order."""
     ids = tuple(expected_ids)
     if not isinstance(settings, dict) or set(settings) != set(ids):
@@ -22,6 +23,8 @@ def validate_settings(settings, expected_ids):
         item = settings[source]
         if not isinstance(item, dict) or set(item) - {"event_images"} != {"label", "room", "enabled"}:
             raise ValueError("Each source needs a label, room and enabled flag.")
+        if persistent and "event_images" not in item:
+            raise ArchiveSettingsError("Restore explicit event_images consent for every source in settings.")
         if type(item["enabled"]) is not bool or type(item.get("event_images", False)) is not bool:
             raise ValueError("Enabled and event image settings must be true or false.")
         entry = {}
@@ -101,8 +104,9 @@ def _classify(row, now, cursor):
 
 class RoomState:
     """Each worker supplies its host-monotonic result time. Never compare device clocks."""
-    def __init__(self, settings, now=None, history_path=None):
-        self._settings = validate_settings(settings, settings)
+    def __init__(self, settings, now=None, history_path=None, *, confirmed_removals=()):
+        self._persistent = history_path is not None
+        self._settings = validate_settings(settings, settings, persistent=self._persistent)
         self._lock = threading.Lock()
         self._generations = dict.fromkeys(self._settings, 0)
         self._readings = {}
@@ -112,12 +116,13 @@ class RoomState:
         self._pending = set()
         self._hits = {}
         self._confirmed_room = None
-        self._timeline = Timeline(self._settings, time.monotonic() if now is None else now, history_path)
+        self._timeline = Timeline(self._settings, time.monotonic() if now is None else now, history_path,
+                                  confirmed_removals=confirmed_removals)
         self._scene_support = {}
 
     def configure(self, settings, now=None):
         with self._lock:
-            updated = validate_settings(settings, self._settings)
+            updated = validate_settings(settings, self._settings, persistent=self._persistent)
             self._timeline.prepare_settings(updated)
             if updated != self._settings:
                 self._pending.clear()
@@ -138,7 +143,7 @@ class RoomState:
     def prepare_settings(self, settings):
         """Complete a previous failed revocation before persisting a new opt-in."""
         with self._lock:
-            self._timeline.prepare_settings(validate_settings(settings, self._settings))
+            self._timeline.prepare_settings(validate_settings(settings, self._settings, persistent=self._persistent))
 
     def generation(self, source_id):
         with self._lock:

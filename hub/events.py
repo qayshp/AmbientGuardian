@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 
-from .history import DAYS, PAGE_SIZE, History, PageCursor, iso, millis
+from .history import DAYS, PAGE_SIZE, History, PageCursor, consent_map, iso, millis
 
 
 TTL = 15 * 60
@@ -60,7 +60,7 @@ class Event:
 
 
 class Timeline:
-    def __init__(self, sources, now, history_path=None):
+    def __init__(self, sources, now, history_path=None, *, confirmed_removals=()):
         self.events = {}
         self.since = dict.fromkeys(sources, now)
         self.sessions = {}
@@ -71,23 +71,21 @@ class Timeline:
         self.cursor = PageCursor(secrets.token_bytes(32))
         self.allowed = {s for s, setting in sources.items() if setting["enabled"] and setting.get("event_images")}
         self.pending_purge = set()
-        self.check_consent = True
         self.problem = None
         self.unsaved_dropped = 0
         self.retry_at = now
-        self._maintenance(now)
+        # Validate once before exposing archive contents. Runtime I/O failures
+        # still use the bounded queue and retry path below.
+        if history_path is not None:
+            decisions = consent_map([dict(item, id=name) for name, item in sources.items()])
+            self.archive = History(history_path, decisions=decisions, confirmed_removals=confirmed_removals)
+            self.cursor = self.archive.cursor
 
     def _maintenance(self, now):
         if self.history_path is None or now < self.retry_at:
             return
         self.retry_at = now + 30
         try:
-            if self.archive is None:
-                self.archive = History(self.history_path)
-                self.cursor = self.archive.cursor
-            if self.check_consent:
-                self.archive.reconcile(self.allowed-self.pending_purge)
-                self.check_consent = False
             for source in self.pending_purge:
                 self.archive.purge(source)
             self.pending_purge.clear()
@@ -124,12 +122,9 @@ class Timeline:
             return
         for source, item in settings.items():
             enabling = item["enabled"] and item["event_images"] and source not in self.allowed
-            if not enabling or not (self.check_consent or source in self.pending_purge):
+            if not enabling or source not in self.pending_purge:
                 continue
             try:
-                if self.archive is None:
-                    self.archive = History(self.history_path)
-                    self.cursor = self.archive.cursor
                 self.archive.purge(source)
                 self.pending_purge.discard(source)
             except (sqlite3.Error, OSError) as error:

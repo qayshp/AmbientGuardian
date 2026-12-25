@@ -25,6 +25,33 @@ TYPES = {"person_detected", "view_brighter", "view_darker", "motion_in_view", "d
 APP_ID = 0x41474831
 
 
+class ArchiveSettingsError(ValueError):
+    """Safe, actionable configuration error. Never include private values."""
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate JSON field.")
+    return fields
+
+
+def consent_map(sources):
+    """Keep an explicit decision for every ID, including offline sources."""
+    decisions = {}
+    if not isinstance(sources, list) or not 1 <= len(sources) <= 16:
+        raise ArchiveSettingsError("Restore the complete source roster before opening history.")
+    for entry in sources:
+        name = entry.get("id") if isinstance(entry, dict) else None
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name)
+                or name in decisions or type(entry.get("enabled")) is not bool
+                or type(entry.get("event_images")) is not bool):
+            raise ArchiveSettingsError(
+                "Restore unique source IDs and explicit enabled and event_images booleans in settings.")
+        decisions[name] = entry["enabled"] and entry["event_images"]
+    return decisions
+
+
 def millis(stamp):
     dt = datetime.fromisoformat(stamp)
     if dt.tzinfo is None:
@@ -65,7 +92,7 @@ class PageCursor:
 
 class History:
     """One serialized writer/reader. Independent importers use SQLite transactions."""
-    def __init__(self, path):
+    def __init__(self, path, *, decisions=None, confirmed_removals=()):
         self.path = Path(path).expanduser().resolve()
         if self.path.is_relative_to(Path(__file__).resolve().parents[1]):
             raise ValueError("Keep the private event archive outside the repository.")
@@ -100,6 +127,8 @@ class History:
             self.page_bytes = self.scalar("PRAGMA page_size")
             self.db.execute(f"PRAGMA max_page_count={max(1, BUDGET//self.page_bytes)}")
             self.last_prune = -float("inf")
+            if decisions is not None:
+                self.reconcile(decisions, confirmed_removals)
             self.prune()
         except BaseException:
             self.db.close()
@@ -205,9 +234,40 @@ class History:
             if count < 32:
                 break
 
-    def reconcile(self, allowed):
-        existing = self.db.execute("SELECT DISTINCT e.source_id FROM events e JOIN images i ON i.id=e.id")
-        for source in {s for s, in existing} - set(allowed):
+    def reconcile(self, decisions, confirmed_removals=()):
+        """Validate the entire roster before acting on any negative decision."""
+        if not isinstance(decisions, dict) or not decisions or any(
+                type(value) is not bool for value in decisions.values()):
+            raise ArchiveSettingsError("Restore explicit still consent for every configured source.")
+        row = self.db.execute("SELECT value FROM settings WHERE key='source_roster'").fetchone()
+        try:
+            roster = json.loads(row[0], object_pairs_hook=unique_fields) if row else {}
+            if (not isinstance(roster, dict) or (row and not any(roster.values()))
+                    or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name) or type(active) is not bool
+                           for name, active in roster.items())):
+                raise ValueError
+        except (TypeError, ValueError) as error:
+            raise ArchiveSettingsError("Restore a consistent backup of the archive and source settings.") from error
+        # Older archives have no roster. Even metadata-only events prove a source existed.
+        saved = roster.copy()
+        for source, in self.db.execute("SELECT DISTINCT source_id FROM events"):
+            roster.setdefault(source, True)
+        retired = {name for name, active in roster.items() if not active}
+        missing = roster.keys() - retired - decisions.keys()
+        if missing != set(confirmed_removals) or retired.intersection(decisions):
+            raise ArchiveSettingsError(
+                "Source roster mismatch. Restore matching settings and routes, or explicitly confirm "
+                "each deliberate removal with --confirm-remove-source. Do not reuse retired IDs.")
+        if self.scalar("SELECT EXISTS(SELECT 1 FROM images i LEFT JOIN events e ON i.id=e.id WHERE e.id IS NULL)"):
+            raise ArchiveSettingsError("History contains an unassigned still. Restore a consistent backup.")
+        # Keep retirement durable across the small, separately committed purge
+        # batches. An interrupted removal cannot be reversed by an old settings file.
+        updated = dict.fromkeys(decisions, True) | dict.fromkeys(missing | retired, False)
+        if saved != updated:
+            with self.db:
+                self.db.execute("INSERT OR REPLACE INTO settings VALUES ('source_roster',?)",
+                                (json.dumps(updated, sort_keys=True),))
+        for source in missing | retired | {name for name, allowed in decisions.items() if not allowed}:
             self.purge(source)
 
     def records(self, cutoff, boundary, room_ids, kind, limit=None, *, check_neighbors=False):
@@ -296,11 +356,13 @@ def import_dashboard(base, token_file, database):
     status, mime, data = fetch("/api/state", 2*1024*1024)
     if status != 200 or mime != "application/json":
         raise ValueError("The existing dashboard did not return an authenticated state.")
-    state = json.loads(data)
-    allowed = {s["id"] for s in state["sources"] if s["enabled"] and s.get("event_images")}
+    state = json.loads(data, object_pairs_hook=unique_fields)
+    decisions = consent_map(state["sources"])
+    allowed = {source for source, keep in decisions.items() if keep}
+    if any(event["source_id"] not in decisions for event in state.get("events", [])):
+        raise ArchiveSettingsError("Check the complete source roster before importing events.")
     count = available = missing = 0
-    with History(database) as history:
-        history.reconcile(allowed)
+    with History(database, decisions=decisions) as history:
         for event in state.get("events", []):
             jpeg = None
             if not re.fullmatch(r"[a-f0-9]{24}", event["id"]):
