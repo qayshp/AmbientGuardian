@@ -12,7 +12,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from hub.dashboard import Dashboard, main
+from hub.dashboard import Dashboard, DashboardServer, main
 from hub.history import History, import_dashboard, iso
 
 
@@ -192,6 +192,12 @@ class ArchiveStartupTests(unittest.TestCase):
                 self.assertEqual({e["id"] for e in dashboard.event_page()["events"] if e["has_image"]},
                                  set(kept))
             self.assertEqual(self.contents(), (events, kept))
+
+    def test_two_live_dashboard_listeners_cannot_share_a_port(self):
+        with DashboardServer(0, None, "x" * 40) as first:
+            with self.assertRaises(OSError):
+                with DashboardServer(first.server_port, None, "y" * 40):
+                    self.fail("Two live dashboards bound the same loopback port")
 
     def test_occupied_port_blocks_reconciliation_even_when_the_settings_are_valid(self):
         original = self.seed()
