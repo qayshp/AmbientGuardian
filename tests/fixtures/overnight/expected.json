@@ -1,0 +1,18 @@
+{
+  "window_minutes": 540,
+  "covered_minutes": {"hall-camera": 510, "kitchen-camera": 540, "bath-sensor": 540},
+  "supported_outings": [
+    {"destination": "kitchen", "hall": ["h1", "h2"], "evidence": ["k1", "k2", "k3"], "hall_minutes": 9},
+    {"destination": "bathroom", "hall": ["h3", "h4"], "evidence": ["b1"], "hall_minutes": 8}
+  ],
+  "minutes_between_starts": 114,
+  "occupancy_minutes": {"b1": 6},
+  "unpaired_hall": ["h5"],
+  "next_window": ["k4"],
+  "missing_return": {
+    "remove": "h4",
+    "hall_start": "h3",
+    "hall_minutes": null,
+    "occupancy_minutes": {"b1": 6}
+  }
+}
