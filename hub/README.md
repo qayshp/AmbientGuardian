@@ -66,6 +66,8 @@ Under **Group records**, switch from rooms to local clock hours or to records ne
 
 The report is an on-demand snapshot through the displayed update time. Select **Show report** again to refresh it. It reads [retained metadata](../protocol/README.md#dashboard-history) without requesting stills or storing another report. A session-only demo has a short history. Storage limits and the rolling retention cutoff apply. **Coverage unknown** means the archive has no reliable intervals of usable observation. An empty report cannot establish inactivity. There is no scheduled delivery.
 
+[Plain-text rendering](morning.py) uses that same metadata with all signals selected, including both gap settings. The report date is the morning the window ends. Device IDs, image data and keys are excluded. Run `python -m unittest discover -s tests -p test_morning.py -v` for synthetic grouping, clock changes and missing data.
+
 ### Offline sources
 
 Keep **all stable IDs** in the private source configuration and matching settings. Each needs its own approved endpoint and credential. A route can be unreachable when you start the dashboard. Missing credentials, failed authorization, transport errors and a camera returning 503 each leave that source **unknown**. The dashboard waits 2, 4, 8, 16 and then 30 seconds after successive failures, retrying on the next scheduled round. Healthy peers continue. Authenticated history remains available even with every source offline. Stop ends retries. The hub does not create forwards, enroll devices, start cameras or remove devices from the roster.
