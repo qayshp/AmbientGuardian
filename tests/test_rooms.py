@@ -20,6 +20,49 @@ def single_source_round(state, source, observation, now, wall, **kwargs):
 
 
 class RoomsTests(unittest.TestCase):
+    def test_pending_timeout_preserves_only_fresh_unambiguous_peer_at_original_time(self):
+        for age, expected in ((150, "Office"), (1700, None)):
+            with self.subTest(age=age):
+                state = RoomState(settings(), now=0)
+                n, _ = state.begin_round({"a", "b"}, now=0)
+                state.observe("a", row(age=age), now=.45, wall=172, poll_round=n)
+                self.assertIsNone(state.snapshot(.5)["last_seen"])
+                state.begin_round({"a", "b"}, now=2)
+                state.observe("b", row(), now=2.01, wall=174, poll_round=n)
+                result = state.snapshot(2.02)
+                self.assertIsNone(result["current"]["room"])
+                self.assertIn("deadline", result["sources"][1]["reason"])
+                if expected:
+                    self.assertEqual(result["last_seen"]["room"], expected)
+                    self.assertEqual(result["last_seen"]["at"], "1970-01-01T00:02:52.000+00:00")
+                else:
+                    self.assertIsNone(result["last_seen"])
+
+    def test_gap_counts_slots_once_low_contrast_scene_recovery_and_reset(self):
+        state = RoomState(settings(), now=0)
+        original, _ = state.begin_round({"a", "b"}, now=0)
+        state.begin_round({"a"}, now=2)
+        state.begin_round({"a"}, now=4)
+        state.observe("b", row(), poll_round=original, now=4.1)
+        gap = state.snapshot(4.1)["source_health"]["b"]
+        self.assertTrue(gap["gap"])
+        self.assertEqual(gap["consecutive"], 3)
+        self.assertIsNone(gap["last_reply_s"])
+        single_source_round(state, "b", row(health="unusable_frame", error="low_contrast",
+                                           scene_supported=True), 6, 600)
+        after = state.snapshot(7)
+        health = after["source_health"]["b"]
+        self.assertFalse(health["gap"])
+        self.assertEqual((health["recoveries"], health["last_gap_checks"], health["longest"]), (1, 3, 3))
+        self.assertEqual((health["last_reply_s"], health["last_recovery_s"]), (1, 1))
+        self.assertEqual(after["sample_checks"]["b"]["person_usable"], 0)
+        self.assertIsNone(after["current"]["room"])
+        single_source_round(state, "b", row(seq=1), 8, 602)
+        self.assertEqual(state.snapshot(8)["source_health"]["b"]["consecutive"], 1)
+        state.configure(settings(room_b="Kitchen"), now=9)
+        self.assertIsNone(state.snapshot(9)["source_health"]["b"]["last_reply_s"])
+        self.assertEqual(state.snapshot(9)["source_health"]["b"]["recoveries"], 0)
+
     def test_sample_checks_split_person_from_scene_and_preserve_unknown(self):
         state = RoomState(settings(), now=0)
         for n, observation in enumerate((

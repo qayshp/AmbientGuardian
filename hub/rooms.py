@@ -11,6 +11,43 @@ from .history import ArchiveSettingsError
 
 
 MAX_AGE_S = 2.0
+GAP_CHECKS = 3
+
+
+@dataclass
+class SourceHealth:
+    """Session-only runs of checks without either usable signal. Never infer power state."""
+    last_reply: float | None = None
+    last_recovery: float | None = None
+    previous_gap: int = 0
+    consecutive: int = 0
+    longest: int = 0
+    recoveries: int = 0
+    backoff: int = 0
+    retry_at: float | None = None
+
+    def missing(self, *, deferred=False, retry_at=None):
+        self.consecutive += 1
+        self.longest = max(self.longest, self.consecutive)
+        self.backoff += int(deferred)
+        self.retry_at = retry_at
+
+    def received(self, now):
+        if self.consecutive >= GAP_CHECKS:
+            self.recoveries += 1
+            self.previous_gap = self.consecutive
+            self.last_recovery = now
+        self.last_reply = now
+        self.consecutive = 0
+        self.retry_at = None
+
+    def snapshot(self, now):
+        def age(when):
+            return None if when is None else max(0., now - when)
+        return dict(last_reply_s=age(self.last_reply), last_recovery_s=age(self.last_recovery),
+                    last_gap_checks=self.previous_gap, consecutive=self.consecutive,
+                    gap=self.consecutive >= GAP_CHECKS, longest=self.longest, recoveries=self.recoveries,
+                    backoff=self.backoff, retry_in_s=None if self.retry_at is None else max(0., self.retry_at - now))
 
 
 @dataclass
@@ -134,6 +171,7 @@ class RoomState:
         self._lock = threading.Lock()
         self._generations = dict.fromkeys(self._settings, 0)
         self._checks = {source: SampleChecks() for source in self._settings}
+        self._health = {source: SourceHealth() for source in self._settings}
         self._placement_since = {}
         self._readings = {}
         self._cursors = {}
@@ -169,6 +207,7 @@ class RoomState:
                     self._scene_support.pop(source, None)
                     self._generations[source] += 1
                     self._checks[source] = SampleChecks()
+                    self._health[source] = SourceHealth()
                     self._readings.pop(source, None)
                     self._cursors.pop(source, None)
             self._settings = updated
@@ -195,6 +234,13 @@ class RoomState:
             # also prevent a new request in the slot we are about to start.
             for source in self._pending:
                 self._checks[source].miss()
+                self._health[source].missing()
+                self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
+                self._scene_support.pop(source, None)
+            if self._pending:
+                # Missing peers settle as unknown. Preserve a still-fresh,
+                # unambiguous sighting at its original time before the next round.
+                self._finish_round(now)
             self._round += 1
             revisions = {}
             for source, item in self._settings.items():
@@ -204,6 +250,7 @@ class RoomState:
                     revisions[source] = self._generations[source]
                 else:
                     self._checks[source].miss()
+                    self._health[source].missing()
                     self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
                     self._scene_support.pop(source, None)
             self._pending = set(revisions)
@@ -215,8 +262,10 @@ class RoomState:
         self._pending.remove(source)
         if reading.status == "positive":
             self._hits[source] = (reading, wall)
-        if self._pending:
-            return
+        if not self._pending:
+            self._finish_round(now)
+
+    def _finish_round(self, now):
         rooms = {self._settings[name]["room"] for name in self._hits}
         if len(rooms) != 1:
             return
@@ -229,7 +278,8 @@ class RoomState:
         stamp = datetime.fromtimestamp(original_wall, timezone.utc).isoformat(timespec="milliseconds")
         self._last = Sighting(room, positive.observed, stamp)
 
-    def observe(self, source_id, row, *, poll_round, now=None, wall=None, generation=None, jpeg=None):
+    def observe(self, source_id, row, *, poll_round, now=None, wall=None, generation=None, jpeg=None,
+                retry_at=None, deferred=False):
         """Publish one worker result. Only a new unambiguous positive can advance last_seen."""
         with self._lock:
             setting = self._settings[source_id]
@@ -259,6 +309,10 @@ class RoomState:
                        and reading.age is not None and reading.age <= MAX_AGE_S)
             self._scene_support[source_id] = row.get("scene_supported") if trusted else None
             self._checks[source_id].observe(reading, self._scene_support[source_id])
+            if reading.status in ("positive", "negative") or self._scene_support[source_id] is True:
+                self._health[source_id].received(now)
+            else:
+                self._health[source_id].missing(deferred=deferred, retry_at=retry_at)
             if trusted:
                 self._timeline.observe(source_id, setting, row, reading.status, now, wall, jpeg)
             self._settle_reading(source_id, reading, now, wall)
@@ -330,6 +384,8 @@ class RoomState:
             last = self._last
             seen = None if last is None else dict(room=last.room, at=last.at, age_s=max(0., now - last.observed))
             return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources,
+                        source_health={key: value.snapshot(now) for key, value in self._health.items()
+                                       if self._settings[key]["enabled"]},
                         sample_checks={key: vars(value).copy() for key, value in self._checks.items()
                                        if self._settings[key]["enabled"]},
                         events=self._timeline.snapshot(now), history=self._timeline.health())

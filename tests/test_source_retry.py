@@ -66,6 +66,45 @@ class RetryTests(unittest.TestCase):
         self.tick(3)
         self.assertEqual(read.call_count, 3)
 
+    def test_backoff_counts_skips_separately_and_recovery_requires_a_fresh_result(self):
+        read = self.camera.dashboard_sample
+        read.return_value = dict(health="source_unreachable", freshness="unknown"), None
+        self.tick(0)
+        self.tick(2)
+        self.tick(4)
+        health = self.server.state.snapshot(now=4)["source_health"]["a"]
+        self.assertEqual((health["backoff"], health["consecutive"], health["retry_in_s"]), (1, 3, 2))
+        self.assertTrue(health["gap"])
+        self.assertEqual(read.call_count, 2)
+        read.return_value = dict(health="ok", freshness="fresh", age_upper_ms=20,
+                                 time_basis="fixture-production", sequence=1, capture_elapsed_ms=1,
+                                 session="new", person_visible=False), None
+        self.tick(6)
+        health = self.server.state.snapshot(now=6.5)["source_health"]["a"]
+        self.assertEqual((health["recoveries"], health["backoff"], health["last_reply_s"]), (1, 1, .5))
+        self.assertIsNone(health["retry_in_s"])
+
+    def test_slow_post_request_pairing_check_cannot_extend_a_sighting(self):
+        binding = Mock(spec=Binding)
+        self.server.bindings["a"] = binding
+        self.camera.token = "test-only"
+        self.camera.dashboard_sample.return_value = dict(
+            health="ok", freshness="fresh", age_upper_ms=1850, time_basis="fixture-production",
+            sequence=1, capture_elapsed_ms=1, session="new", person_visible=True, scene_supported=True), None
+        with patch("hub.dashboard.time.monotonic", return_value=1) as clock:
+            n, _ = self.server.state.begin_round({"a"})
+            def resolve():
+                if self.camera.dashboard_sample.called:
+                    clock.return_value = 1.3
+                return "test-only"
+            binding.resolve.side_effect = resolve
+            self.server.sample(self.source, self.cameras, 0, n, self.stop)
+            result = self.server.snapshot()
+        self.assertIsNone(result["last_seen"])
+        self.assertIsNone(result["current"]["room"])
+        self.assertEqual(result["sample_checks"]["a"]["scene_received"], 0)
+        self.assertEqual(result["source_health"]["a"]["consecutive"], 1)
+
     def test_stop_during_resolution_or_request_discards_late_results(self):
         binding = Mock(spec=Binding)
         self.server.bindings["a"] = binding
