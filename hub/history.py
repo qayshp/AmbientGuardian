@@ -92,20 +92,23 @@ class PageCursor:
 
 class History:
     """One serialized writer/reader. Independent importers use SQLite transactions."""
-    def __init__(self, path, *, decisions=None, confirmed_removals=()):
+    def __init__(self, path, *, decisions=None, confirmed_removals=(), existing=False):
         self.path = Path(path).expanduser().resolve()
         if self.path.is_relative_to(Path(__file__).resolve().parents[1]):
             raise ValueError("Keep the private event archive outside the repository.")
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if os.name == "posix" and (self.path.parent.stat().st_mode & 0o077):
             raise PermissionError("Choose an owner-only directory for the private event archive.")
-        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        os.close(os.open(self.path, os.O_RDWR if existing else os.O_CREAT | os.O_RDWR, 0o600))
         if os.name == "posix" and self.path.stat().st_mode & 0o077:
             raise PermissionError("The event archive must be readable only by its owner.")
-        self.db = sqlite3.connect(self.path, timeout=.5, check_same_thread=False)
+        self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw" if existing else self.path,
+                                  uri=existing, timeout=.5, check_same_thread=False)
         self.evicted_images = self.evicted_events = self.skipped_images = 0
         try:
             app = self.scalar("PRAGMA application_id")
+            if existing and app != APP_ID:
+                raise ArchiveSettingsError("Restore the approved event archive.")
             if app != APP_ID and (app != 0 or self.scalar("SELECT count(*) FROM sqlite_master")):
                 raise ValueError("This file is not an AmbientGuardian event archive.")
             self.db.execute("PRAGMA foreign_keys=ON")

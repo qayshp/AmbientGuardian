@@ -65,7 +65,7 @@ class WindowTooLarge(ValueError):
 
 
 class Timeline:
-    def __init__(self, sources, now, history_path=None, *, confirmed_removals=()):
+    def __init__(self, sources, now, history_path=None, *, confirmed_removals=(), existing=False):
         self.events = {}
         self.since = dict.fromkeys(sources, now)
         self.sessions = {}
@@ -83,7 +83,8 @@ class Timeline:
         # still use the bounded queue and retry path below.
         if history_path is not None:
             decisions = consent_map([dict(item, id=name) for name, item in sources.items()])
-            self.archive = History(history_path, decisions=decisions, confirmed_removals=confirmed_removals)
+            self.archive = History(history_path, decisions=decisions, confirmed_removals=confirmed_removals,
+                                   existing=existing)
             self.cursor = self.archive.cursor
 
     def _maintenance(self, now):
