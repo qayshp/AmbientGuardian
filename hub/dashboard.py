@@ -295,7 +295,7 @@ class Dashboard:
         # leave healthy rooms waiting on a retry timer or a second request.
         if retry and time.monotonic() < retry.after:
             self.state.observe(name, dict(health=retry.health, freshness="unknown"),
-                               generation=revision, poll_round=poll_round)
+                               generation=revision, poll_round=poll_round, deferred=True, retry_at=retry.after)
             return
         binding = self.bindings.get(name)
         token = binding.resolve() if binding else credential
@@ -319,12 +319,22 @@ class Dashboard:
             images = self.settings[name]["event_images"]
         if token:
             row, jpeg = camera.dashboard_sample(images)
+            sampled = time.monotonic()
             if stop.is_set() or self.state.enabled_generation(name) != revision:
                 return
             if binding and binding.resolve() != token:
                 row, jpeg = dict(health="unpaired", freshness="unknown"), None
             elif row.get("error") in ("http_401", "http_403"):
                 row["health"] = "unauthorized"
+            elif type(row.get("age_upper_ms")) in (int, float) and row["age_upper_ms"] >= 0:
+                # Route verification can be slow on a recovering node. It must
+                # never make an old result appear current when finally published.
+                age = row["age_upper_ms"] + max(0., time.monotonic() - sampled) * 1000
+                row = dict(row, age_upper_ms=age)
+                if age > MAX_AGE_MS:
+                    row["freshness"] = "stale"
+                    row["health"] = "stale_frame"
+                    jpeg = None
         else:
             row, jpeg = dict(health="unpaired", freshness="unknown"), None
         if stop.is_set():
@@ -336,7 +346,9 @@ class Dashboard:
                 cameras.pop(name, None)
         else:
             self.retries.pop(name, None)
-        self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg)
+        pending = self.retries.get(name)
+        self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg,
+                           retry_at=pending.after if pending else None)
         if images and row.get("freshness") == "fresh":
             with self.lock:
                 worker = self.image_workers.get(name)

@@ -23,6 +23,14 @@
 
 For a future [record](AmbientGuardian-Product-Handoff.md#proposed-minimum-data-contract), keep the observing source ID, capability, room ID, placement version and effective time, assignment generation, hub run and slot, source session and sequence or event ID. Distinguish observer, inference provider and hub roles. Include the model or adapter revision, sampled cadence or event-only contract, observed time and basis, receipt UTC, hub monotonic time, uncertainty, per-capability usability and loss reason. Preserve placement across renames. Split on moves and never assign an earlier capture to a new placement.
 
+## Source interruptions
+
+`source_health` in paired state counts a check as usable when either a person result or a valid scene reply arrives. Three consecutive settled checks with neither mark a **sample gap** for the operator. This is a display threshold, independent of the two-second age rule. An unavailable reading is unknown immediately. A new usable result ends the gap. Low contrast can therefore restore scene reporting while person evidence remains unknown. A busy worker can cost two slots, while backoff skips network attempts. Never multiply these counts by the polling interval to infer coverage.
+
+Keep retry waits and deadline misses separate. Discard late results. At timeout, a previous round can update Last seen only for one unambiguous room with a still-fresh detection, at the original observation time. Rechecking a route after inference consumes the frame's age budget. Diagnostics reset on restart and changed source settings. They cannot reconstruct an earlier night or distinguish a powered-off device from lost transport.
+
+Run `python -m unittest discover -s tests -p test_offline_dashboard.py -v` for the three-source mid-session loss, peer progress, recovery, identity and still-preservation checks. Repeat for `test_source_retry.py` and `test_rooms.py` for controlled clocks, overlap and stale evidence.
+
 ## Synthetic decisions
 
 | Input | Conservative result |
