@@ -66,7 +66,16 @@ Under **Group records**, switch from rooms to local clock hours or to records ne
 
 The report is an on-demand snapshot through the displayed update time. Select **Show report** again to refresh it. It reads [retained metadata](../protocol/README.md#dashboard-history) without requesting stills or storing another report. A session-only demo has a short history. Storage limits and the rolling retention cutoff apply. **Coverage unknown** means the archive has no reliable intervals of usable observation. An empty report cannot establish inactivity. There is no scheduled delivery.
 
-[Plain-text rendering](morning.py) uses that same metadata with all signals selected, including both gap settings. The report date is the morning the window ends. Device IDs, image data and keys are excluded. Run `python -m unittest discover -s tests -p test_morning.py -v` for synthetic grouping, clock changes and missing data.
+### Automatic morning reports
+
+Opt in by adding `--morning-reports` to a dashboard with persistent history, or by passing `morning_reports=True` to `Dashboard` in a supervised host. Off by default. The running dashboard checks every 30 seconds. No browser, separate scheduler, mail account or Internet connection is needed. Keep the host clock and time zone correct.
+
+- At 07:01 host time, save the previous 22:00 through 07:00 window, allowing one minute for the final sample. [Text rendering](morning.py) includes room totals, clock hours and both gap settings across all signals. Missing coverage stays unknown. The report date is the **ending morning**. Browser dates use the viewer's zone and the **starting day**.
+- First use starts with the latest completed window. [The exporter](report_store.py) catches up after downtime, newest first, one window per pass, within the archive's 15-day limit. Downtime cannot recreate missing observations. A snapshot keeps its original labels and counts. Use the on-demand view for later corrections.
+- The private sibling directory `<history-file>.reports` contains `overnight-YYYY-MM-DD.txt` and a managed index. Use a local private filesystem with hard links. Keep the folder, index and matching archive together. An unknown directory or altered file is left alone. Failed reads or writes retry without stopping collection. A fixed window above 50,000 rows requires manual review in smaller intervals.
+- [Privacy and expiry](../docs/privacy.md#morning-snapshots) also apply to downloaded copies. No external delivery is configured.
+
+Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with `test_report_store.py` for synthetic grouping, clock changes, recovery, access control and rotation.
 
 ### Offline sources
 
