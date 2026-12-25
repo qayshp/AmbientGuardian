@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import sqlite3
 import tempfile
 import threading
@@ -390,6 +391,15 @@ class Dashboard:
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = os.name != "nt"
+    allow_reuse_port = False
+
+    def server_bind(self):
+        # On Windows SO_REUSEADDR can put two live HTTP servers on the
+        # same port. Fail before the second writer can reconcile an archive.
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, port, dashboard, token, *, passkeys_path=None):
         self.dashboard = dashboard
