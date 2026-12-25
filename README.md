@@ -4,7 +4,7 @@
 
 AmbientGuardian has two independent goals. **A person living with dementia can glance at a familiar clock and get their bearings. A caregiver can review activity they missed, with the evidence and gaps behind each estimate.** A clock without sensors is useful on its own. A sensor can contribute to a report without a camera or display.
 
-The current pilot uses Android clocks and a computer for local detection and the dashboard. The next reporting goal is a morning account of overnight activity, starting with synthetic data and no saved pictures. A reused computer or the Portal Go could host the household timeline. The choice depends on measured reliability and cost. [Product goals and worked night](docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) · [Ready assignments and research](docs/tasks.md)
+The current pilot uses Android clocks and a computer for local detection and the dashboard. [Overnight activity](hub/README.md#overnight-activity) shows saved person detections, motion and light changes by room. Historical coverage is unknown. Estimating trips and gaps requires further evidence. A reused computer or the Portal Go could host the longer-term household timeline. [Product goals and worked night](docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) · [Ready assignments and research](docs/tasks.md)
 
 The pilot keeps camera controls and Stop local. No cloud inference, audio, biometric identification, continuous recording, public camera feeds or automatic external alerts. Remote caregiver notices are a future goal with separate consent and policy requirements. [Privacy and data handling](docs/privacy.md)
 

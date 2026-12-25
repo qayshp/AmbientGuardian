@@ -19,9 +19,11 @@ import unicodedata
 from urllib.parse import parse_qsl, urlsplit
 
 from .core import Camera, SourceError
+from .events import WindowTooLarge
 from .fixture import fixture_node
 from .guardianhub import detector_for
 from .history import ArchiveSettingsError, unique_fields
+from .night import legacy_report
 from .pairing import Binding, dashboard_sources
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
@@ -231,6 +233,14 @@ class Dashboard:
     def event_page(self, **filters):
         with self.lock:
             return self.state.event_page(**filters, room_aliases=self.room_aliases)
+
+    def overnight(self, start_ms, end_ms):
+        with self.lock:
+            rows, history, as_of_ms = self.state.event_window(start_ms, end_ms)
+            labels = {key: item["label"] for key, item in self.settings.items()}
+            rooms, aliases, version = self.rooms.copy(), self.room_aliases.copy(), self.version
+        return dict(legacy_report(rows, labels, rooms, aliases), history=history,
+                    settings_version=version, as_of_ms=as_of_ms)
 
     def set_settings(self, document):
         settings = settings_from_document(document, self.ids, editing=True, persistent=self.persistent)
@@ -505,6 +515,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.session_status()
         elif self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
+        elif self.path.partition("?")[0] == "/api/overnight":
+            try:
+                params = dict(parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=2,
+                                        keep_blank_values=True, errors="strict"))
+                if params.keys() != {"start", "end"} or not all(
+                        re.fullmatch(r"[1-9][0-9]{0,14}", value) for value in params.values()):
+                    raise ValueError
+                start, end = int(params["start"]), int(params["end"])
+                if not 0 < end - start <= 26 * 3_600_000:
+                    raise ValueError
+                report = self.server.dashboard.overnight(start, end)
+            except WindowTooLarge:
+                self.json_reply(422, {"error": "Too many events. Choose a shorter interval."})
+            except ValueError:
+                self.json_reply(400, {"error": "Invalid activity window."})
+            except (sqlite3.Error, OSError):
+                self.json_reply(503, {"error": "The history archive is temporarily unavailable."})
+            else:
+                self.json_reply(200, report)
         elif self.path.partition("?")[0] == "/api/events":
             try:
                 params = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=4,

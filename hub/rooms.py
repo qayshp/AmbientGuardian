@@ -226,6 +226,12 @@ class RoomState:
         with self._lock:
             return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases)
 
+    def event_window(self, start_ms, end_ms):
+        with self._lock:
+            as_of_ms = int(time.time() * 1000)
+            rows = self._timeline.window(time.monotonic(), start_ms, min(end_ms, as_of_ms + 1))
+            return rows, self._timeline.health(), as_of_ms
+
     def close(self):
         with self._lock:
             self._timeline.close()

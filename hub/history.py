@@ -270,7 +270,7 @@ class History:
         for source in missing | retired | {name for name, allowed in decisions.items() if not allowed}:
             self.purge(source)
 
-    def records(self, cutoff, boundary, room_ids, kind, limit=None, *, check_neighbors=False):
+    def records(self, cutoff, boundary, room_ids, kind, limit=None, *, check_neighbors=False, check_images=True):
         """Stream matching metadata newest first. An open-ended scan stops when its caller has a full page."""
         where, args = ["e.ms>?"], [cutoff]
         if boundary is not None:
@@ -288,8 +288,9 @@ class History:
             # find the immediately newer raw event without scanning skipped rooms.
             neighbor = """(SELECT n.id FROM events n WHERE (n.ms,n.id)>(e.ms,e.id)
                            ORDER BY n.ms,n.id LIMIT 1)"""
+        image = "EXISTS(SELECT 1 FROM images i WHERE i.id=e.id)" if check_images else "NULL"
         sql = f"""SELECT e.ms,e.id,e.type,e.source_id,e.label,e.room,e.direction,
-            EXISTS(SELECT 1 FROM images i WHERE i.id=e.id), {neighbor} FROM events e WHERE """
+            {image}, {neighbor} FROM events e WHERE """
         sql += " AND ".join(where) + " ORDER BY e.ms DESC,e.id DESC"
         if limit is not None:
             sql += " LIMIT ?"
