@@ -34,7 +34,7 @@ The dashboard looks up current room and device names by their IDs. Older archive
 
 When two room names refer to the same physical room, open **Device settings → Merge rooms**. Select the **Old room** and the **Keep room**, then choose **Merge rooms and save settings**. The timeline filter for the kept room includes events recorded under either ID. The kept name appears on those events and any still captions. Devices assigned to the old room join the kept room. The archive retains the original room IDs, timestamps and stills.
 
-The hub samples the enabled cameras together every two seconds. Device cards update as results arrive. The room summary waits for the sampling round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Zero or multiple distinct rooms with fresh positives yield **Current location unknown**. Multiple devices in the same room count as one room.
+The hub starts a sampling round every two seconds. Device cards update as results arrive. The room summary waits for the round to settle and accepts evidence up to two seconds old. **Current evidence** can name the only room with a fresh positive even if its peer reports unavailable. A source that overruns its sampling deadline becomes unknown while the other can continue. Zero or multiple distinct rooms with fresh positives yield **Current location unknown**. Multiple devices in the same room count as one room.
 
 The **Motion and light feed** column shows whether the device is reporting fresh scene measurements. A room can show **Reporting** while the person detector reports **Too little contrast**.
 
@@ -49,6 +49,22 @@ Localized movement and sustained brightening or dimming of the view each keep th
 ![Public fixture rehearsal showing a motion event, its matching still, and the time and room for four recent events.](activity-public.png)
 
 The demo moves a colored rectangle across the public Chelsea cat photograph and changes the image brightness. [Fixture credits](../tests/fixtures/README.md)
+
+### Offline sources
+
+Keep **all stable IDs** in the private source configuration and matching settings. Each needs its own approved endpoint and credential. A route can be unreachable when you start the dashboard. Missing credentials, failed authorization, transport errors and a camera returning 503 each leave that source **unknown**. The dashboard waits 2, 4, 8, 16 and then 30 seconds after successive failures, retrying on the next scheduled round. Healthy peers continue. Authenticated history remains available even with every source offline. Stop ends retries. The hub does not create forwards, enroll devices, start cameras or remove devices from the roster.
+
+For the original `token_env` format, set each unique token in the **dashboard process** environment. If missing, restart the dashboard with the correct environment after pairing. Changing the parent shell does not update a running process. The separate diagnostic CLI still requires all credentials up front.
+
+For a credential that may return while the dashboard runs, configure `token_file` instead of `token_env`, plus a required `token_sha256`. In this template substitute the approved loopback port and 64 hexadecimal characters of the independently recorded SHA-256 of that node's ASCII token, excluding the final newline. An optional fingerprint also works with `token_env`.
+
+~~~json
+{"sources":[{"id":"clock-a","url":"http://127.0.0.1:18191/v1/frame","token_file":"clock-a.key","token_sha256":"REPLACE_WITH_VERIFIED_NODE_TOKEN_DIGEST"}]}
+~~~
+
+Relative paths resolve beside the private source configuration. Use a separate regular file per device outside the checkout. Restrict the directory and file to the operator (on POSIX use directory mode 700 and file mode 600). An authorized operator or trusted adapter can supply the verified token file by atomic rename. A missing, unreadable or mismatched file leaves the source unpaired. Restore the matching credential and the same approved endpoint to rejoin. For an intentional key or route change, verify the new binding independently and restart with updated private configuration. Keep tokens and fingerprints out of screenshots, logs and Git.
+
+**Trust boundary.** The fingerprint checks the local credential. The node checks the bearer token. Protocol v1 has no authenticated hardware ID in a frame. Verify the tunnel's target and identity before exposing a loopback route, or use a verified HTTPS origin. Never repoint an existing port at an unverified device. [Fixture recovery test](../tests/test_offline_dashboard.py) · [Archive safety](#archive-safety)
 
 ### Archive safety
 

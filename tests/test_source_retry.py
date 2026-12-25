@@ -1,0 +1,146 @@
+"""Deterministic dashboard polling tests with no external connections."""
+from contextlib import redirect_stderr
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+from hub.dashboard import Dashboard, dashboard_sources, main
+from hub.guardianhub import read_config
+from hub.pairing import Binding
+
+
+class RetryTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.config = self.folder / "sources.json"
+        self.url = "http://127.0.0.1:23001/v1/frame"
+        self.source = ("a", self.url, "test-only")
+        self.server = Dashboard([self.source], self.folder / "settings", False)
+        self.addCleanup(self.server.state.close)
+        self.stop = threading.Event()
+        self.cameras = {}
+        self.enterContext(patch("hub.dashboard.detector_for", return_value=None))
+        self.camera = self.enterContext(patch("hub.dashboard.Camera")).return_value
+
+    def tick(self, at):
+        with patch("hub.dashboard.time.monotonic", return_value=at):
+            n, revisions = self.server.state.begin_round({"a"})
+            self.server.sample(self.source, self.cameras, revisions["a"], n, self.stop)
+            return self.server.snapshot()["sources"][0]
+
+    def test_backoff_caps_and_resets_without_replaying_a_positive(self):
+        fail = dict(health="source_unreachable", freshness="unknown", error="transport_error")
+        read = self.camera.dashboard_sample
+        read.return_value = fail, None
+        for i, at in enumerate((0, 2, 6, 14, 30, 60, 90), 1):
+            self.assertEqual(self.tick(at)["status"], "unknown")
+            self.assertEqual(self.tick(at + .8)["status"], "unknown")
+            self.assertEqual(read.call_count, i)
+        read.return_value = (dict(health="ok", freshness="fresh", age_upper_ms=10,
+                                  time_basis="fixture-production", sequence=1, capture_elapsed_ms=1,
+                                  session="fresh", person_visible=True), None)
+        self.assertEqual(self.tick(120)["status"], "positive")
+        read.return_value = fail, None
+        self.assertEqual(self.tick(122)["status"], "unknown")
+        self.assertEqual(self.tick(124)["status"], "unknown")
+        self.assertEqual(read.call_count, 10)
+        self.stop.set()
+        self.tick(200)
+        self.assertEqual(read.call_count, 10)
+
+    def test_rejected_authorization_and_low_contrast_are_different(self):
+        read = self.camera.dashboard_sample
+        read.return_value = dict(health="source_unreachable", error="http_401"), None
+        self.assertEqual(self.tick(0)["reason"], "Source authorization failed")
+        self.assertNotIn("a", self.cameras)
+        self.assertEqual(self.tick(1)["reason"], "Source authorization failed")
+        self.assertEqual(read.call_count, 1)
+        read.return_value = dict(health="unusable_frame", error="low_contrast"), None
+        self.assertEqual(self.tick(2)["reason"], "Too little contrast")
+        self.tick(3)
+        self.assertEqual(read.call_count, 3)
+
+    def test_stop_during_resolution_or_request_discards_late_results(self):
+        binding = Mock(spec=Binding)
+        self.server.bindings["a"] = binding
+        def halt():
+            self.stop.set()
+            return "test-only"
+        binding.resolve.side_effect = halt
+        with patch.object(self.server.state, "observe") as observe:
+            self.tick(0)
+            self.camera.dashboard_sample.assert_not_called()
+            self.stop.clear()
+            binding.resolve.side_effect = None
+            binding.resolve.return_value = "test-only"
+            def late(images):
+                self.stop.set()
+                return dict(health="ok", freshness="fresh"), b"late"
+            self.camera.dashboard_sample.side_effect = late
+            self.tick(2)
+            observe.assert_not_called()
+
+    def test_disappearing_pairing_drops_the_inflight_result(self):
+        binding = Mock(spec=Binding)
+        self.server.bindings["a"] = binding
+        binding.resolve.side_effect = ["test-only", "test-only", None]
+        self.camera.dashboard_sample.return_value = dict(health="ok", freshness="fresh"), b"late"
+        self.assertEqual(self.tick(0)["reason"], "Waiting for source pairing")
+        self.camera.dashboard_sample.assert_called_once()
+        self.assertNotIn("a", self.cameras)
+        self.assertEqual(self.server.event_page()["events"], [])
+
+    def test_pairing_revoked_during_detector_load_sends_no_request(self):
+        binding = Mock(spec=Binding)
+        self.server.bindings["a"] = binding
+        binding.resolve.side_effect = ["test-only", None]
+        self.assertEqual(self.tick(0)["reason"], "Waiting for source pairing")
+        self.camera.dashboard_sample.assert_not_called()
+
+    def test_stop_during_credential_check_cancels_evidence_fetch(self):
+        binding = Mock(spec=Binding)
+        self.server.bindings["a"] = binding
+        def halt():
+            self.stop.set()
+            return self.camera.token
+        binding.resolve.side_effect = halt
+        self.server.fetch_images("a", 0, self.camera, ("key", ("session", 1)), self.stop)
+        self.camera.event_image.assert_not_called()
+
+    def test_bad_route_or_ambiguous_bindings_fail_before_polling(self):
+        first = dict(id="a", url=self.url, token_env="AG_TEST_A")
+        other = dict(id="b", url="http://127.0.0.1:23002/v1/frame", token_env="AG_TEST_B")
+        for rows in ([first, first], [first, dict(other, url=self.url)],
+                     [first, dict(other, token_env="AG_TEST_A")],
+                     [dict(first, token_file="a.key")], [dict(first, token_sha256="unknown")],
+                     [dict(first, token_env="AMBIENTGUARDIAN_VIEWER_TOKEN")],
+                     [dict(first, url="http://192.0.2.1/v1/frame")],
+                     [dict(first, url="http://127.0.0.1:99999/v1/frame")],
+                     [dict(id="a", url=self.url, token_file="missing-pin")]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                self.config.write_text(json.dumps({"sources": rows}))
+                dashboard_sources(self.config)
+        self.config.write_text(json.dumps({"sources": [first]}))
+        with patch.dict(os.environ, {"AG_TEST_A": ""}):
+            self.assertIsNone(dashboard_sources(self.config)[0][2].resolve())
+            with self.assertRaises(ValueError):
+                read_config(self.config)  # Diagnostics still require all credentials.
+
+    def test_dashboard_cannot_create_a_viewer_key_at_a_node_token_path(self):
+        shared = self.folder / "private.key"
+        source = dict(id="a", url=self.url, token_file="private.key", token_sha256="f"*64)
+        self.config.write_text(json.dumps({"sources": [source]}))
+        argv = ["dashboard", "--config", str(self.config), "--viewer-token-file", str(shared)]
+        with (patch("hub.dashboard.private_directory", return_value=self.folder),
+              patch.object(sys, "argv", argv), patch.dict(os.environ, {}, clear=True),
+              patch("hub.dashboard.DashboardServer") as server,
+              redirect_stderr(io.StringIO()), self.assertRaises(SystemExit)):
+            main()
+        self.assertFalse(shared.exists())
+        server.assert_not_called()

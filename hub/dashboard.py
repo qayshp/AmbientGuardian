@@ -1,6 +1,7 @@
 """Serve the local caregiver dashboard and its private event history on loopback."""
 import argparse
 from contextlib import ExitStack
+from dataclasses import dataclass
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,8 +20,9 @@ from urllib.parse import parse_qsl, urlsplit
 
 from .core import Camera, SourceError
 from .fixture import fixture_node
-from .guardianhub import detector_for, read_config
+from .guardianhub import detector_for
 from .history import ArchiveSettingsError, unique_fields
+from .pairing import Binding, dashboard_sources
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
 
@@ -34,6 +36,16 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
 MAX_BODY = 16_384
 INTERVAL = 2.0
 MAX_AGE_MS = 2000
+RETRY_BASE = 2.
+RETRY_CAP = 30.
+
+
+@dataclass(frozen=True)
+class Retry:
+    revision: int
+    after: float
+    delay: float
+    health: str
 
 
 def private_directory():
@@ -165,6 +177,8 @@ class Dashboard:
         self.demo = demo
         self.lock = threading.RLock()
         self.image_workers = {}
+        self.retries = {}
+        self.bindings = {name: token for name, _, token in sources if isinstance(token, Binding)}
         self.persistent = history_path is not None
         if self.persistent:
             history_path = private_path(history_path)
@@ -256,21 +270,59 @@ class Dashboard:
             return self.snapshot()
 
     def sample(self, source, cameras, revision, poll_round, stop):
-        name, url, token = source
-        if name not in cameras:
+        name, url, credential = source
+        if stop.is_set() or self.state.enabled_generation(name) != revision:
+            return
+        retry = self.retries.get(name)
+        if retry and retry.revision != revision:
+            retry = None
+        # Settle this round immediately, even for an offline camera. Never
+        # leave healthy rooms waiting on a retry timer or a second request.
+        if retry and time.monotonic() < retry.after:
+            self.state.observe(name, dict(health=retry.health, freshness="unknown"),
+                               generation=revision, poll_round=poll_round)
+            return
+        binding = self.bindings.get(name)
+        token = binding.resolve() if binding else credential
+        if stop.is_set() or self.state.enabled_generation(name) != revision:
+            return
+        camera = cameras.get(name)
+        if token and (camera is None or (binding and camera.token != token)):
             try:
                 detector = detector_for("nanodet")
             except Exception:
                 detector = None
-            cameras[name] = Camera(name, url, token, detector, max_age_ms=MAX_AGE_MS,
-                                   timeout=INTERVAL, backend="nanodet")
+            # Detector initialization can outlast a pairing change.
+            if binding and binding.resolve() != token:
+                token = None
+            else:
+                camera = cameras[name] = Camera(name, url, token, detector, max_age_ms=MAX_AGE_MS,
+                                                timeout=INTERVAL, backend="nanodet")
         with self.lock:
             if stop.is_set() or self.state.enabled_generation(name) != revision:
                 return
             images = self.settings[name]["event_images"]
-        row, jpeg = cameras[name].dashboard_sample(images)
+        if token:
+            row, jpeg = camera.dashboard_sample(images)
+            if stop.is_set() or self.state.enabled_generation(name) != revision:
+                return
+            if binding and binding.resolve() != token:
+                row, jpeg = dict(health="unpaired", freshness="unknown"), None
+            elif row.get("error") in ("http_401", "http_403"):
+                row["health"] = "unauthorized"
+        else:
+            row, jpeg = dict(health="unpaired", freshness="unknown"), None
+        if stop.is_set():
+            return
+        if not self.demo and row["health"] in ("unpaired", "unauthorized", "source_unreachable", "camera_unavailable"):
+            delay = min(RETRY_CAP, 2 * retry.delay if retry else RETRY_BASE)
+            self.retries[name] = Retry(revision, time.monotonic() + delay, delay, row["health"])
+            if row["health"] in ("unpaired", "unauthorized"):
+                cameras.pop(name, None)
+        else:
+            self.retries.pop(name, None)
         self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg)
-        if images:
+        if images and row.get("freshness") == "fresh":
             with self.lock:
                 worker = self.image_workers.get(name)
                 if stop.is_set() or worker and worker.is_alive():
@@ -278,7 +330,7 @@ class Dashboard:
                 candidate = self.state.claim_evidence(name, revision)
                 if candidate:
                     worker = threading.Thread(target=self.fetch_images, daemon=True,
-                                              args=(name, revision, cameras[name], candidate, stop))
+                                              args=(name, revision, camera, candidate, stop))
                     self.image_workers[name] = worker
                     worker.start()
 
@@ -292,12 +344,20 @@ class Dashboard:
                 candidate = self.state.claim_evidence(source, revision)
             if not candidate or remaining <= 0 or stop.is_set() or self.state.enabled_generation(source) != revision:
                 return
+            binding = self.bindings.get(source)
+            if binding and binding.resolve() != camera.token:
+                return
+            if stop.is_set() or self.state.enabled_generation(source) != revision:
+                return
             key, reference = candidate
             try:
                 image = camera.event_image(reference, timeout=min(.65, remaining))
             except (SourceError, ValueError):
                 pass  # Older nodes, expired leases and evictions can all lack the original.
             else:
+                if ((binding and binding.resolve() != camera.token) or stop.is_set()
+                        or self.state.enabled_generation(source) != revision):
+                    return
                 self.state.attach_evidence(key, reference, image)
 
     def poll(self, stop):
@@ -632,9 +692,11 @@ def main():
                      ("-journal", "-wal", "-shm"))] + ([args.config.resolve()] if args.config else [])
             if history:
                 paths.extend([history, *(Path(str(history) + suffix) for suffix in ("-journal", "-wal", "-shm"))])
+            sources = demo_sources(stack) if args.demo else dashboard_sources(args.config)
+            if not args.demo:
+                paths.extend(binding.path.resolve() for _, _, binding in sources if binding.path is not None)
             if len(paths) != len(set(paths)):
                 raise ValueError("Use separate paths for source configuration, settings, history and viewer pairing.")
-            sources = demo_sources(stack) if args.demo else read_config(args.config)
             environment_token = os.environ.get("AMBIENTGUARDIAN_VIEWER_TOKEN")
             if args.viewer_token_file and environment_token is not None:
                 raise ValueError("Choose either a viewer token file or AMBIENTGUARDIAN_VIEWER_TOKEN.")
