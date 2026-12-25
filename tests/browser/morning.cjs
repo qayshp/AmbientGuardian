@@ -1,0 +1,74 @@
+// Run through morning.py so no key, profile, live endpoint or photos are required.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+
+async function check() {
+  const [port, ending, starting, digest] = process.argv.slice(2);
+  const base = "http://localhost:" + port + "/";
+  const token = fs.readFileSync(0, "utf8");
+  const browser = await chromium.launch({ channel: process.env.AG_BROWSER || "chrome", headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 925 }, locale: "en-US" });
+    page.setDefaultTimeout(6500);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", msg => {
+      if (["warning", "error"].includes(msg.type()) && !msg.location().url.endsWith("/favicon.ico")) {
+        errors.push(msg.text());
+      }
+    });
+    page.on("request", r => {
+      if (!r.url().startsWith(base) || r.url().endsWith("/image")) errors.push("unexpected request");
+    });
+    const $ = selector => page.locator(selector);
+    await page.goto(base + "#overnight");
+    await $("#key").fill(token);
+    await $("#unlock-form button").click();
+    await $("#morning-save").waitFor();
+    assert.equal(await page.title(), "Overnight activity · AmbientGuardian");
+    assert.equal(await $("vite-error-overlay, #webpack-dev-server-client-overlay, nextjs-portal").count(), 0);
+    await $("#morning-date").selectOption(ending);
+    const [download] = await Promise.all([page.waitForEvent("download"), $("#morning-save").click()]);
+    assert.equal(download.suggestedFilename(), "overnight-" + ending + ".txt");
+    const bytes = fs.readFileSync(await download.path());
+    assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), digest);
+    assert.match(bytes.toString(), /126 records/);
+    assert.match(bytes.toString(), /Coverage unknown/);
+    await $("#night-date").fill(starting);
+    await $("#night-form button").click();
+    await $("#night-rooms details").first().waitFor();
+    assert.deepEqual(await $("#night-counts strong").allTextContents(), ["26", "50", "25", "25"]);
+    await $("#night-group").selectOption("2");
+    assert.equal(await $("#night-rooms details").count(), 25);
+    await $("#night-more").click();
+    assert.equal(await $("#night-rooms details").count(), 50);
+    await $("#night-group").selectOption("5");
+    assert.match(await $("#night-rooms summary").innerText(), /126 records/);
+    await $("#night-counts button").nth(2).click();
+    assert.match(await $("#night-group-note").innerText(), /25 time groups/);
+    await $("#night-all").click();
+    for (const width of [1200, 390, 320]) {
+      await page.setViewportSize({width, height: 925});
+      await page.evaluate(() => scrollTo(0, 0));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+      if (process.env.AG_QA_DIR) {
+        await page.screenshot({path: path.join(process.env.AG_QA_DIR, "morning-" + width + ".png")});
+      }
+    }
+    await $("#lock").click();
+    await $("#key").waitFor();
+    assert.equal(await $("#morning-date option").count(), 0);
+    for (const id of ["morning-status", "morning-feedback", "night-rooms", "night-counts"]) {
+      assert.equal(await $("#" + id).innerText(), "");
+    }
+    assert.deepEqual(errors, []);
+    console.log("PASS paired text, saved bytes, filters, groups, paging, responsive layout, lock and console");
+  } finally {
+    await browser.close();
+  }
+}
+
+check().catch(error => { console.error(error.message); process.exitCode = 1; });

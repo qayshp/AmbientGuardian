@@ -78,6 +78,20 @@
     </section>
     <section id="overnight" aria-labelledby="night-title" hidden>
       <h1 id="night-title">Overnight activity</h1>
+      <section id="morning" aria-labelledby="morning-title" hidden>
+        <div class="morning-row">
+          <div>
+            <h2 id="morning-title">Saved morning reports</h2>
+            <p class="sub">10 PM to 7 AM on the hub, filed by ending date.</p>
+          </div>
+          <div id="morning-actions">
+            <select aria-label="Morning ending date" id="morning-date"></select>
+            <button id="morning-save" type="button">Download text</button>
+          </div>
+        </div>
+        <p class="sub" id="morning-status" role="status"></p>
+        <p class="sub" id="morning-feedback" role="status"></p>
+      </section>
       <form id="night-form">
         <label>Starting date<input id="night-date" type="date" required></label>
         <label>From<input id="night-from" type="time" value="22:00" required></label>

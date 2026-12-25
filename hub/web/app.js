@@ -87,6 +87,10 @@ function reset() {
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
   el("night-form").reset();
+  el("morning").hidden = true;
+  el("morning-date").replaceChildren();
+  el("morning-save").disabled = false;
+  text("morning-status", ""); text("morning-feedback", "");
   el("night-group").value = "room";
   el("check-panel").open = false;
   el("check-panel").hidden = true;
@@ -531,6 +535,52 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
+function renderMornings(lost) {
+  const reports = latest.morning_reports, dates = el("morning-date");
+  el("morning").hidden = !reports;
+  if (!reports) return;
+  const messages = {
+    starting: "Checking for saved mornings…",
+    catching_up: "Saving missed reports, newest first.",
+    error: "A report could not be saved or verified. The hub will retry. Check local storage.",
+    too_large: "Too many records to save a night. Review shorter windows below."
+  };
+  text("morning-status", lost ? "Connection interrupted. Saved dates may have changed." :
+    messages[reports.status] || "");
+  if (reports.mornings.join() !== Array.from(dates.options, o => o.value).join()) {
+    const previous = dates.selectedIndex > 0 ? dates.value : "";
+    dates.replaceChildren(...reports.mornings.map(date => new Option(date, date)));
+    if (reports.mornings.includes(previous)) dates.value = previous;
+  }
+  el("morning-actions").hidden = !reports.mornings.length;
+}
+el("morning-date").addEventListener("change", () => text("morning-feedback", ""));
+el("morning-save").addEventListener("click", async () => {
+  const id = session, date = el("morning-date").value;
+  if (!latest?.morning_reports?.mornings.includes(date)) return;
+  el("morning-save").disabled = true;
+  text("morning-feedback", "Preparing text…");
+  try {
+    const data = await request("/api/mornings/" + date + ".txt", "GET", null, true);
+    if (session !== id) return;
+    if (el("overnight").hidden || date !== el("morning-date").value) {
+      text("morning-feedback", "");
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(data);
+    link.download = "overnight-" + date + ".txt";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    text("morning-feedback", "Keep this copy private. It stays on your device after the hub clears the original.");
+  } catch (error) {
+    if (session !== id) return;
+    if (error.status === 401) { reset(); return; }
+    text("morning-feedback", "Report unavailable. Check the selected morning and try again.");
+  } finally {
+    if (session === id) el("morning-save").disabled = false;
+  }
+});
 function renderChecks(lost) {
   const panel = el("check-panel");
   panel.hidden = !latest.sample_checks;
@@ -557,10 +607,12 @@ function renderChecks(lost) {
 el("check-panel").addEventListener("toggle", () => { if (el("check-panel").open) render(); });
 function render() {
   if (!latest) return;
-  const issue = latest.history?.status === "degraded" ? latest.history.message || "The local event archive needs attention." : "";
+  const issue = latest.history?.status === "degraded" ? latest.history.message || "The local event archive needs attention." :
+    ["error", "too_large"].includes(latest.morning_reports?.status) ? "Check Overnight activity. A saved morning report needs attention." : "";
   text("history-issue", issue); el("history-issue").hidden = !issue;
   const elapsed = secondsSince(received);
   const lost = disconnected || elapsed >= 2;
+  if (!el("overnight").hidden) renderMornings(lost);
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
   renderChecks(lost);
@@ -605,7 +657,7 @@ function render() {
     latest.current.room && !known ? "Waiting for fresh evidence." : latest.current.reason);
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
-async function request(path, method = "GET", body, image = false, pairingKey) {
+async function request(path, method = "GET", body, asBlob = false, pairingKey) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), path.startsWith("/api/overnight?") ? 12000 : 2200);
   try {
@@ -621,7 +673,7 @@ async function request(path, method = "GET", body, image = false, pairingKey) {
       error.status = response.status;
       throw error;
     }
-    if (image) return await response.blob();
+    if (asBlob) return await response.blob();
     const data = await response.json();
     if (path.startsWith("/api/events")) data.serverTime = Date.parse(response.headers.get("date"));
     return data;
