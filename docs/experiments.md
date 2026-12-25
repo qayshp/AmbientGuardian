@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 25, 2026 · Dashboard update
+
+Windows computer pilot at [6fffc03](https://github.com/qayshp/AmbientGuardian/commit/6fffc03), replacing `d14ea42`. Staged a verified source export outside the private data directory. On that host 113 repository tests and 12 separate operator fixture tests passed. Those additional checks depend on the private launcher. Use [#19](https://github.com/qayshp/AmbientGuardian/issues/19) for portable supervision and [archive safety](../hub/README.md#archive-safety) for roster and consent requirements.
+
+With the old launcher retained for rollback, stopped the single writer, confirmed lock release, switched the application, then resumed the existing limited Windows startup task. The noninteractive worker returned in under five seconds with an active sleep hold. The original computer remained a viewer through a loopback SSH tunnel. No Android software or camera settings changed. This was a planned restart, without a reboot or a crash test.
+
+The authenticated overnight API matched a read-only comparison of retained records across 14 completed windows, including event identities, order, times, types, labels and light directions. No images were requested. An unauthenticated request failed as expected. Both Fires advanced promptly. An initial short check failed on Portal. Longer checks saw fresh usable person samples and scene replies on all three alongside intermittent missed deadlines and unreachable readings. The cause remains unresolved. Verify advancing counters over multiple rounds per source, inspect archive health and check the viewer independently. A listening port or a single successful poll cannot establish continuous coverage.
+
 ## December 18, 2026 · Portal recovery trial
 
 Physical Portal Go, Android 10, clock debug build from d60963b on a0602ec, both recovery options enabled. Day Clock retained. [Issue #4](https://github.com/qayshp/AmbientGuardian/issues/4) remains open. The computer dashboard was started before the trial.
