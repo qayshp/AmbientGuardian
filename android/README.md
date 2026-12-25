@@ -49,6 +49,20 @@ In PowerShell, set `$adbTool` to an installed platform-tools ADB executable. Ins
 
 Skip the capture APK if running only fixtures. Inspect any preexisting package with these application IDs before using `install -r` for a project update. No Day Clock package, user data, startup setting or launcher change is necessary.
 
+### GuardianClock Home release build
+
+The `:clock` release build type is **GuardianClock Home**. It uses application ID `com.qayshp.ambientguardian.clock.home`, a distinct adaptive icon and the label **GuardianClock Home**. It is non-debuggable. The debug clock keeps package `com.qayshp.ambientguardian.clock`, label **GuardianClock** and its own data. Android therefore installs Home beside the debug clock and Day Clock with separate permissions, pairing and settings. Home currently inherits the experimental opt-in recovery controls from the shared clock code. The proposed first Home release plans manual Start on first install, upgrade and reboot. Decide whether to remove or validate recovery before household use; see [clock recovery](../docs/deployment-proposal.md#clock-recovery).
+
+Home is unsigned in this change. No signing config, release workflow or published Home release exists yet. Build it from `android/` with:
+
+~~~powershell
+.\gradlew.bat :clock:assembleRelease
+~~~
+
+The output is `clock\build\outputs\apk\release\clock-release-unsigned.apk`. The committed version defaults are `versionCode` 1 and `versionName` 0.1.0. Override them with `-PhomeVersionCode=<positive integer>` and `-PhomeVersionName=<x.y.z>`; invalid values fail the build. Keep release versions in the reviewed commit. [Release contract and remaining work](../docs/guardianclock-updates.md#why-the-current-builds-need-a-transition)
+
+Status at December 23, 2026: the Home release variant builds unsigned. No Home signing key, release workflow, published update, device install check or ADB-free pairing exists yet. Next, add the dedicated Home signing key and protected release workflow. Acceptance for this change: the release APK reports package `com.qayshp.ambientguardian.clock.home`, label **GuardianClock Home**, version defaults 1 and 0.1.0 and no debuggable flag, while the debug clock is unchanged.
+
 ## M0 install and boot test app
 
 The [debug-only M0 lab](m0test/README.md) tests a user-confirmed self-update and records boot and replacement separately. It has no camera or network permission. The test service is opt-in. The Android workflow builds the pair as a separate artifact and checks that both APKs share one signer. Physical installer prompts and reboot recovery require attended verification. Keep M0 out of household releases.
