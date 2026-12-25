@@ -71,6 +71,7 @@ def _classify(row, now, cursor):
 
     def unhealthy():
         reasons = {"stale_frame": "Stale or repeated frame", "unusable_frame": "Unusable frame",
+                   "unpaired": "Waiting for source pairing", "unauthorized": "Source authorization failed",
                    "camera_unavailable": "Camera unavailable", "source_unreachable": "Source unreachable",
                    "model_unavailable": "Detector unavailable"}
         if row.get("error") == "low_contrast":

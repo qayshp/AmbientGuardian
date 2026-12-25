@@ -1,6 +1,6 @@
 # AmbientGuardian observation protocol v1
 
-A hub pulls the newest JPEG from each configured source. Every poll runs inference on eligible fresh captures, including the first poll. A source can replace its newest completed capture while a consumer is busy. Each reference hub worker allows one request/inference in flight and queues zero frames. It skips missed ticks. Cameras have independent state. A timeout yields unknown and the next scheduled poll opens a new connection.
+A hub pulls the newest JPEG from each configured source. Every poll runs inference on eligible fresh captures, including the first poll. A source can replace its newest completed capture while a consumer is busy. Each reference hub worker allows one request/inference in flight and queues zero frames. It skips missed ticks. Cameras have independent state. A timeout yields unknown. The diagnostic client retries at the next poll. The [dashboard](../hub/README.md#offline-sources) backs off independently for unavailable sources and keeps serving authenticated history.
 
 ## Snapshot
 
