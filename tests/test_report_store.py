@@ -31,7 +31,7 @@ class ReportStoreTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.history = self.root / "disposable.sqlite3"
-        self.store = MorningReports(self.history, zone=timezone.utc)
+        self.store = MorningReports(self.history, "fixture", zone=timezone.utc)
         self.key = TODAY.isoformat()
         self.path = self.store.folder / f"overnight-{TODAY}.txt"
 
@@ -50,7 +50,7 @@ class ReportStoreTests(unittest.TestCase):
             data["events"] = []
             return data
 
-        self.store = MorningReports(self.history, zone=timezone.utc)
+        self.store = MorningReports(self.history, "fixture", zone=timezone.utc)
         self.assertEqual(self.store.check(changed, DUE + 3 * DAY_MS), "catching_up")
         self.assertEqual(self.store.check(changed, DUE + 3 * DAY_MS), "catching_up")
         self.assertEqual(self.store.check(changed, DUE + 3 * DAY_MS), "ready")
@@ -125,6 +125,43 @@ class ReportStoreTests(unittest.TestCase):
         self.addCleanup(dashboard.state.close)
         self.assertIsNone(dashboard.snapshot()["morning_reports"])
         self.assertFalse(self.store.folder.exists())
+
+    def test_crash_after_initial_index_write_or_before_report_publish(self):
+        self.store.folder.mkdir()
+        pending = self.store.folder / ".writing"
+        pending.write_text(json.dumps(dict(format=1, archive="fixture", first=self.key, files={})))
+        self.assertEqual(self.store.check(fake, DUE), "ready")
+        self.assertFalse(pending.exists())
+        self.path.replace(pending)
+        self.assertEqual(self.store.check(fake, DUE), "ready")
+        self.assertFalse(pending.exists())
+        self.assertIn(b"Dining area", self.path.read_bytes())
+
+    def test_a_replacement_archive_at_the_same_path_cannot_serve_or_expire_old_reports(self):
+        sources = [("demo", "http://127.0.0.1:1/v1/frame", "fixture-secret")]
+        def open_dashboard():
+            dashboard = Dashboard(sources, self.root / "settings.json", False,
+                                  history_path=self.history, morning_reports=True)
+            dashboard.reports.zone = timezone.utc
+            return dashboard
+        original = open_dashboard()
+        try:
+            self.assertEqual(original.reports.check(fake, DUE), "ready")
+            saved = self.path.read_bytes()
+        finally:
+            original.state.close()
+        restarted = open_dashboard()
+        try:
+            self.assertEqual(restarted.reports.check(fake, DUE), "ready")
+        finally:
+            restarted.state.close()
+        self.history.rename(self.root / "previous.sqlite3")
+        replacement = open_dashboard()
+        self.addCleanup(replacement.state.close)
+        self.assertEqual(replacement.reports.check(fake, DUE + RETENTION), "error")
+        self.assertEqual(replacement.reports.status()["mornings"], [])
+        self.assertIsNone(replacement.reports.download(self.key))
+        self.assertEqual(self.path.read_bytes(), saved)
 
     def test_background_worker_and_paired_download(self):
         dashboard = Dashboard([("demo", "http://127.0.0.1:1/v1/frame", "fixture-secret")],

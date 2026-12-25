@@ -137,6 +137,10 @@ class History:
     def scalar(self, sql, args=()):
         return self.db.execute(sql, args).fetchone()[0]
 
+    def report_scope(self):
+        """Identify this archive across moves without exporting the private cursor key."""
+        return hmac.digest(self.cursor.key, b"AmbientGuardian/morning-archive/v1", "sha256").hex()
+
     @staticmethod
     def cutoff():
         return int((time.time() - DAYS*86400) * 1000)

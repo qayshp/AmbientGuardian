@@ -187,7 +187,6 @@ class Dashboard:
             raise ValueError("Automatic morning reports require a persistent archive.")
         if self.persistent:
             history_path = private_path(history_path)
-        self.reports = MorningReports(history_path) if morning_reports else None
         if confirmed_removals and (not self.persistent or not history_path.is_file()):
             raise ArchiveSettingsError("Confirm source removal only against an existing archive.")
         if len(set(self.ids)) != len(self.ids):
@@ -216,6 +215,7 @@ class Dashboard:
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals)
+        self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
         for room in self.state.event_page()["rooms"]:

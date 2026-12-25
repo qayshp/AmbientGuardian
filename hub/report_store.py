@@ -46,20 +46,19 @@ def _write(target, data, *, replace=False):
     # The sibling staging file is private to this single-writer export directory.
     # Never replace a file that happens to have a report's name.
     pending = target.parent / ".writing"
-    with os.fdopen(os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0),
-                           0o600), "wb") as stream:
-        try:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    fd = os.open(pending, flags, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as stream:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-            stream.close()
-            if replace:
-                os.replace(pending, target)
-            else:
-                os.link(pending, target)
-        finally:
-            stream.close()
-            pending.unlink(missing_ok=True)
+        if replace:
+            os.replace(pending, target)
+        else:
+            os.link(pending, target)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 class MorningReports:
@@ -68,9 +67,10 @@ class MorningReports:
     No browser-supplied path is opened. Index the digest before publishing, so
     interruption can leave a retryable missing file but no unowned final file.
     """
-    def __init__(self, history, *, zone=None):
+    def __init__(self, history, scope, *, zone=None):
         self.folder = Path(str(history) + ".reports")
         self.index = self.folder / ".guardian-mornings.json"
+        self.scope = scope
         self.zone = zone
         self._lock = threading.Lock()
         self._status = "starting"
@@ -87,13 +87,21 @@ class MorningReports:
         _check(self.folder, folder=True)
         pending = self.folder / ".writing"
         if not self.index.exists():
-            if any(self.folder.iterdir()):
+            initial = {"format": 1, "archive": self.scope, "first": latest.isoformat(), "files": {}}
+            contents = list(self.folder.iterdir())
+            if not contents:
+                self._store(initial, replace=False)
+                return initial
+            # An interruption after a complete initial write can leave just the
+            # private staging file. Recover only an exact, matching empty index.
+            if contents != [pending]:
                 raise ValueError("Unmanaged directory")
-            initial = {"format": 1, "first": latest.isoformat(), "files": {}}
-            self._store(initial, replace=False)
-            return initial
+            staged = json.loads(_read(pending, 16384))
+            if not isinstance(staged, dict) or staged != dict(initial, first=str(_day(staged["first"]))):
+                raise ValueError("Unrecognized pending index")
+            os.link(pending, self.index)
         index = json.loads(_read(self.index, 16384))
-        if (not isinstance(index, dict) or index["format"] != 1
+        if (not isinstance(index, dict) or index["format"] != 1 or index["archive"] != self.scope
                 or not isinstance(index["files"], dict)):
             raise ValueError("Unknown report index")
         _day(index["first"])
