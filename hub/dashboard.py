@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import sqlite3
 import tempfile
 import threading
@@ -19,6 +20,7 @@ from urllib.parse import parse_qsl, urlsplit
 from .core import Camera, SourceError
 from .fixture import fixture_node
 from .guardianhub import detector_for, read_config
+from .history import ArchiveSettingsError, unique_fields
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
 
@@ -78,7 +80,7 @@ def check_token(value):
     return value
 
 
-def settings_from_document(document, ids, *, editing=False):
+def settings_from_document(document, ids, *, editing=False, persistent=False):
     if not isinstance(document, dict) or not isinstance(document.get("sources"), list):
         raise ValueError("A settings document must contain a sources list.")
     extra = "merge_room" if editing else "room_aliases"
@@ -92,7 +94,7 @@ def settings_from_document(document, ids, *, editing=False):
         if not isinstance(name, str) or name in result:
             raise ValueError("Source IDs must be unique.")
         result[name] = {key: value for key, value in entry.items() if key != "id"}
-    return validate_settings(result, ids)
+    return validate_settings(result, ids, persistent=persistent)
 
 
 def room_names(document):
@@ -156,27 +158,44 @@ class VersionConflict(Exception):
 
 
 class Dashboard:
-    def __init__(self, sources, path, demo, *, history_path=None):
+    def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=()):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
         self.demo = demo
         self.lock = threading.RLock()
         self.image_workers = {}
+        self.persistent = history_path is not None
+        if self.persistent:
+            history_path = private_path(history_path)
+        if confirmed_removals and (not self.persistent or not history_path.is_file()):
+            raise ArchiveSettingsError("Confirm source removal only against an existing archive.")
+        if len(set(self.ids)) != len(self.ids):
+            raise ArchiveSettingsError("Use a unique ID for each configured source.")
         document = {}
         if self.path.exists():
-            document = json.loads(self.path.read_text(encoding="utf-8-sig"))
-            initial = settings_from_document(document, self.ids)
+            try:
+                document = json.loads(self.path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
+                initial = settings_from_document(document, self.ids, persistent=self.persistent)
+            except ValueError as error:
+                raise ArchiveSettingsError(
+                    "Restore valid settings matching every source ID, including explicit enabled "
+                    "and event_images booleans. See hub/README.md, Archive safety.") from error
         else:
+            if self.persistent and history_path.exists() and history_path.stat().st_size:
+                raise ArchiveSettingsError(
+                    "Existing history requires its matching settings file. Restore it before restarting.")
             initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2,
                               "event_images": demo}
                        for i, name in enumerate(self.ids)}
+            if self.persistent:
+                write_settings(self.path, initial, {}, {})
         self.rooms = {item["room"]: item["room"] for item in initial.values()} | room_names(document)
         self.room_aliases = room_aliases(document, self.rooms)
         for source in initial.values():
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
-        self.state = RoomState(initial, history_path=private_path(history_path) if history_path is not None else None)
+        self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals)
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
         for room in self.state.event_page()["rooms"]:
@@ -200,7 +219,7 @@ class Dashboard:
             return self.state.event_page(**filters, room_aliases=self.room_aliases)
 
     def set_settings(self, document):
-        settings = settings_from_document(document, self.ids, editing=True)
+        settings = settings_from_document(document, self.ids, editing=True, persistent=self.persistent)
         labels = room_names(document)
         with self.lock:
             if "version" in document and document["version"] != self.version:
@@ -312,6 +331,15 @@ class Dashboard:
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
+    allow_reuse_address = os.name != "nt"
+    allow_reuse_port = False
+
+    def server_bind(self):
+        # On Windows SO_REUSEADDR can put two live HTTP servers on the
+        # same port. Fail before the second writer can reconcile an archive.
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, port, dashboard, token, *, passkeys_path=None):
         self.dashboard = dashboard
@@ -456,7 +484,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.body_read = True
         raw = self.rfile.read(size)
         if len(raw) == size:
-            payload = json.loads(raw.decode("utf-8"))
+            payload = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
             if isinstance(payload, dict):
                 return payload
         raise AuthError(400, "Provide a JSON object.")
@@ -584,6 +612,8 @@ def main():
     parser.add_argument("--settings", type=Path, help="private source display settings file")
     parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
     parser.add_argument("--history", type=Path, help="private 15-day SQLite archive (configured cameras default to the settings directory)")
+    parser.add_argument("--confirm-remove-source", action="append", default=[], metavar="ID",
+                        help="retire this omitted ID and permanently delete its stills, retaining event metadata")
     parser.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
@@ -609,9 +639,15 @@ def main():
             if args.viewer_token_file and environment_token is not None:
                 raise ValueError("Choose either a viewer token file or AMBIENTGUARDIAN_VIEWER_TOKEN.")
             token = check_token(environment_token) if environment_token is not None else viewer_token(token_file)
-            dashboard = Dashboard(sources, settings, args.demo, history_path=history)
+            # Reserve the port before applying any irreversible consent change.
+            # No requests are processed until setup is complete.
+            server = stack.enter_context(DashboardServer(args.port, None, token, passkeys_path=passkeys))
+            dashboard = Dashboard(sources, settings, args.demo, history_path=history,
+                                  confirmed_removals=args.confirm_remove_source)
             stack.callback(dashboard.state.close)
-            server = stack.enter_context(DashboardServer(args.port, dashboard, token, passkeys_path=passkeys))
+            server.dashboard = dashboard
+        except ArchiveSettingsError as error:
+            parser.exit(2, f"Dashboard setup failed. {error}\n")
         except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as e:
             parser.exit(2, f"Dashboard setup failed ({type(e).__name__}). Check private paths, archive, sources, settings, viewer token and port.\n")
         print(f"GuardianHub dashboard: http://localhost:{server.server_port}/", flush=True)

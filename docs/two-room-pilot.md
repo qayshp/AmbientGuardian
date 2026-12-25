@@ -48,8 +48,8 @@ Save the first file as `sources.json` and the following example as `settings.jso
 
 ```json
 {"sources":[
-  {"id":"portal","label":"Portal Go","room":"Room A","enabled":true},
-  {"id":"fire-a","label":"Fire tablet","room":"Room B","enabled":true}
+  {"id":"portal","label":"Portal Go","room":"Room A","enabled":true,"event_images":false},
+  {"id":"fire-a","label":"Fire tablet","room":"Room B","enabled":true,"event_images":false}
 ]}
 ```
 

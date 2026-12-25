@@ -226,6 +226,7 @@ class DashboardTests(unittest.TestCase):
         self.server.dashboard = dashboard
         document = self.document()
         document["sources"][0]["event_images"] = True
+        document["sources"][1]["event_images"] = False
         dashboard.set_settings(document)
         base_wall = time.time() - 60
 

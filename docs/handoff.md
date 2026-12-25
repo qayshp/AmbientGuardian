@@ -53,7 +53,9 @@ Use [Contributing](../CONTRIBUTING.md) for setup and checks. Choose one row. The
 
 ## Rules that protect the pilot
 
-Read [privacy and shutdown](privacy.md) and [operator boundaries](../CONTRIBUTING.md#physical-and-deployment-boundaries) before using hardware. Use public fixtures by default. Keep Day Clock and its data. Never reuse household history in a demo. **Excluding a device, disabling stills or opening an archive with mismatched settings can delete retained images.** [Archive safety](../hub/README.md#archive-safety)
+Read [privacy and shutdown](privacy.md) and [operator boundaries](../CONTRIBUTING.md#physical-and-deployment-boundaries) before using hardware. Use public fixtures by default. Keep Day Clock and its data. Never reuse household history in a demo. **Excluding a device or disabling stills deletes its retained images.** Older builds can also erase images on startup with mismatched settings. [Archive safety](../hub/README.md#archive-safety)
+
+**December 24, 2026 · [#18](https://github.com/qayshp/AmbientGuardian/issues/18).** Disposable startup tests reproduced silent image loss at `989d786`. Run `python -m unittest discover -s tests -p test_archive_startup.py -v` on the proposed fix based on `2da9ef0`. Verify that ambiguous configurations leave event rows and still bytes unchanged, while explicit withdrawal and confirmed retirement purge only eligible images. Independent source recovery is a separate change. See the PRs for tested revisions. No installed host upgrade or archive transfer follows from these tests.
 
 ## Reproduce without hardware
 
