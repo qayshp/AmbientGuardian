@@ -2,13 +2,17 @@
 
 [Roadmap](roadmap.md) · [Product requirements](AmbientGuardian-Product-Handoff.md) · [Current evidence](handoff.md) · [Open issues](https://github.com/qayshp/AmbientGuardian/issues)
 
-**First priority is [#4](https://github.com/qayshp/AmbientGuardian/issues/4).** Start [DEV-1](https://github.com/qayshp/AmbientGuardian/issues/6), [SPIKE-1](https://github.com/qayshp/AmbientGuardian/issues/11) and [SPIKE-2](https://github.com/qayshp/AmbientGuardian/issues/12) independently. Clock readability and synthetic reporting can proceed alongside them. The brief in Git defines scope and acceptance. Check the linked issue for ownership, completion and newer evidence before starting.
+**First priority is [#4](https://github.com/qayshp/AmbientGuardian/issues/4).** [DEV-1](https://github.com/qayshp/AmbientGuardian/issues/6) and [SPIKE-1](https://github.com/qayshp/AmbientGuardian/issues/11) can proceed independently. Review [#30](https://github.com/qayshp/AmbientGuardian/pull/30) before taking [SPIKE-2](https://github.com/qayshp/AmbientGuardian/issues/12). Check the [roadmap](roadmap.md#current-priorities) and the linked issue for ownership, completion and new evidence before starting.
 
-| Workstream | Independent development | Research spikes | What waits |
-| --- | --- | --- | --- |
-| Clock recovery | [DEV-1](https://github.com/qayshp/AmbientGuardian/issues/6) | [SPIKE-1](https://github.com/qayshp/AmbientGuardian/issues/11) and [SPIKE-2](https://github.com/qayshp/AmbientGuardian/issues/12) separately | Review both results before changing recovery behavior. Physical acceptance remains with #4. |
-| Orientation | [DEV-2](https://github.com/qayshp/AmbientGuardian/issues/7) | Later compare two layouts, long labels, glare and night comfort | Preserve ICU. Choose layout with user feedback before changing defaults. |
-| Morning report | [Worked night](../tests/fixtures/overnight/README.md), [coverage](../hub/coverage.py) and [legacy display](../hub/night.py) implemented | [SPIKE-3 findings](coverage.md) | Review measurement assumptions before storing intervals. Test the [experimental grouper](../hub/episodes.py) with unknown and conflicting evidence before any field comparison. |
+| Workstream | Where to start | Remaining boundary |
+| --- | --- | --- |
+| Clock recovery | Add the denied and unarmed tests. Research supported ways to show the clock separately from camera state. | Review both investigations before behavior changes. Physical acceptance remains with #4. |
+| Orientation | [DEV-2](https://github.com/qayshp/AmbientGuardian/issues/7) delivered [schedule logic and tests](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/DayPeriodScheduleTest.java). Compare two layouts with long labels and stable placement. | Preserve ICU as the fallback. Check glare and night comfort with the user before selecting a layout. |
+| Morning report | DEV-3–5 and SPIKE-3 are complete within their scopes. See the [worked night](../tests/fixtures/overnight/README.md), [coverage](coverage.md), [legacy display](../hub/night.py) and [#31](https://github.com/qayshp/AmbientGuardian/pull/31). | Check missing, overlapping and contradictory evidence. Agree on retention before saving coverage. |
+| Desktop recovery | [DEV-6](https://github.com/qayshp/AmbientGuardian/issues/18) is complete. For [DEV-7](https://github.com/qayshp/AmbientGuardian/issues/19), start from [the supervisor](dashboard-supervision.md) and review [#29](https://github.com/qayshp/AmbientGuardian/pull/29). | No real startup registration, reboot, launcher replacement or use of the active archive in a coding assignment. |
+| Hub comparison | [SPIKE-4](https://github.com/qayshp/AmbientGuardian/issues/20) starts with a deterministic, three-source [workload](deployment-proposal.md#capacity-experiment). | A fixture is only the first part. Comparable host trials require separate approval. |
+
+The briefs below preserve the original acceptance criteria, including completed tasks. The linked issues carry the full briefs for DEV-6, DEV-7 and SPIKE-4.
 
 ## How to assign one task
 

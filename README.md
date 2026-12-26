@@ -32,7 +32,7 @@ Motion or a brighter view can appear on the timeline even when the person detect
 
 ## What to build next
 
-**First, [#4 · Restore the clock](https://github.com/qayshp/AmbientGuardian/issues/4).** Investigate foreground launch and lost camera state separately. In parallel, test familiar day periods and review narrative summaries with synthetic overnight scenarios. Neither needs a physical device. The [roadmap](docs/roadmap.md) separates product outcomes from installation, hub and rollout gates. Start with the [engineering handoff](docs/handoff.md) and choose [one task](docs/tasks.md).
+**First, [#4 · Restore the clock](https://github.com/qayshp/AmbientGuardian/issues/4).** Investigate foreground launch and lost camera state separately. The custom day-period evaluator is in place. In parallel, compare readable clock layouts and test how missing observations affect the morning story. Start with screen previews and synthetic data. The [roadmap](docs/roadmap.md) separates product outcomes from installation, hub and rollout gates. Start with the [engineering handoff](docs/handoff.md) and choose [one task](docs/tasks.md).
 
 ## Try it without a camera
 

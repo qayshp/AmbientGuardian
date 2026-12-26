@@ -25,7 +25,7 @@ git branch -a --no-merged origin/main
 
 A fetch updates references without replacing work. Review divergence and uncommitted files before switching branches. Offline, state the last local SHA and mark remote status unknown.
 
-Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. Recheck before assuming a task is available.
+Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. Recheck before assuming a task is available. See the [pilot and source status](roadmap.md#pilot-and-source-status) and [current assignments](tasks.md) for work under review. DEV-2 delivered the custom day-period evaluator. The editor and display integration remain open.
 
 ## Current implementation and chosen direction
 
