@@ -98,6 +98,32 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #morning-date { min-height: 2.7rem; color: var(--teal); background: white; border: 1px solid #7c928a; border-radius: .4rem; padding: .45rem; }
 #morning-status:not(:empty), #morning-feedback:not(:empty) { margin-top: .5rem; }
 #morning-status { font-weight: 600; }
+#morning-text { white-space: pre-wrap; overflow-wrap: anywhere; background: white; padding: 1rem;
+  font: 1rem/1.55 ui-monospace, Consolas, monospace; border-radius: .4rem; }
+#passage { background: white; border: 1px solid var(--line); border-radius: .7rem;
+  overflow-wrap: anywhere; padding: clamp(.9rem, 3vw, 1.65rem); margin-top: 1.1rem; }
+#passage h2 { font-size: 1.35rem; }
+#passage p { margin-top: .4rem; }
+#passage .sub { font-size: .93rem; }
+.passage-seen { margin: .8rem 0 .45rem; font-size: .94rem; font-variant-numeric: tabular-nums; }
+.passage-seen caption { text-align: left; font-weight: 650; margin-bottom: .45rem; }
+.passage-seen th, .passage-seen td { padding: .4rem .8rem; }
+.passage-seen thead th { font-weight: 600; color: #435e56; background: #f1f4f2; }
+.passage-seen tbody th { background: transparent; border-top: 1px solid var(--line); }
+#passage h3 { font-size: 1.05rem; margin: 1.4rem 0 .35rem; }
+.passage-totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1rem;
+  color: #10483c; background: #e8f2ef; padding: .85rem 1rem; border-radius: .45rem; margin-block: 1rem; }
+.passage-totals strong { font-size: 1.55rem; line-height: 1.12; letter-spacing: -.035em; }
+.passage-totals span { font-size: 1.04rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+#passage .passage-totals p { flex-basis: 100%; margin: 0; }
+#passage details { border-top: 1px solid var(--line); }
+#passage details:first-of-type { margin-top: .65rem; }
+#passage details[open] { padding-bottom: .9rem; }
+#passage summary { cursor: pointer; color: var(--teal); font-weight: 650; padding-block: .85rem;
+  font-variant-numeric: tabular-nums; }
+#passage summary span { font-size: .92rem; font-weight: 500; color: #435e56; margin-left: .8rem; }
+#passage details[open] summary { padding-bottom: .1rem; }
+#passage details p { max-width: 75ch; }
 #night-form { display: grid; grid-template-columns: 1.25fr 1fr 1fr auto; align-items: end; gap: 1rem; margin: 1.5rem 0; }
 #night-form label { font-size: .9rem; min-width: 0; }
 #night-form input, #night-form button { height: 2.95rem; font-size: 1rem; }
@@ -147,6 +173,14 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
   #night-range { font-size: 1.22rem; line-height: 1.25; }
   #night-snapshot { margin-top: .2rem; font-size: .8rem; }
   .night-coverage { margin: .75rem 0; padding: .55rem .7rem; font-size: .85rem; }
+  #morning-actions { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #morning-date { grid-column: 1 / -1; }
+  #morning-actions button { font-size: .9rem; padding-inline: .25rem; line-height: 1.2; }
+  #morning-text { font: .95rem/1.5 "Segoe UI", Roboto, sans-serif; padding: .7rem; }
+  #passage { font-size: .95rem; }
+  #passage .passage-seen td, #passage .passage-seen th { padding: .5rem .32rem; font-size: .85rem; }
+  #passage summary span { display: block; margin-left: 1.15rem; }
+  .passage-totals { padding: .8rem; }
   #night-counts { margin-top: .8rem; }
   .summary, .fields { grid-template-columns: 1fr; }
   .section-title { align-items: flex-start; flex-wrap: wrap; gap: .65rem; }

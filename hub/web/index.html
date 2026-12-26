@@ -87,11 +87,16 @@
           </div>
           <div id="morning-actions">
             <select aria-label="Morning ending date" id="morning-date"></select>
+            <button id="morning-read" type="button" aria-controls="morning-copy" aria-expanded="false">Read report</button>
             <button id="morning-save" type="button">Download text</button>
           </div>
         </div>
         <p class="sub" id="morning-status" role="status"></p>
         <p class="sub" id="morning-feedback" role="status"></p>
+        <div id="morning-copy" hidden>
+          <pre id="morning-text"></pre>
+          <button id="morning-close" type="button">Close saved report</button>
+        </div>
       </section>
       <form id="night-form">
         <label>Starting date<input id="night-date" type="date" required></label>
@@ -106,6 +111,7 @@
           <p id="night-snapshot" class="sub"></p>
         </div>
         <p class="night-coverage"><strong>Coverage unknown.</strong> The history doesn’t show when each camera had a usable view. Gaps can hide activity.</p>
+        <section id="passage" aria-label="Passage review" hidden></section>
         <div id="night-counts" role="group" aria-label="Filter records by signal"></div>
         <p class="sub">Select a signal to filter records. One person can appear repeatedly. Motion and light changes can have other causes.</p>
         <div class="section-title">

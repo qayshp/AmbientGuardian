@@ -226,12 +226,12 @@ def describe(review, start_ms, end_ms, zone=None):
 
     home, hall = review["origin"], review["passage"]
     n, groups, others = review["count"], review["groups"], review["unpaired"]
-    times = []
-    for room in review["sightings"]:
-        when = "at " + at(room["first"])
-        if room["last"] != room["first"]:
-            when = f"first at {at(room['first'])}, last at {at(room['last'])}"
-        times.append(f"{room['room']} recorded {_number(room['count'], 'person detection')}, {when}.")
+    def short(ms):
+        return local(ms).strftime("%I:%M %p" + (" %z" if offsets else "")).lstrip("0")
+
+    times = [dict(room=room["room"], count=room["count"], first=at(room["first"]), last=at(room["last"]),
+                  first_minute=short(room["first"]), last_minute=short(room["last"]))
+             for room in review["sightings"]]
 
     entries = []
     for pair in review["pairs"]:
@@ -257,7 +257,7 @@ def describe(review, start_ms, end_ms, zone=None):
             if item["motion"]:
                 signals.append(_number(item["motion"], "motion event"))
             context.append(f"{item['room']} also recorded {' and '.join(signals)} during this period.")
-        entries.append(dict(title=f"{hall} at {at(b)} and {at(c)}",
+        entries.append(dict(title=f"{hall} at {at(b)} and {at(c)}", clocks=f"{short(b)} and {short(c)}",
                             gap=_elapsed(pair["between_ms"]), observed=" ".join(observed), context=" ".join(context)))
 
     single = [f"{home} recorded a person at {at(a)}, {hall} {sighting((b, c))}, then {home} at {at(d)}. "
@@ -289,6 +289,7 @@ def describe(review, start_ms, end_ms, zone=None):
         explanation = "These records do not support a trip count or duration. Trips may have been missed."
         meaning = ""
     return dict(method=METHOD, reason=None, times=times, headline=headline, elapsed=elapsed,
+                passage=hall, unpaired=others, count=n, between_ms=review["between_ms"], span_ms=review["span_ms"],
                 groups=f"{hall} had {_number(groups, 'group')} of person detections.",
                 away=f"Total time out of {home} is unknown.", explanation=explanation, meaning=meaning,
                 entries=entries, single=single, limits=limits, rule=(
@@ -303,7 +304,11 @@ def text_lines(story):
     lines = ["Passage review | Experimental | Hub local time"]
     if story["reason"]:
         return lines + [story["reason"]]
-    lines.extend(story["times"])
+    for item in story["times"]:
+        when = "at " + item["first"]
+        if item["first"] != item["last"]:
+            when = f"first at {item['first']}, last at {item['last']}"
+        lines.append(f"{item['room']} recorded {_number(item['count'], 'person detection')}, {when}.")
     lines.extend([story["groups"], "", story["headline"], story["away"], story["explanation"]])
     if story["meaning"]:
         lines.append(story["meaning"])

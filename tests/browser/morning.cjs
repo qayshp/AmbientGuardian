@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 async function check() {
-  const [port, ending, starting, digest] = process.argv.slice(2);
+  const [port, ending, starting, digest, exampleStart] = process.argv.slice(2);
   const base = "http://localhost:" + port + "/";
   const token = fs.readFileSync(0, "utf8");
   const browser = await chromium.launch({ channel: process.env.AG_BROWSER || "chrome", headless: true });
@@ -28,9 +28,21 @@ async function check() {
     await $("#key").fill(token);
     await $("#unlock-form button").click();
     await $("#morning-save").waitFor();
+    assert.equal(page.url(), base + "#overnight");
     assert.equal(await page.title(), "Overnight activity · AmbientGuardian");
     assert.equal(await $("vite-error-overlay, #webpack-dev-server-client-overlay, nextjs-portal").count(), 0);
+    await $("#morning-date").selectOption(starting);
+    await $("#morning-read").click();
+    await $("#morning-copy").waitFor();
+    assert.match(await $("#morning-text").textContent(), /2 possible trips/);
+    assert.equal(await $("#morning-read").getAttribute("aria-expanded"), "true");
+    await $("#morning-close").click();
+    assert.equal(await $("#morning-text").textContent(), "");
     await $("#morning-date").selectOption(ending);
+    await $("#morning-read").click();
+    await $("#morning-copy").waitFor();
+    assert.equal(crypto.createHash("sha256").update(await $("#morning-text").textContent()).digest("hex"), digest);
+    await $("#morning-read").click();
     const [download] = await Promise.all([page.waitForEvent("download"), $("#morning-save").click()]);
     assert.equal(download.suggestedFilename(), "overnight-" + ending + ".txt");
     const bytes = fs.readFileSync(await download.path());
@@ -58,10 +70,40 @@ async function check() {
         await page.screenshot({path: path.join(process.env.AG_QA_DIR, "morning-" + width + ".png")});
       }
     }
+    await $("#night-date").fill(exampleStart);
+    assert.equal(await $("#passage").textContent(), "");
+    await $("#night-form button").click();
+    await $(".passage-totals").waitFor();
+    assert.equal(await $(".passage-seen tbody tr").count(), 3);
+    assert.match(await $(".passage-seen tbody tr").first().innerText(), /Study.*10:00 PM/);
+    assert.match(await $(".passage-totals").innerText(), /2 possible trips/);
+    assert.match(await $(".passage-totals").innerText(), /9 min 40 sec/);
+    assert.match(await $(".passage-totals").innerText(), /Total time out of Study is unknown/);
+    const item = $("#passage details").first();
+    await item.locator("summary").click();
+    assert.match(await item.innerText(), /Front room also recorded 1 person detection/);
+    assert.match(await item.innerText(), /10:20:30 PM/);
+    assert.match(await item.innerText(), /brightened|dimmed/);
+    await $("#night-counts button").nth(1).click();
+    assert.match(await $(".passage-totals").innerText(), /2 possible trips/);
+    for (const width of [1200, 390, 320]) {
+      await page.setViewportSize({width, height: 925});
+      await $("#passage").evaluate(e => e.scrollIntoView());
+      assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+      if (process.env.AG_QA_DIR) {
+        await page.screenshot({path: path.join(process.env.AG_QA_DIR, "passage-" + width + ".png")});
+      }
+    }
+    await $("#morning-read").click();
+    await $("#morning-copy").waitFor();
+    await $("#morning-date").selectOption(starting);
+    assert.equal(await $("#morning-text").textContent(), "");
     await $('a[href="#overview"]').click();
+    await $("#check-panel summary").waitFor();
+    assert.equal(await $("#passage").textContent(), "");
     await $("#check-panel summary").click();
     await $("#checks > div").first().waitFor();
-    assert.match(await $(".sample-gap").innerText(), /4 checks without a usable reply/);
+    assert.deepEqual(await $(".sample-gap").allTextContents(), Array(2).fill("4 checks without a usable reply."));
     assert.match(await $(".sample-return").innerText(), /Signal returned after 3 checks/);
     assert.match(await $("#checks").innerText(), /Gaps ended 1/);
     assert.equal(await $("#location").innerText(), "Current location unknown");
@@ -73,16 +115,20 @@ async function check() {
         await page.screenshot({path: path.join(process.env.AG_QA_DIR, "gap-" + width + ".png")});
       }
     }
+    await $('a[href="#overnight"]').click();
+    await $(".passage-totals").waitFor();
+    await $("#morning-read").click();
+    await $("#morning-copy").waitFor();
     await $("#lock").click();
     await $("#key").waitFor();
     assert.equal(await $("#morning-date option").count(), 0);
     assert.equal(await $(".sample-gap, .sample-return").count(), 0);
     assert.equal(await $("#checks").innerText(), "");
-    for (const id of ["morning-status", "morning-feedback", "night-rooms", "night-counts"]) {
+    for (const id of ["morning-status", "morning-feedback", "morning-text", "passage", "night-rooms", "night-counts"]) {
       assert.equal(await $("#" + id).innerText(), "");
     }
     assert.deepEqual(errors, []);
-    console.log("PASS paired text, saved bytes, filters, groups, paging, responsive layout, lock and console");
+    console.log("PASS paired text, passage pairs, preview, saved bytes, filters, groups, paging, layout, lock and console");
   } finally {
     await browser.close();
   }

@@ -91,11 +91,11 @@ Opt in by adding `--morning-reports` to a dashboard with persistent history, or 
 - The private sibling directory `<history-file>.reports` contains `overnight-YYYY-MM-DD.txt` and a managed index. Use a local private filesystem with hard links. Keep the folder, index and matching archive together. An unknown directory or altered file is left alone. Failed reads or writes retry without stopping collection. A fixed window above 50,000 rows requires manual review in smaller intervals.
 - [Privacy and expiry](../docs/privacy.md#morning-snapshots) also apply to downloaded copies. No external delivery is configured.
 
-Under **Overnight activity → Saved morning reports**, choose the ending morning and select **Download text**. The date control is independent of the live report below it. Downloaded files are outside automatic rotation. If the host cannot write or verify a report, the dashboard shows a warning without exposing private paths.
+Under **Overnight activity → Saved morning reports**, choose the ending morning and select **Read report** to see the saved copy in place, or **Download text** to keep it. Changing the date, navigating away or locking clears the on-page copy. The date control is independent of the live report below it. Downloaded files are outside automatic rotation. If the host cannot write or verify a report, the dashboard shows a warning without exposing private paths.
 
 Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with `test_report_store.py` for synthetic grouping, clock changes, recovery, access control and rotation.
 
-For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the downloaded bytes, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots.
+For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the saved preview and download bytes, an expandable synthetic passage review, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots.
 
 ### Offline sources
 
