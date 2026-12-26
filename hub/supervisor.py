@@ -126,16 +126,20 @@ class Supervisor:
             progress = {}
         now = time.time()
         beat = ready.get("at")
+        launched = progress.get("started")
+        known_start = type(launched) in (int, float)
+        # A killed worker may leave a recent heartbeat. It cannot vouch for
+        # a later attempt, or for an independent CLI holding the writer lease.
         valid = (key and key == ready.get("generation") and type(beat) in (float, int)
-                 and 0 <= now - beat <= STALE)
+                 and known_start and launched <= beat and 0 <= now - beat <= STALE)
         reason = progress.get("reason")
         attempt = progress.get("attempt")
         if not key:
             phase = "stopping" if writer else "paused"
+        elif writer and not known_start:
+            phase = "writer_busy"
         elif writer:
-            launched = progress.get("started")
-            stale = (type(launched) in (int, float) and now - launched > STARTUP)
-            phase = "running" if valid else ("stalled" if stale else "starting")
+            phase = "running" if valid else ("stalled" if now - launched > STARTUP else "starting")
         elif not watching:
             phase = "waiting_for_supervisor"
         elif reason in FAILURES.values() or reason == "abrupt_exit":

@@ -180,6 +180,41 @@ os._exit(67)
                 preflight(self.home)
             self.assertIsNone(self.host.generation())
 
+    def test_archive_lock_shared_with_dashboard_and_import_before_pairing(self):
+        key = self.home / "must-not-create.key"
+        with lease(self.host.writer) as own, socket.socket() as listener:
+            self.assertTrue(own)
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(.1)
+            base = "http://127.0.0.1:" + str(listener.getsockname()[1])
+            for module, args, code in (
+                    ("hub.dashboard", ["--demo", "--history", str(self.db), "--viewer-token-file", str(key),
+                                       "--settings", str(self.home / SETTINGS), "--port", str(self.port)], 2),
+                    ("hub.history", ["--database", str(self.db), "--import-from", base,
+                                     "--viewer-token-file", str(self.home / KEY)], 1)):
+                result = subprocess.run([sys.executable, "-B", "-E", "-s", "-m", module, *args], cwd=ROOT,
+                                        timeout=20, capture_output=True)
+                self.assertEqual(result.returncode, code)
+            self.assertIn(b"History import failed (ValueError)", result.stderr)
+            self.assertFalse(key.exists())
+            with self.assertRaises(socket.timeout):
+                listener.accept()
+        self.preserved()
+
+    def test_previous_heartbeat_cannot_validate_another_writer_or_attempt(self):
+        self.host.change(True)
+        key = self.host.generation()
+        now = time.time()
+        put(self.host.ready, dict(at=now-1, generation=key))
+        with lease(self.host.writer) as own:
+            self.assertTrue(own)
+            self.assertEqual(self.host.status()["state"], "writer_busy")
+            put(self.host.progress, dict(generation=key, started=now))
+            self.assertEqual(self.host.status()["state"], "starting")
+            put(self.host.ready, dict(at=time.time(), generation=key))
+            self.assertEqual(self.host.status()["state"], "running")
+
     def test_busy_leases_stale_and_redacted_status(self):
         self.host.change(True)
         key = self.host.generation()

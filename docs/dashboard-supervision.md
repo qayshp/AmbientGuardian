@@ -1,17 +1,12 @@
-# Dashboard supervision checkpoint
+# Dashboard supervision
 
-**December 25, 2026 · In progress on `feat/portable-dashboard-host` based on [1a23b85](https://github.com/qayshp/AmbientGuardian/commit/1a23b85).** See [#19](https://github.com/qayshp/AmbientGuardian/issues/19) for acceptance. This branch has no production sign-off. Do not use it to replace a working launcher yet.
+[Issue #19](https://github.com/qayshp/AmbientGuardian/issues/19) · [Controls](../hub/supervisor.py) · [Dashboard child](../hub/managed.py) · [Locks](../hub/leases.py) · [Recovery tests](../tests/test_supervisor.py)
 
-## Resume here
+The portable foreground supervisor can restart one dashboard after a clean exit or crash. It requires explicit local enablement. It installs nothing, opens only loopback, and cannot start, stop or enroll a camera. **Start with disposable data.** This code has no production acceptance. The [Windows pilot](experiments.md#december-25-2026--automatic-reports-and-source-gaps) runs a separate launcher, route verifier, sleep hold and lock. Never point both launchers at one archive.
 
-- The [Windows pilot](experiments.md#december-25-2026--automatic-reports-and-source-gaps) was upgraded through [#26](https://github.com/qayshp/AmbientGuardian/pull/26) at `c6c2d5e`. Preserve the separate supervised writer, sleep hold and loopback viewer. Neither this development branch nor its locks run that pilot.
-- [#25](https://github.com/qayshp/AmbientGuardian/pull/25) automatic text reports are enabled on the pilot. First-run catch-up and paired download passed. Confirm unattended operation across a morning boundary separately.
-- The [source recovery tests](../tests/test_offline_dashboard.py) retained prior events and stills through a simulated peer outage. No production outage was injected.
-- This checkpoint prototypes [operator controls](../hub/supervisor.py), the [dashboard child](../hub/managed.py) and [process locks](../hub/leases.py). It also adds an existing-archive open mode and shares the writer lock with the dashboard CLI. The private pilot uses a different launcher and lock. Never start both against the same archive.
+## Camera-free rehearsal
 
-## Disposable baseline
-
-Use the [host environment](../CONTRIBUTING.md#host-baseline). Choose a **new absolute** directory outside the checkout. The `demo` command refuses an existing directory. Use the same absolute path below and an unused port. On Windows, Python must come from the host virtual environment.
+Use the [host environment](../CONTRIBUTING.md#host-baseline) from the repository root in two terminals. Replace the sample path everywhere with the same **new absolute** directory on a private local disk outside the checkout. Use an unused port. Only `demo` provisions a new private profile. It refuses an existing directory.
 
 ```sh
 python -m hub.supervisor --home "/absolute/new/demo" demo --port 8766
@@ -20,16 +15,44 @@ python -m hub.supervisor --home "/absolute/new/demo" enable
 python -m hub.supervisor --home "/absolute/new/demo" watch
 ```
 
-The proposed foreground watch runs until Stop. From a second terminal use `status` and `stop` with the same `--home`. Verify a paused state and released writer before any replacement. The code does not install a scheduled task or configure a camera. Treat a stale heartbeat as an operator investigation. Never kill a process solely by port or PID.
+In terminal two, run the first command below. Expect `running`, `watching: true` and `writer: true`. After confirming that this dashboard owns the port, visit [localhost](http://localhost:8766/), pair with the demo directory's `dashboard-viewer.key` and verify advancing sample checks. Use only that disposable key. The public photographs and simulated scenes need no camera. Then stop and recheck.
 
-**December 25, 2026 · Windows 11 ARM64, CPython 3.12.10.** Run `python -m unittest discover -s tests -p test_supervisor.py -v` from the host environment. The eight initial tests after `588b911` passed. A real test worker waited for a missing viewer key, returned 5.16 s after abrupt child loss with a previous retry, survived loss of its supervisor and was adopted without a duplicate writer. The prior stills, settings, key and metadata survived. Stop and a new watch invocation stayed paused. Simulated time covered retry storms and the 60-second ceiling. An occupied port received no probe. These disposable tests do not establish boot, sign-in or long-running host behavior. The HTTPS adapter is distinct from the private pilot's identity-checked ADB transport.
+```sh
+python -m hub.supervisor --home "/absolute/new/demo" status
+python -m hub.supervisor --home "/absolute/new/demo" stop
+python -m hub.supervisor --home "/absolute/new/demo" status
+python -m hub.supervisor --home "/absolute/new/demo" watch
+```
 
-## Failure boundaries
+Expect `paused`, both locks free and the last command to exit without serving. Wait through `stopping`. Repeat `enable` then `watch` to resume. The operator's **stop** invalidates the prior generation on disk. A closed terminal or crashed process leaves that intent unchanged. If Stop itself errors, recheck that it actually persisted. Missing or malformed intent means paused. The observer does not change on-device monitoring. Use the [separate camera Stops](privacy.md) when needed.
 
-At `f4bfdf4`, a disposable SQLite writer interrupted mid-transaction left a rollback journal that made a read-only startup fail. Now only the writer lease owner opens in existing-file read/write mode to allow SQLite recovery. A separate `check` stays read-only. The worker verifies the archive identity, roster and explicit still consent again on the final connection before any reconciliation. Missing inputs and consent mismatches fail closed. A Stop write that fails for lack of disk space falls back to removing the supervisor's own enable marker. The marker is separate from the settings, archive and pairing key.
+## Read the local status
 
-The Windows focused suite passed 11 tests including an abrupt writer exit during a transaction, integrity check after recovery, replacement-archive rejection and a simulated full disk. Repeat with `python -m unittest discover -s tests -p test_supervisor.py -v`. Test only disposable data.
+| State or field | Meaning and next check |
+| --- | --- |
+| `waiting_for_supervisor` | Enabled with no watcher or writer. Run `watch` using the same installation and home. |
+| `starting` / `retrying` | Look at `attempt` and the short reason. Restore prerequisites, check the occupied port or review the worker failure. Never send credentials to an unknown listener. |
+| `writer_busy` | The archive lease is taken without a corresponding launch record. Identify the other writer locally. Never delete a lock file to bypass this. |
+| `running` | A writer has a recent server and poll heartbeat. Check `watching` separately. A surviving worker may be serving with no restart protection. Restarting `watch` observes the existing lease. |
+| `stalled` | Writer still present with no recent heartbeat after the 30 s startup allowance. Request Stop and investigate if it stays stuck. The supervisor never kills a PID, evicts a port owner or starts a second writer to work around a hang. |
+| `stopping` / `paused` | Disabled. Wait for both writer and watcher to release before a change. A paused host stays paused across launcher retries. |
 
-## Next verification
+A recent heartbeat requires both HTTP loop and poll progress. It is refreshed about every two seconds and expires after 15 seconds. Verify **each source** and **saved reports** separately in the paired UI. Only the local controls report launch state. No HTTP health probe sends a viewer credential. Worker output is suppressed. Keep `supervision/`, including the current progress record and intent, private. A second watch exits with code 24. While enabled, a child exit, including code zero, triggers retries after 2, 4, 8, 16, 32 and then 60 seconds. A two-minute run resets the delay. An external launcher is needed to recover loss of the watcher itself.
 
-Review lock and archive races, run `python -m unittest discover -s tests -v` and the browser rehearsal, then document rollback and per-user startup examples. Never send credentials to an unverified loopback listener or silently drop a missing source. Require operator approval for an actual startup or production switch. Keep private paths, keys, reports, addresses and live data outside Git.
+## Existing profiles and rollback
+
+**Only for a separately approved installation.** Use an owner-only directory (POSIX mode 0700 and files 0600, or corresponding Windows access restrictions). The supervisor, dashboard CLI and legacy import CLI in this revision share one writer lease beside the archive. Embedded or older programs may use different locks. Verify a single writer independently. Do not share the disk over a network, link files, reassign the directory or run a fixture against a household archive.
+
+- `host.json` contains exactly `{"mode":"paired","port":8765,"morning_reports":false}`. Choose the port and [local report opt-in](../hub/README.md#automatic-morning-reports) during setup.
+- Restore the matching `dashboard-settings.json`, `dashboard-viewer.key`, `dashboard-history.sqlite3`, existing passkeys and report directory together. [Archive safety](../hub/README.md#archive-safety) governs intentional consent changes and retirement. This child cannot initialize or retire a production source.
+- `sources.json` uses the [existing bindings](../hub/pairing.py). The portable child accepts verified HTTPS endpoints with distinct, previously verified token fingerprints. A missing per-source token or offline device can recover independently. Keep its roster entry. The pilot's ADB route verification requires a separate adapter.
+- Run `check` before `enable`. Check inspects existing inputs read-only and may fail after an interrupted SQLite transaction. Only a writer lease owner may open the existing file read/write for normal journal recovery. Never delete a journal or generate a replacement archive. Restore matching prerequisites on failure. Archive identity, viewer key, host options and source configuration are bound at enable. Stop and re-enable after an authorized change. Normal display edits remain possible via the paired dashboard.
+- For rollback, issue `stop`, verify both locks free, disable the approved startup entry and restore the previous known-good launcher with its matching configuration. Keep the archive, keys, consent and saved reports. Validate advancing per-source samples, past records, one writer, sleep policy and Stop again. Rehearse with disposable data first.
+
+## Verification and next work
+
+**December 25, 2026 · Windows 11 ARM64, CPython 3.12.10.** Run `python -m unittest discover -s tests -p test_supervisor.py -v` then the [host suite](../CONTRIBUTING.md#host-baseline). At `f4bfdf4`, an interrupted disposable transaction left a hot rollback journal and a read-only restart failed. At `e9d96dc`, all 141 tests passed, including recovery under the writer lease, SQLite integrity, a simulated full disk during Stop and replacement-archive rejection. The browser rehearsal passed with demo data.
+
+After adding two cross-launch and stale heartbeat tests, all 143 host tests passed. A disposable worker waited for a missing key and recovered 5.03 seconds after abrupt child loss with a prior retry. Its replacement survived supervisor loss and a new watcher adopted it. Prior settings, viewer key, events and still bytes survived. Other tests exercise an occupied port without probing it, duplicate watches, stale state, and simulated retry timing. See [source recovery](../tests/test_offline_dashboard.py) for a simulated missing peer. No real outage was injected.
+
+The next gate is to review per-user startup examples, then separately approve and test each OS. Record sign-in versus unattended boot, elapsed recovery, duplicate starts, single writer, intact history, progressing sources, Stop, restart while stopped and rollback. These tests establish no machine startup, sleep behavior or hardware acceptance.
