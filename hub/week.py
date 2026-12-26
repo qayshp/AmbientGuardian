@@ -8,9 +8,9 @@ from statistics import median
 from .history import millis
 from .morning import DAY, period, render, window
 from .passage import MINUTE, MOTION
+from .routine import EVENING, MORNING, estimate
 from .story import QUARTER, _clock, _duration, followup, movement_groups, replay
 
-MORNING = 105 * MINUTE
 UNAVAILABLE = (OSError, ValueError, OverflowError, sqlite3.Error)  # includes WindowTooLarge
 
 
@@ -104,15 +104,23 @@ def comparison(day, read, saved, layout, *, zone=None):
                 if not copy.startswith("AmbientGuardian | Overnight activity\n" + period(start, end, zone) + "\n"):
                     continue
                 row["saved"] = True
-            data = read(start, until)
+            lookback = start - EVENING
+            try:
+                data = read(lookback, until)
+            except UNAVAILABLE:
+                # An oversized evening must not hide the regular overnight report.
+                lookback = start
+                data = read(start, until)
             health, now = data["history"], data["as_of_ms"]
             if (not health.get("persistent") or health["status"] != "ok" or health.get("unsaved_dropped")
                     or now < end or start <= now - health["retention_days"] * 86_400_000):
                 continue
-            night, morning = [], []
+            early, night, morning = [], [], []
             for event in data["events"]:
                 at = millis(event["at"])
-                if start <= at < end:
+                if lookback <= at < start:
+                    early.append(event)
+                elif start <= at < end:
                     night.append(event)
                 elif end <= at < until and at <= now:
                     morning.append(event)
@@ -133,6 +141,10 @@ def comparison(day, read, saved, layout, *, zone=None):
                     row["note"] = "Retained records differ from the saved night. Open its original briefing."
                     continue
             _night(row, report, start, end, zone)
+            if night:
+                evening = lookback < start and lookback > now - health["retention_days"] * 86_400_000
+                row["routine"] = estimate(early + night + morning, start, end, now, copy,
+                                          evening=evening, zone=zone)
             if not copy or not night:
                 continue
             story = None
@@ -145,6 +157,6 @@ def comparison(day, read, saved, layout, *, zone=None):
             _decisions(row, copy, story)
         except UNAVAILABLE:
             # A single expired or oversized day must not hide the other six.
-            row.update(_blank(date), saved=row["saved"])
+            rows[-1] = dict(_blank(date), saved=row["saved"])
     result["week"] = dict(end=str(day), summary=_describe(rows), rows=rows)
     return result

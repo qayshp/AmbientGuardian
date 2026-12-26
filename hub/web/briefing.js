@@ -98,11 +98,27 @@ function morningBriefing(report) {
   }
   fragment.append(caution);
 
+  const week = validWeek(report.week) ? report.week : null;
+  const selected = week && estimateFor(week.rows[0]);
+  if (selected) {
+    const block = section("Estimated routine");
+    block.classList.add("brief-routine");
+    const times = node("dl", "", "routine-times");
+    const evidence = fold("How these times were estimated", "", "routine-evidence");
+    for (const [key, label] of [["bedtime", "Bedtime"], ["start", "Morning start"]]) {
+      const pair = node("div");
+      pair.append(node("dt", label), node("dd", selected[key].time || "Unknown", "routine-" + key));
+      times.append(pair);
+      evidence.append(node("strong", label), node("p", selected[key].reason, "routine-" + key + "-reason"));
+    }
+    block.append(times, note("These estimates reflect changes in activity. Cameras cannot confirm sleep or waking."), evidence);
+  }
+
   const activity = document.createDocumentFragment();
   if (report.story) narrative(report.story);
   else {
     showOriginal();
-    comparison(report.week);
+    comparison(week);
   }
 
   function showOriginal() {
@@ -255,7 +271,7 @@ function morningBriefing(report) {
       morning.classList.add("brief-followup");
       morning.append(node("p", report.morning), note("Separate from the overnight totals."));
     }
-    comparison(report.week);
+    comparison(week);
     if (night.periods.length) {
       const periods = section("Periods of movement");
       periods.append(note("A gap of 15 minutes between motion records starts a new period."));
@@ -278,29 +294,48 @@ function morningBriefing(report) {
     }
   }
 
-  function comparison(week) {
+  function validWeek(week) {
     // Discard an incomplete or misdated supplement without losing the saved briefing.
     const last = Date.parse(date);
-    const checks = {sampled: "Checks sampled", limited: "Limited checks", unknown: "Coverage unknown"};
     const count = value => value === null || (Number.isSafeInteger(value) && value >= 0);
     const label = value => value === null || typeof value === "string";
-    if (!week || week.end !== date || typeof week.summary !== "string" ||
-        !Array.isArray(week.rows) || week.rows.length !== 7 || !week.rows.every((row, i) =>
+    return week && week.end === date && typeof week.summary === "string" &&
+        Array.isArray(week.rows) && week.rows.length === 7 && week.rows.every((row, i) =>
           row?.date === new Date(last - i * 86400000).toISOString().slice(0, 10) &&
-          ["records", "empty", "unavailable"].includes(row.state) && Object.hasOwn(checks, row.coverage) &&
+          ["records", "empty", "unavailable"].includes(row.state) && ["sampled", "limited", "unknown"].includes(row.coverage) &&
           [row.periods, row.possible, row.review].every(count) && [row.gap, row.gapRange, row.morning].every(label) &&
           typeof row.saved === "boolean" && typeof row.morningPending === "boolean" &&
           typeof row.note === "string" && typeof row.bins === "string" &&
-          /^[.M]*$/.test(row.bins) && [0, 24, 28, 32].includes(row.bins.length))) return;
+          /^[.M]*$/.test(row.bins) && [0, 24, 28, 32].includes(row.bins.length));
+  }
 
+  function estimateFor(row) {
+    // Older weeks have no routine. An invalid estimate affects only its own row.
+    const clock = /^(?:[1-9]|1[0-2]):[0-5]\d [AP]M(?: [+-](?:0\d|1[0-4])[0-5]\d)?$/;
+    const valid = item => typeof item?.reason === "string" && item.reason.trim() &&
+      (item.time === null || (typeof item.time === "string" && clock.test(item.time)));
+    const routine = row.routine;
+    return row.state === "records" && valid(routine?.bedtime) && valid(routine?.start) ? routine : null;
+  }
+
+  function comparison(week) {
+    if (!week) return;
+    const checks = {sampled: "Checks sampled", limited: "Limited checks", unknown: "Coverage unknown"};
+    const estimates = week.rows.some(estimateFor);
     const block = section("Last 7 nights");
     block.classList.add("brief-week");
     const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
     const columns = node("div", "", "week-columns");
     columns.setAttribute("aria-hidden", "true");
-    columns.append(node("span", "Date"), node("span", "Periods"),
-      node("span", "Longest gap", "week-gap"), node("span", "First motion"));
+    if (estimates) {
+      block.classList.add("week-routines");
+      columns.append(node("span", "Date"), node("span", "Bedtime"), node("span", "Morning start"));
+    } else {
+      columns.append(node("span", "Date"), node("span", "Periods"),
+        node("span", "Longest gap", "week-gap"), node("span", "First motion"));
+    }
     block.append(node("p", week.summary, "week-summary"),
+      ...(estimates ? [note("Dates refer to the morning. Both times are estimates.")] : []),
       note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. First motion covers 7–8:45 AM."),
       columns);
     for (const row of week.rows) {
@@ -313,8 +348,27 @@ function morningBriefing(report) {
       const grid = node("span", "", "week-columns");
       const periods = recorded ? row.periods ?? "—" : row.state === "empty" ? "No records" : "No data";
       const morning = row.morning || (row.morningPending ? "Pending" : "—");
-      grid.append(node("span", dayLabel, "week-date"), node("span", String(periods), "week-periods"),
-        node("span", row.gap || "—", "week-gap"), node("span", morning, "week-morning"));
+      grid.append(node("span", dayLabel, "week-date"));
+      const routine = estimateFor(row);
+      const count = node("span", String(periods), "week-periods");
+      const first = node("span", morning, "week-morning");
+      if (estimates) {
+        if (recorded) {
+          grid.append(node("span", routine?.bedtime.time || "—", routine ? "week-bedtime" : ""),
+            node("span", routine?.start.time || "—", routine ? "week-start" : ""));
+          const signals = node("small", "", "week-signals");
+          signals.append(count, row.periods === 1 ? " period · First motion " : " periods · First motion ", first);
+          grid.append(signals);
+        } else {
+          grid.append(count, node("span", "—"));
+          const signals = node("small", "First motion from 7 AM ", "week-signals");
+          signals.append(first);
+          signals.hidden = !row.morning && !row.morningPending;
+          grid.append(signals);
+        }
+      } else {
+        grid.append(count, node("span", row.gap || "—", "week-gap"), first);
+      }
       const legend = [checks[row.coverage]];
       if (recorded && row.possible) legend.push(number(row.possible) + " possible " + (row.possible === 1 ? "trip" : "trips"));
       if (recorded && row.review) legend.push(number(row.review) + (row.review === 1 ? " passage" : " passages") + " to review");
@@ -336,12 +390,18 @@ function morningBriefing(report) {
       if (legend.length > 1) status.append(node("br"), legend.slice(1).join(" · "));
       grid.append(status);
       heading.setAttribute("aria-label", [dayLabel + (current ? ", selected morning" : ""),
+        ...(routine ? ["Estimated bedtime " + (routine.bedtime.time || "unknown"),
+          "Estimated morning start " + (routine.start.time || "unknown")] : []),
         recorded ? (row.periods ?? "Unknown") + " movement periods" : periods,
-        "First morning motion " + (row.morning || (row.morningPending ? "pending" : "unknown")), ...legend].join(". "));
+        "First motion from 7 AM " + (row.morning || (row.morningPending ? "pending" : "unknown")), ...legend].join(". "));
       heading.append(grid);
       const metrics = node("dl", "", "week-metrics");
-      function metric(name, value) {
-        metrics.append(node("dt", name), node("dd", value));
+      function metric(name, value, css) {
+        metrics.append(node("dt", name), node("dd", value, css));
+      }
+      if (routine) {
+        metric("Estimated bedtime", routine.bedtime.reason, "week-bedtime-reason");
+        metric("Estimated morning start", routine.start.reason, "week-start-reason");
       }
       if (recorded) {
         metric("Longest gap in motion records", row.gap ? [row.gap, row.gapRange].filter(Boolean).join(" · ") : "Unknown");

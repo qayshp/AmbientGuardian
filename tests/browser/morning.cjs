@@ -102,6 +102,65 @@ async function checkBathroom(page, date) {
   console.log("PASS timed camera gaps, possible bathroom trips, exclusions, unknowns and malformed snapshots");
 }
 
+async function checkRoutine(page, date, week) {
+  // Check the actual disposable dashboard response first. Exercise definite
+  // display values separately so the browser checks never tune the estimator.
+  const card = page.locator(".brief-routine");
+  const current = week.rows[0].routine;
+  for (const key of ["bedtime", "start"]) {
+    assert((await card.locator(".routine-" + key).innerText()).includes(current[key].time ?? "Unknown"));
+  }
+  const example = {
+    bedtime: {time: "10:42 PM", reason: "Motion subsided near <Study>."},
+    start: {time: "6:33 AM", reason: "Repeated movement continued into the morning."}
+  };
+  const checks = await page.evaluate(({date, week, example}) => {
+    const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
+    const [first, previous] = week.rows;
+    const draw = routine => morningBriefing({...report, week: {...week, rows: [
+      {...first, routine},
+      {...previous, routine: {bedtime: {time: null, reason: "Evening unavailable."}, start: example.start}},
+      ...week.rows.slice(2)
+    ]}});
+    const invalid = [undefined, null, {}, {...example, start: {time: "25:00", reason: "unusable"}},
+      {...example, bedtime: {time: "9:22 PM", reason: 0}}];
+    const omitted = invalid.every(value => {
+      const fragment = draw(value);
+      return !fragment.querySelector(".brief-routine, .week-night.current .week-start") &&
+        !!fragment.querySelector(".brief-story") && fragment.querySelectorAll(".week-night").length === 7;
+    });
+    document.querySelector("#morning-briefing").replaceChildren(draw(example));
+    return omitted;
+  }, {date, week, example});
+  assert(checks);
+  const selected = page.locator(".week-night.current");
+  await card.locator(".routine-evidence summary").click();
+  await selected.locator("summary").click();
+  for (const [key, {time, reason}] of Object.entries(example)) {
+    assert((await card.locator(".routine-" + key).innerText()).includes(time));
+    assert((await selected.locator(".week-" + key).innerText()).includes(time));
+    assert((await card.locator(".routine-" + key + "-reason").innerText()).includes(reason));
+    assert((await selected.locator(".week-" + key + "-reason").innerText()).includes(reason));
+  }
+  assert.equal(await card.locator("study").count(), 0);
+  // The overview's dark current-location style used to leave white text
+  // in the selected night's pale panel. Check the actual expanded colors.
+  assert(await selected.evaluate(row => {
+    function luminance(rgb) {
+      const [r, g, b] = rgb.match(/\d+/g).slice(0, 3).map(n => Number(n) / 255)
+        .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    const bg = luminance(getComputedStyle(row).backgroundColor);
+    return [...row.querySelectorAll(".week-metrics dd, .week-note")].every(item => {
+      const fg = luminance(getComputedStyle(item).color);
+      return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 4.5;
+    });
+  }), "Selected night evidence needs readable text against the highlighted background");
+  assert.match(await page.locator(".week-night").nth(1).locator(".week-bedtime").innerText(), /—/);
+  console.log("PASS routine times, independent first motion, evidence, unknowns and optional fields");
+}
+
 async function checkWeek(page, base, narrative, supplement) {
   const week = page.locator(".brief-week");
   await week.waitFor();
@@ -119,9 +178,10 @@ async function checkWeek(page, base, narrative, supplement) {
     const repeated = {...week, rows: week.rows.map((row, i) => i === 2 ? week.rows[1] : row)};
     return [mismatched, repeated].every(bad => {
       const fragment = morningBriefing({...report, week: bad});
-      return !fragment.querySelector(".brief-week") && !!fragment.querySelector(".brief-story");
+      return !fragment.querySelector(".brief-week, .brief-routine") && !!fragment.querySelector(".brief-story");
     });
   }, {date: narrative, week: supplement.week}));
+  await checkRoutine(page, narrative, supplement.week);
   assert.equal(await week.locator(".week-night.current").getAttribute("data-date"), narrative);
   assert.equal(await nights.first().locator(".week-periods").innerText(), "1");
   assert.match(await nights.first().locator(".week-morning").innerText(), /7:05 AM/);
@@ -132,6 +192,8 @@ async function checkWeek(page, base, narrative, supplement) {
   assert.equal(await missing.getAttribute("data-state"), "empty");
   assert.match(await missing.locator(".week-periods").innerText(), /No records/i);
   assert.equal(await missing.locator(".week-bin.active").count(), 0);
+  assert.equal(await missing.locator(".week-bedtime, .week-start").count(), 0);
+  assert.match(await missing.locator(".week-signals").innerText(), /First motion.*7:24 AM/);
   assert.equal(await unsaved.locator(".week-periods").innerText(), "2");
   assert.equal(await unsaved.locator(".week-link").count(), 0);
   if (!await earlier.evaluate(row => row.open)) await earlier.locator("summary").click();
@@ -141,9 +203,11 @@ async function checkWeek(page, base, narrative, supplement) {
   for (const width of [320, 390, 1200]) {
     await page.setViewportSize({width, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert(await week.evaluate(card => [card, ...card.querySelectorAll("summary, .week-metrics")]
+    assert(await page.evaluate(() => [...document.querySelectorAll(
+      ".brief-week, .week-night summary, .week-metrics, .brief-routine, .routine-evidence")]
       .every(el => el.scrollWidth <= el.clientWidth + 1)));
     if (process.env.AG_QA_DIR && width === 390) {
+      await page.locator(".brief-routine").screenshot({path: path.join(process.env.AG_QA_DIR, "routine.png")});
       await week.screenshot({path: path.join(process.env.AG_QA_DIR, "week.png")});
     }
   }
@@ -154,6 +218,7 @@ async function checkWeek(page, base, narrative, supplement) {
   assert.equal(await page.locator("#morning-date").inputValue(), days[1]);
   assert.match(await page.locator("#morning-text").textContent(), /3 motion events/);
   assert.equal(await week.count(), 0); // This earlier snapshot predates camera checks.
+  assert.equal(await page.locator(".brief-routine").count(), 0);
   console.log("PASS seven dated nights, missing and unsaved nights, expanded metrics, widths and saved link");
 }
 
@@ -285,6 +350,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await page.goto(base + "#morning=" + measured);
   await checkBathroom(page, measured);
   assert.equal(await page.locator(".brief-week").count(), 0); // Context was withheld.
+  assert.equal(await page.locator(".brief-routine").count(), 0);
   const context = page.waitForResponse(base + "api/mornings/" + narrative + "/context");
   await page.goto(base + "#morning=" + narrative);
   await page.locator(".brief-story").waitFor();

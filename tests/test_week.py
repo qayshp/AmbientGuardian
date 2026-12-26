@@ -8,7 +8,7 @@ from hub.history import iso
 from hub.morning import DAY, render, window
 from hub.passage import MINUTE
 from hub.story import build
-from hub.week import comparison, MORNING
+from hub.week import comparison, EVENING, MORNING
 
 
 class WeekTests(unittest.TestCase):
@@ -29,6 +29,8 @@ class WeekTests(unittest.TestCase):
 
     def week(self):
         def read(a, b):
+            if (a + EVENING, b - MORNING) in self.bounds:
+                a += EVENING
             self.assertIn((a, b-MORNING), self.bounds)
             if a not in self.reports:
                 raise WindowTooLarge
@@ -51,6 +53,22 @@ class WeekTests(unittest.TestCase):
         self.assertTrue(all(r["possible"] is None for r in week["rows"]))
         self.assertEqual(week["rows"][2]["state"], "empty")
         self.assertEqual(week["rows"][2]["bins"], "")
+        self.assertNotIn("routine", week["rows"][2])
+
+    def test_evening_is_separate_and_overflow_falls_back_to_original_window(self):
+        self.add(0, -85)
+        self.add(0, 140)
+        before = self.week()["rows"][0]
+        self.assertEqual(before["periods"], 1)
+        self.assertIsNone(before["gap"])
+        def read(a, b):
+            if a not in self.reports:
+                raise WindowTooLarge
+            return self.reports[a]
+        after = comparison(self.day, read, self.copies.get, lambda *_: None, zone=timezone.utc)["week"]["rows"][0]
+        self.assertEqual(after["bins"], before["bins"])
+        self.assertEqual(after["state"], "records")
+        self.assertIsNone(after["routine"]["bedtime"]["time"])
 
     def test_midnight_continuation_and_separate_first_motion(self):
         for minute in (118, 121, 136, 152, 539, 540, 645):

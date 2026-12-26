@@ -54,9 +54,9 @@ def check():
             reports = dashboard.reports
             narrative = example - timedelta(days=2)
             # The comparison spans saved and archive-only nights separated
-            # by a completely empty night. Use the morning cutoff for offsets
+            # by an empty night with one post-cutoff movement. Use offsets
             # so a daylight saving change cannot move these across midnight.
-            for days, minutes in [(3, [-150, -90]), (1, [-120, -80, -30, 19])]:
+            for days, minutes in [(3, [-150, -90]), (2, [24]), (1, [-120, -80, -30, 19])]:
                 previous = narrative - timedelta(days=days)
                 _, cutoff = window(previous)
                 for i, offset in enumerate(minutes):

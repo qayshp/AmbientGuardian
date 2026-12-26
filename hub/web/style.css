@@ -29,8 +29,8 @@ button.primary:hover { background: #03453e; }
 .summary h2 { font-size: 1rem; letter-spacing: 0; margin-bottom: 1rem; }
 .summary strong { display: block; font-size: clamp(1.9rem, 3.6vw, 3rem); letter-spacing: -.048em; overflow-wrap: anywhere; }
 .summary p { margin-top: .8rem; }
-.current { background: #10483c; color: white; }
-.current p { color: #e4f2e9; }
+section.current { background: #10483c; color: white; }
+section.current p { color: #e4f2e9; }
 .last p, .sub, #mode { color: #495f57; }
 #elapsed { display: block; font-variant-numeric: tabular-nums; }
 .devices-title { margin-bottom: .8rem; }
@@ -159,6 +159,12 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .brief-trip[data-status="Review"] small { color: #794709; font-weight: 650; }
 .brief-trip[data-status="Possible"] small { color: #144c41; font-weight: 650; }
 .brief-followup { background: #eff7f4; border-color: #b0d3c7; }
+.routine-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem;
+  padding: .75rem; margin: 0 0 .6rem; border-radius: .5rem; background: #e8f5f0; }
+.routine-times dt { color: #315e53; font-size: .88rem; font-weight: 600; }
+.routine-times dd { color: #10483c; margin: .2rem 0 0; font-size: clamp(1.15rem, 5vw, 1.55rem);
+  letter-spacing: -.035em; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.routine-evidence p + strong { display: block; margin-top: .55rem; }
 .brief-week { container-type: inline-size; }
 .week-summary { max-width: 65ch; }
 .week-gap-inline { display: none; }
@@ -191,10 +197,17 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .week-note { margin: .6rem .5rem 0; font-size: .94rem; }
 .week-link { display: inline-block; color: var(--teal); font-weight: 650; padding: .65rem .5rem; }
 .week-night + .brief-note { margin-top: .6rem; }
+.week-routines .week-columns { grid-template-columns: .78fr 1.1fr 1.1fr; }
+.week-routines .week-gap-inline { display: inline; }
+.week-night .week-signals { grid-column: 1 / -1; text-align: left; font-size: .84rem; }
+.week-metrics .week-bedtime-reason, .week-metrics .week-start-reason { font-weight: 450; }
 @container (max-width: 30rem) {
   .week-columns { grid-template-columns: .85fr 1.12fr 1.15fr; }
   .week-columns .week-gap { display: none; }
   .week-status .week-gap-inline { display: inline; }
+}
+@container (max-width: 16rem) {
+  .week-routines .week-columns { font-size: .87rem; }
 }
 .brief-pauses ul { list-style: none; margin: 0; padding: 0; }
 .brief-pauses li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;

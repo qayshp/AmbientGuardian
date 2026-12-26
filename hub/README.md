@@ -107,6 +107,16 @@ Under **Overnight activity → Saved morning reports**, choose the ending mornin
 
 **Morning update.** When you open a three-room briefing, the dashboard can also show a separate account of the same morning from 07:00 up to the earlier of the viewing time or 08:45. This is calculated on demand from retained activity. Reopen to refresh. It changes neither the 22:00–07:00 totals nor the downloaded report. A missing supplement leaves the saved text readable. No new photographs or alert content are involved.
 
+#### Estimated routine
+
+The measured briefing and weekly comparison estimate when activity settled down and when sustained morning movement began. Dates refer to the morning. Expand **How these times were estimated** or open a date to see supporting observations and reasons for unknowns. A time can fall on either side of midnight.
+
+- **Bedtime** uses the end of substantial evening movement followed by an hour or more before the next recorded motion. A temporary pause during an active evening can be misleading.
+- **Morning start** looks for extended or repeated movement after a quieter interval. It can precede the separate first motion reading from 07:00. Reopen after 08:45 hub time for a completed morning.
+- These experimental times reflect household activity. A camera can miss movement or register someone else. The system cannot identify who moved, where they slept, or when they fell asleep or woke up.
+
+The [rules and limits](../docs/coverage.md#estimating-routine-changes) use existing metadata from 18:00 through the morning cutoff. Overnight totals still cover 22:00–07:00. The on-demand estimates stay out of notifications and original text downloads.
+
 #### Last 7 nights
 
 On a measured three-room briefing, compare the selected morning with the six preceding calendar dates in hub time. Tap a date to see the longest gap between recorded movement periods, possible bathroom trips, separate passages to review and the first recorded motion from 07:00 to 08:45. Open an earlier briefing if one was saved. Older reports that predate camera checks keep their original display.
