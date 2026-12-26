@@ -30,7 +30,7 @@ The [one-minute results](benchmarks.md#live-capture-and-person-detection-at-a-tw
 ## Why the current builds need a transition
 
 - The [Android job](../.github/workflows/android.yml) produces five-day debug artifacts and exercises an API 35 emulator. The [clock module](../android/clock/build.gradle) embeds the node service, targets API 35 and supports API 28. Its non-debuggable **GuardianClock Home** release variant builds with package `com.qayshp.ambientguardian.clock.home`, a distinct label and icon, and `homeVersionCode`/`homeVersionName` inputs that default to 1 and 0.1.0. The debug clock keeps package `com.qayshp.ambientguardian.clock` and version 1/0.1. The existing [lab prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab) supplies separate Node and Lab APKs. Neither is an update for the clock.
-- None of the four app modules declares a signing config. The Home release build is unsigned, and no Home signing key, release workflow or published Home release exists yet. Lab, Node and the debug Clock fix `versionCode` 1 and `versionName` 0.1; M0 accepts `-Pm0VersionCode` and `-Pm0VersionName`, and only M0 disables its release build type. Android CI builds only debug APKs with a debug key. It checks that the two M0 APKs from one job share a signer, not that a later job or local build uses the same certificate.
+- None of the four app modules declares a signing config. The Home release build is always unsigned; a separate helper outside Gradle can validate a dedicated Home key and sign an approved unsigned APK, see [Home signing key](#home-signing-key). No Home signing key is stored in the repository; no release workflow or published Home release exists yet. Lab, Node and the debug Clock fix `versionCode` 1 and `versionName` 0.1; M0 accepts `-Pm0VersionCode` and `-Pm0VersionName`, and only M0 disables its release build type. Android CI builds only debug APKs with a debug key. It checks that the two M0 APKs from one job share a signer, not that a later job or local build uses the same certificate.
 - Home uses the same `:clock` code as the debug prototype, so it inherits the experimental opt-in recovery controls. The proposed first Home release plans manual Start on first install, upgrade and reboot. Decide whether to remove or validate those controls before household use; see [clock recovery](deployment-proposal.md#clock-recovery).
 - The [Fire tablets](hardware.md) run API 28 with 32-bit app support. Portal runs API 29 and supports arm64. Android compares [signing certificates](https://developer.android.com/studio/publish/app-signing) on update and enforces [version ordering](https://developer.android.com/studio/publish/versioning). A signed debug APK does not establish a shared, durable production signer. Check the installed package, certificate and version privately on each device during enrollment.
 - An ordinary installer must be a [trusted install source](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()). Plan for [system confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller). The newer [user-action opt-out](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)) begins at API 31 and has additional conditions. Targeting API 35 cannot add that facility to API 28 or 29. Existing Portal launcher or admin privileges do not establish device ownership or silent installation rights for another app.
@@ -41,9 +41,115 @@ The [one-minute results](benchmarks.md#live-capture-and-person-detection-at-a-tw
 1. **Build without secrets.** Leave PR checks read-only. Manually dispatch a workflow restricted to protected `main`. Build exactly its reviewed commit SHA. Reject other refs and arbitrary source overrides. Run the Android tests, lint, host protocol tests and an upgrade test on API 28 and 29 for that exact commit. Assemble a non-debuggable home variant of `:clock`. Use a single APK for both architectures. If native dependencies appear, verify both `armeabi-v7a` and `arm64-v8a`. Exclude test instrumentation, standalone Node and Lab.
 2. **Give Home a durable identity.** Default to `com.qayshp.ambientguardian.clock.home` with a distinct label and icon. Home is an ordinary launcher entry and leaves the default launcher untouched. Keep debug GuardianClock and Day Clock installed. This avoids deleting app data or promoting a debug key. Home receives its own permissions, pairing and settings. Only consider an in-place cutover if a trusted production key already matches. Never uninstall to fix a signer mismatch.
 3. **Order releases.** Store an increasing positive `versionCode` in the reviewed commit. Set `versionName` to a three-part version, tag `v1.2.3`, release title `GuardianClock Home 1.2.3`, file `GuardianClock-Home.apk` (example). Serialize releases. Reject reused tags, version names or codes and values lower than any prior Home build, including field trials. Record the minimum compatible hub protocol. Keep the current protocol through the transition so a mixed fleet works.
-4. **Sign only the reviewed artifact.** A separate [protected environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) requires approval of the SHA, artifact digest and version. For a single maintainer, use explicit owner approval from the protected branch. GitHub’s prevent-self-review option requires a second eligible reviewer if the owner starts the run. If a separate reviewer is required but unavailable, hold the release. Pin actions by commit. Use an isolated signing job with no project build scripts, PR code or shared cache. Check the input digest, package, version, SDK levels, permission changes and debug flags independently. Sign with a dedicated, backed-up Home key, never the Android debug key. Hold it in a restricted signer or protected secret, keep a tested encrypted recovery copy offline and record the public certificate fingerprint independently. [Verify the final APK](https://developer.android.com/tools/apksigner) for API 28 onward and compare the signer to the expected fingerprint. Never expose a key to a test job.
+4. **Sign only the reviewed artifact.** A separate [protected environment](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) requires approval of the SHA, artifact digest and version. For a single maintainer, use explicit owner approval from the protected branch. GitHub’s prevent-self-review option requires a second eligible reviewer if the owner starts the run. If a separate reviewer is required but unavailable, hold the release. Pin actions by commit. Use an isolated signing job with no project build scripts, PR code or shared cache. Check the input digest, package, version, SDK levels, permission changes and debug flags independently. Sign with a dedicated, backed-up Home key, never the Android debug key. Hold it in a restricted signer or protected secret, keep a tested encrypted recovery copy offline and record the public certificate fingerprint independently. See [Home signing key](#home-signing-key) for the standalone local helper, storage, encrypted backup and fingerprint checks. [Verify the final APK](https://developer.android.com/tools/apksigner) for API 28 onward and compare the signer to the expected fingerprint. Never expose a key to a test job.
 5. **Test then publish the same bytes.** Only the publishing job needs release write access. Stage a draft, attach the signed APK, its SHA-256 and release notes with source SHA, version code, compatibility and recovery advice. For a pilot, publish as a prerelease with the final title and tag. An operator selects it explicitly on one test device with the certificate pinned. The default channel excludes prereleases. After acceptance promote those exact bytes to stable, rechecking the hash. If [release immutability](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) or another policy prevents that transition, use a private test distribution of the draft bytes and publish stable once. Never overwrite a released APK. A failed trial consumes its version.
 6. **Minimize published data.** This repository’s release assets are currently public. Only ship redistributable components after a license and artifact review, including the Portal SDK. Exclude household configuration, credentials, device addresses, photographs, rooms, events and telemetry. GitHub can see ordinary download metadata such as IP and time. Keep checks off on internet-isolated installations. If distribution becomes private, use approved offline transfer or an authenticated local cache. Never embed a repository token in an APK.
+
+## Home signing key
+
+Gradle never reads the Home signing key or the `AG_HOME_*` variables. `:clock:assembleRelease` always produces an unsigned `clock-release-unsigned.apk`, and debug tests and unsigned assembly work without signing material or with stray placeholder values. After an operator approves the input digest, package, version, permissions, SDK levels and non-debuggable flag, a separate helper, [sign_home_release.py](../tools/home-signing/sign_home_release.py), validates a dedicated Home key and signs that exact APK outside Gradle. No production key is created by this repository or exposed to PR CI. The helper requires JDK 17 (`JAVA_HOME` or `java` on `PATH`) and Android Build Tools 35.0.0 (`ANDROID_HOME` or `--build-tools`). It needs no Android device.
+
+The helper reads five environment variables. It stops without writing a signed output when a variable is missing or empty, the keystore is inside the repository, the Android debug keystore or certificate is supplied, a password is wrong, the alias is not a private key with an X.509 certificate, the certificate does not match the recorded SHA-256, the approved digest or identity differs, or the final signer differs.
+
+| Variable | Value |
+| --- | --- |
+| `AG_HOME_KEYSTORE` | Path to the Home keystore outside the repository. |
+| `AG_HOME_KEY_ALIAS` | Alias of the Home private key, for example `guardianclock-home`. |
+| `AG_HOME_STORE_PASSWORD` | Password for the keystore. |
+| `AG_HOME_KEY_PASSWORD` | Password for the private key. A PKCS12 keystore normally uses the same password for both. |
+| `AG_HOME_CERT_SHA256` | SHA-256 of the Home certificate from the independent enrollment record. Colons, spaces, letter case and a leading `SHA256:` label are ignored. |
+
+Keep passwords out of Git, the checkout, `gradle.properties`, build files, command-line arguments, `-P` properties, shell history, logs, issues and chat. Set them only in a private signing shell and clear them when finished. The helper passes passwords to its tools by environment variable name, never as values on the command line, and it does not print password values. Do not treat all signing output as secret-free: standard `keytool` and `apksigner` reports and errors can include the keystore path, key alias and public certificate fingerprints. Those are not passwords, but review any output before sharing it.
+
+### Storage and creation
+
+Create one dedicated Home key on an owner-controlled computer. Keep it outside every Git checkout in a folder that only the owner can access. On POSIX systems, set the folder mode to `700` and the key file mode to `600`. On Windows, use an owner-only folder or file permissions. Do not use a shared folder, a cloud-synced folder or the Android debug key. Do not keep a copy inside the repository, even in an ignored folder. The commands below use POSIX shell syntax; on Windows use equivalent private paths and owner-only file permissions.
+
+This POSIX example creates a PKCS12 key with RSA 4096 and a long validity. The command prompts for the passwords.
+
+~~~sh
+install -d -m 700 "$HOME/private/guardianclock-home"
+keytool -genkeypair -keystore "$HOME/private/guardianclock-home/guardianclock-home.p12" \
+  -storetype PKCS12 -alias guardianclock-home -keyalg RSA -keysize 4096 -validity 10000
+chmod 600 "$HOME/private/guardianclock-home/guardianclock-home.p12"
+~~~
+
+Use the same JDK 17 `keytool` that builds the APK. Record the alias, creation date and certificate SHA-256 in the private enrollment record that Obtainium setup uses. It is a public value, but keep the record independent of the keystore. Read the SHA-256 from the keystore with:
+
+~~~sh
+keytool -list -v -keystore "$HOME/private/guardianclock-home/guardianclock-home.p12" -alias guardianclock-home
+~~~
+
+Record the 64 hex characters from the `SHA256:` line without the label. Set `AG_HOME_CERT_SHA256` from that record. The helper fails when the keystore certificate does not match it.
+
+### Encrypted offline backup and recovery
+
+Keep an encrypted backup of the keystore on at least two offline media in separate locations. Use a backup passphrase that is different from the keystore passwords. Store the backup passphrase, store password and key password in protected places separate from the media, for example a password manager or a paper record. Do not put the encrypted backup in Git, cloud sync, email or chat. A plain ZIP or plain USB copy is not sufficient. For example, create an encrypted backup outside the repository with GnuPG, then copy it to each offline medium:
+
+~~~sh
+gpg --symmetric --cipher-algo AES256 \
+  --output "$HOME/private/guardianclock-home-backup.p12.gpg" \
+  "$HOME/private/guardianclock-home/guardianclock-home.p12"
+chmod 600 "$HOME/private/guardianclock-home-backup.p12.gpg"
+~~~
+
+Test recovery before you rely on a backup. Test each medium separately with the original keystore unavailable, for example moved or renamed on the original computer or restored on a different computer. Use only the records kept off the media. Recovery needs three separate secrets: the backup passphrase decrypts the archive, the store password opens the keystore, and the key password unlocks the private key. Losing any one of them loses the key. Repeat these checks after moving a backup or changing media, and record the date and result privately.
+
+1. Retrieve the backup passphrase from its protected record. Copy the encrypted backup from one medium into a new owner-only folder outside the repository. Decrypt it with GnuPG into a new owner-only folder while the original keystore is unavailable:
+
+   ~~~sh
+   install -d -m 700 "$HOME/private/guardianclock-home-restore"
+   (umask 077; gpg --output "$HOME/private/guardianclock-home-restore/guardianclock-home.p12" \
+     --decrypt "$HOME/private/guardianclock-home-backup.p12.gpg")
+   chmod 600 "$HOME/private/guardianclock-home-restore/guardianclock-home.p12"
+   ~~~
+
+   A wrong or missing backup passphrase must stop here.
+2. Retrieve the store password and key password from their protected records. In a private shell, point the helper at the restored keystore and run the key-only check. Do not run Gradle with a restored production key.
+
+   ~~~sh
+   export AG_HOME_KEYSTORE="$HOME/private/guardianclock-home-restore/guardianclock-home.p12"
+   export AG_HOME_KEY_ALIAS=guardianclock-home
+   # Set AG_HOME_STORE_PASSWORD and AG_HOME_KEY_PASSWORD from their records.
+   # Set AG_HOME_CERT_SHA256 from the independent enrollment record.
+   python tools/home-signing/sign_home_release.py --check-key
+   ~~~
+
+   The check fails if the store password is wrong, the alias is not a private key with an X.509 certificate, the key password is wrong, or the certificate SHA-256 differs from the record. This tests the store password and key password against the restored file.
+3. To prove the restored key can sign, run the helper on an already-built local unsigned APK and check its output. Use the restored key only in this isolated step, never through Gradle. Delete the signed output and the decrypted restore copy when the test ends. A full two-version signing rehearsal uses disposable test material only.
+4. Repeat steps 1–3 for each medium. A backup that has not restored successfully is not a backup.
+
+### Signing an approved APK
+
+1. Build the unsigned release with `./android/gradlew -p android :clock:assembleRelease` (`.\gradlew.bat` on Windows). Record its SHA-256, package `com.qayshp.ambientguardian.clock.home`, version, minSdk 28, targetSdk 35, permission set and non-debuggable flag for approval. Keep the approved input unchanged.
+2. In a private signing shell, set the five `AG_HOME_*` variables from the protected records and run the helper from the repository root:
+
+   ~~~sh
+   python tools/home-signing/sign_home_release.py \
+     --input android/clock/build/outputs/apk/release/clock-release-unsigned.apk \
+     --output android/clock/build/outputs/apk/release/clock-release.apk \
+     --expected-sha256 <64 hex characters from the approval record> \
+     --expected-version-code 7 \
+     --expected-version-name 1.2.3
+   ~~~
+
+   The output path must not exist. The helper checks the key and its passwords, requires the input to be unsigned and to match the approved digest, package, version, SDK levels, permission set and non-debuggable flag, then signs it with `apksigner` outside Gradle. It verifies the final APK for API 28 onward, requires exactly one signer whose SHA-256 matches `AG_HOME_CERT_SHA256`, rechecks the package, version, SDK levels, permissions and debug flag, and only then writes the output. Any failed check stops the step and removes partial output.
+3. Clear the `AG_HOME_*` variables from the private shell when finished.
+
+### Certificate fingerprint checks
+
+1. Before signing, set `AG_HOME_CERT_SHA256` from the independent record. The helper fails when the keystore certificate does not match it.
+2. After signing, verify the output independently and compare its signer to the record:
+
+   ~~~sh
+   "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --min-sdk-version 28 --verbose --print-certs \
+     android/clock/build/outputs/apk/release/clock-release.apk
+   ~~~
+
+   The output must contain exactly one signer, and its `Signer #1 certificate SHA-256 digest` must equal the recorded Home SHA-256. The debug certificate and a test key have different values and must fail this check. Also check package `com.qayshp.ambientguardian.clock.home` and the expected version with `aapt2 dump badging`.
+3. In Obtainium setup, enter the same SHA-256 in [Allowed signing certificate hashes](#enrollment-and-the-update-experience). On each device enrollment, check the installed package signer privately before use.
+
+The protected release workflow must repeat these checks independently. Until that workflow exists, keep locally signed APKs off devices unless the operator explicitly approves a limited test and completes the checks above.
 
 ## Enrollment and the update experience
 
@@ -63,7 +169,7 @@ The proposed release pipeline enforces package and version order. Filters select
 
 1. Check for an update while a caregiver is present. Confirm the expected version and package. Leave the clock running if offline, low on storage, on unstable power or if the hub is incompatible. Request no credentials to resolve an HTTP error.
 2. Update one room at a time. Agree on the coverage gap, stop the active camera locally and confirm the hub expires its evidence. Open Day Clock if the update must wait. Android’s installer temporarily occupies the screen. A third-party updater cannot enforce a camera-stop check, so keep installation attended.
-3. Confirm **Install**. On cancellation or failure, check the installed version and reopen the previous clock. On success, tap **Open**, check the new version in **About**, watch a minute change and verify the local Stop control. Do not assume automatic relaunch. Plan manual Start on first install, upgrade and reboot for this proposed initial Home release. The [debug recovery experiment](../android/README.md#guardianclock-prototype) can resume on reopening and needs separate evaluation.
+3. Confirm **Install**. On cancellation or failure, check the installed version and reopen the previous clock. On success, tap **Open**, check the new version in **About**, watch a minute change and verify the local Stop control. Do not assume automatic relaunch. Plan manual Start on first install, upgrade and reboot for this proposed initial Home release. Home inherits the experimental opt-in recovery controls from the shared clock code; remove or validate them before household use ([android/README](../android/README.md#guardianclock-home-release-build)).
 4. With renewed agreement, use **Start camera** and check fresh frames from the expected source, room and timestamp. Historical events and opted-in stills stay on the same hub. If the clock fails, open [Day Clock](orientation-clock-setup.md) immediately, mark coverage unavailable and halt rollout. Recover by releasing the last good code with a **higher** version code and compatible data migrations. Losing the signing key requires a new identity and enrollment.
 
 ## Remove the remaining ADB dependency
