@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Coverage and reminder checks
+
+**Review branches, no pilot change.** On Windows, a clean disposable clone at `9b25693` plus the 18 diffs in the [task index](tasks.md) passed 235 host tests and 731 relative Markdown references. Reuse the [earlier 14 heads](#december-26-2026--proposal-rehearsals), replacing #32 with `c967a25` and adding #69–72 at `7873f2c`, `c98c84f`, `6794840` and `c06b010` respectively. The separate Home signing proposal #17 was outside this check. Recheck updated heads before merging.
+
+- **Morning.** [#32](https://github.com/qayshp/AmbientGuardian/pull/32) passed 174 host tests alone. It leads with room and time warnings and sums passage spacing separately from time away. Without surrounding check totals it withholds destination estimates. In [#69](https://github.com/qayshp/AmbientGuardian/pull/69), identical half-hour totals hid the difference between zero and 180 usable person results in six minutes. A possible one-minute record needs a decision on retention before any implementation. No new data was collected by these simulations.
+- **Capacity.** [#70](https://github.com/qayshp/AmbientGuardian/pull/70) gives each source 900 scheduled slots in 30 simulated minutes. It counts an attempt finishing at 2.1 seconds in a two-second run as unfinished and never schedules the endpoint. Actual host throughput is unmeasured by this example.
+- **Notices.** [#71](https://github.com/qayshp/AmbientGuardian/pull/71) gave one silent decision for three copies of the same cue. A separate example triggered for the wrong person. [#72](https://github.com/qayshp/AmbientGuardian/pull/72) compared keeping the full report local with sending a generic availability notice. Recipient controls, consent, revocation and expiry remain open. No sending path was enabled.
+
 ## December 26, 2026 · Proposal rehearsals
 
 **Source only.** See the [issue and PR index](tasks.md). On Windows, a disposable clone of `362e80b` with the combined diffs of #29–32 and #59–68 passed 211 host tests. The review heads in that order were `6ec23ee`, `6b9db8d`, `0a98e52`, `55dfbe0`, `68105d5`, `fff6644`, `a692831`, `a98a435`, `b54d62d`, `88b7d5c`, `636b554`, `edab293`, `7589297` and `c6b3ac7`. To reproduce, apply those topic diffs in a fresh disposable clone, then run the [host suite](../CONTRIBUTING.md#host-baseline). No proposal was installed by this check.
