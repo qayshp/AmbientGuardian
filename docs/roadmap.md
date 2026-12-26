@@ -16,13 +16,13 @@ Use the [current assignments](tasks.md#current-work), [hub rollout tasks](tasks.
 
 ## Pilot and source status
 
-**December 26, 2026 · [source checkpoint](https://github.com/qayshp/AmbientGuardian/commit/9b25693).** Check [current pull requests](https://github.com/qayshp/AmbientGuardian/pulls) before assigning work. A passing build, a merge, a pilot installation and a published release are separate milestones.
+**December 26, 2026 · [source checkpoint](https://github.com/qayshp/AmbientGuardian/commit/59f33f6).** Check [current pull requests](https://github.com/qayshp/AmbientGuardian/pulls) before assigning work. A passing build, a merge, a pilot installation and a published release are separate milestones.
 
 - **Windows pilot.** [#18](https://github.com/qayshp/AmbientGuardian/issues/18) closed with [archive protection](../hub/README.md#archive-safety) and independent source recovery. [Migration verification](experiments.md#december-26-2026--archive-comparison-and-update-readiness) matched retained events and photos. Leave an unreachable source configured. Explicitly excluding it or disabling stills removes its saved images. The [verified pilot revision](experiments.md#december-25-2026--passage-review-and-portal-interruption) includes [#28](https://github.com/qayshp/AmbientGuardian/pull/28) and uses the existing private launcher.
 - **Portable recovery.** [#27](https://github.com/qayshp/AmbientGuardian/pull/27) added [supervision and durable Stop](dashboard-supervision.md) to main. [#29](https://github.com/qayshp/AmbientGuardian/pull/29) proposes Windows and macOS sign-in examples. [#19](https://github.com/qayshp/AmbientGuardian/issues/19) still needs separately approved host checks. Sign-in recovery does not establish unattended boot.
 - **Caregiver review.** After any room and time warnings, show what changed and the moments worth reviewing. [#31](https://github.com/qayshp/AmbientGuardian/pull/31) tests missing checks and equal clock windows with invented events. Multi-night comparisons and destination estimates are drafts outside the dashboard. Missing detections elsewhere cannot confirm a visit. Avoid treating nights without records as zeros.
 
-- **Private draft.** [#32](https://github.com/qayshp/AmbientGuardian/pull/32) puts affected rooms and times first, then possible trips, the elapsed span between observations and unresolved cases. It withholds destination estimates when surrounding checks are missing. A span is not measured time outside a room. [Combined checks](experiments.md#december-26-2026--coverage-and-reminder-checks) cover the drafts separately from the pilot.
+- **Private draft.** [#32](https://github.com/qayshp/AmbientGuardian/pull/32) puts affected rooms and times first, then possible trips, the elapsed span between observations and unresolved cases. A destination requires check totals covering the pair and a usable measurement block entirely between sightings. Time outside a room remains unknown. [Combined checks](experiments.md#december-26-2026--coverage-and-reminder-checks) cover the drafts separately from the pilot.
 
 ## Product sequence
 
