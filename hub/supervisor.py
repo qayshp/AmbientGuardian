@@ -163,7 +163,7 @@ class Supervisor:
                     time.sleep(.5)
                     continue
                 attempt += 1
-                put(self.progress, dict(generation=key, attempt=attempt, started=time.time()))
+                put(self.progress, dict(generation=key, attempt=attempt, started=time.time(), watch_pid=os.getpid()))
                 started = time.monotonic()
                 try:
                     code = self.launch(key)
@@ -191,7 +191,7 @@ class Supervisor:
             try:
                 from .managed import serve
                 return serve(self.home, read(self.intent).get("scope"), lambda: self.generation() == key,
-                             lambda: put(self.ready, dict(at=time.time(), generation=key)))
+                             lambda: put(self.ready, dict(at=time.time(), generation=key, pid=os.getpid())))
             finally:
                 self.ready.unlink(missing_ok=True)
 

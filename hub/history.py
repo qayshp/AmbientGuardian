@@ -393,13 +393,18 @@ def import_dashboard(base, token_file, database):
 
 
 if __name__ == "__main__":
+    from .leases import lease, writer_path
+
     parser = argparse.ArgumentParser(description="Copy the existing local dashboard's retained events into private history.")
     parser.add_argument("--import-from", required=True)
     parser.add_argument("--viewer-token-file", type=Path, required=True)
     parser.add_argument("--database", type=Path, required=True)
     options = parser.parse_args()
     try:
-        events, images, expired = import_dashboard(options.import_from, options.viewer_token_file, options.database)
+        with lease(writer_path(options.database)) as free:
+            if not free:
+                raise ValueError("Dashboard history is in use.")
+            events, images, expired = import_dashboard(options.import_from, options.viewer_token_file, options.database)
     except (OSError, sqlite3.Error, ValueError, KeyError, http.client.HTTPException) as error:
         parser.exit(1, f"History import failed ({type(error).__name__}). Check local pairing, storage and connectivity.\n")
     print(f"Events processed: {events}. Matched images verified: {images}. Images no longer available: {expired}.")
