@@ -9,8 +9,17 @@
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header><div class="bar"><strong>AmbientGuardian</strong><button id="lock" hidden>Lock dashboard</button></div></header>
+  <header><div class="bar">
+    <strong>AmbientGuardian</strong>
+    <span id="viewer-mode" hidden>Read only</span>
+    <button id="lock" hidden>Lock dashboard</button>
+  </div></header>
   <main>
+    <section id="viewer-status" class="pair" hidden>
+      <h1>Room dashboard</h1>
+      <p id="viewer-message" role="status"></p>
+      <button type="button" id="viewer-retry" hidden>Try again</button>
+    </section>
     <section id="pair" class="pair" hidden>
       <h1>Open room dashboard</h1>
       <button type="button" id="passkey-login" class="primary" hidden>Unlock with a passkey</button>

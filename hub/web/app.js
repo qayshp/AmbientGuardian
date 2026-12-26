@@ -1,6 +1,10 @@
 "use strict";
 
 const el = id => document.getElementById(id);
+// The gateway authenticates the device on every request and enforces read-only access.
+const tailnetViewer = document.documentElement.hasAttribute("data-tailnet-viewer");
+el("viewer-mode").hidden = !tailnetViewer;
+el("settings-open").hidden = tailnetViewer;
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",
   minute: "2-digit", second: "2-digit", timeZoneName: "short"
@@ -18,11 +22,14 @@ let auth = {}, authBusy = false, passkeyPrompt;
 const bindingKey = "ag-browser-binding-v1";
 const pendingLockKey = "ag-pending-lock-v1";
 const newBinding = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
-let binding = newBinding(), bindingSaved = false;
-try {
-  if (!/^[0-9a-f]{64}$/.test(localStorage.getItem(bindingKey))) localStorage.setItem(bindingKey, binding);
-  binding = localStorage.getItem(bindingKey); bindingSaved = true;
-} catch { /* One-page pairing remains available when browser storage is disabled. */ }
+let binding, bindingSaved = false;
+if (!tailnetViewer) {
+  binding = newBinding();
+  try {
+    if (!/^[0-9a-f]{64}$/.test(localStorage.getItem(bindingKey))) localStorage.setItem(bindingKey, binding);
+    binding = localStorage.getItem(bindingKey); bindingSaved = true;
+  } catch { /* One-page pairing remains available when browser storage is disabled. */ }
+}
 const eventNames = {
   person_detected: "Person detected", view_brighter: "Room brightened", view_darker: "Room dimmed",
   motion_in_view: "Movement in view", doorway_motion: "Doorway movement"
@@ -56,9 +63,9 @@ function show(section) {
   if (section !== "timeline") closePreview();
   closeMorning();
   clearNight();
-  for (const id of ["pair", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
-  el("lock").hidden = section === "pair";
-  el("views").hidden = section === "pair" || section === "settings";
+  for (const id of ["pair", "viewer-status", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
+  el("lock").hidden = tailnetViewer || section === "pair";
+  el("views").hidden = section === "pair" || section === "viewer-status" || section === "settings";
   for (const link of el("views").querySelectorAll("a")) {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -69,7 +76,7 @@ function show(section) {
 }
 function showRoute() {
   clearPage();
-  if (location.hash === "#settings") { edit(); return; }
+  if (!tailnetViewer && location.hash === "#settings") { edit(); return; }
   if (location.hash === "#overnight") {
     show("overnight");
     loadNight();
@@ -104,6 +111,12 @@ function reset() {
   el("merge-rooms").open = false;
   el("last-time").removeAttribute("datetime");
   auth = {...auth, authenticated: false, can_register: false};
+  if (tailnetViewer) {
+    text("viewer-message", "Dashboard unavailable. Check that Tailscale is connected on an approved device.");
+    el("viewer-retry").hidden = false;
+    show("viewer-status");
+    return;
+  }
   updateAccess();
   show("pair");
 }
@@ -716,7 +729,8 @@ function render() {
     ["error", "too_large"].includes(latest.morning_reports?.status) ? "Check Overnight activity. A saved morning report needs attention." : "";
   text("history-issue", issue); el("history-issue").hidden = !issue;
   const elapsed = secondsSince(received);
-  const lost = disconnected || elapsed >= 2;
+  // Only the history screens poll more slowly. Live evidence still expires after two seconds.
+  const lost = disconnected || elapsed >= (tailnetViewer && el("overview").hidden ? 5 : 2);
   if (!el("overnight").hidden) renderMornings(lost);
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
@@ -767,14 +781,16 @@ function render() {
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {
+  if (tailnetViewer && (method !== "GET" || pairingKey || body)) throw new Error("Read-only viewer");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), path.startsWith("/api/overnight?") ? 12000 : 2200);
+  const timeout = setTimeout(() => controller.abort(),
+    path.startsWith("/api/overnight?") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
-    const headers = {"X-Guardian-Browser": binding};
+    const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;
     if (body) headers["Content-Type"] = "application/json";
     const response = await fetch(path, {
-      method, headers, cache: "no-store", credentials: "same-origin", redirect: "error",
+      method, headers, cache: "no-store", credentials: tailnetViewer ? "omit" : "same-origin", redirect: "error",
       body: body ? JSON.stringify(body) : undefined, signal: controller.signal
     });
     if (!response.ok) {
@@ -806,6 +822,10 @@ async function poll(id) {
     liveSignature = JSON.stringify(data.events || []);
     if (roomsMerged) clearPage();
     if (accessChanged || archiveRecovered) pageAnchor = null;
+    if (tailnetViewer && accessChanged) {
+      closePreview();
+      clearPage();
+    }
     if (settingsChanged || archiveRecovered) {
       if (!el("overnight").hidden) loadNight();
       if (settingsChanged) closePreview();
@@ -819,6 +839,7 @@ async function poll(id) {
     render();
   } catch (error) {
     if (id !== session) return;
+    if (tailnetViewer) { reset(); return; }
     if (error.status === 401 || error.status === 403 || !latest) {
       reset();
       text("pair-message", error.status === 401 || error.status === 403
@@ -827,7 +848,9 @@ async function poll(id) {
     }
     disconnected = true; render();
   }
-  if (id === session) timer = setTimeout(() => poll(id), 450);
+  // Reading history needs fewer round trips. Check the grant again on every request.
+  const reviewing = tailnetViewer && el("overview").hidden;
+  if (id === session) timer = setTimeout(() => poll(id), reviewing ? 2500 : 450);
 }
 function updateAccess() {
   const browserSupports = window.isSecureContext && !!window.PublicKeyCredential && !!navigator.credentials;
@@ -859,7 +882,7 @@ function setAuthBusy(value) {
   el("unlock-form").querySelector("button").disabled = value;
 }
 let pendingLock = false;
-try { pendingLock = sessionStorage.getItem(pendingLockKey) === "1"; } catch { /* Storage is optional. */ }
+try { pendingLock = !tailnetViewer && sessionStorage.getItem(pendingLockKey) === "1"; } catch { /* Storage is optional. */ }
 function setPendingLock(value) {
   pendingLock = value;
   try {
@@ -882,6 +905,14 @@ async function lockDashboard() {
   }
 }
 async function restoreSession() {
+  if (tailnetViewer) {
+    if (document.hidden || auth.authenticated) return;
+    text("viewer-message", "Connecting to the dashboard…");
+    el("viewer-retry").hidden = true;
+    show("viewer-status");
+    auth = {authenticated: true};
+    return poll(++session);
+  }
   if (pendingLock) { await lockDashboard(); return; }
   const id = ++session;
   setAuthBusy(true);
@@ -991,15 +1022,24 @@ el("key-file").addEventListener("change", async () => {
     if (id === session) text("pair-message", "Choose the dashboard pairing file created by GuardianHub.");
   }
 });
-el("lock").addEventListener("click", lockDashboard);
+if (tailnetViewer) el("viewer-retry").addEventListener("click", restoreSession);
+else el("lock").addEventListener("click", lockDashboard);
 window.addEventListener("pagehide", reset);
 window.addEventListener("pageshow", restoreSession);
 window.addEventListener("online", () => { if (pendingLock || !latest) restoreSession(); });
 document.addEventListener("visibilitychange", () => {
+  if (tailnetViewer) {
+    if (document.hidden) reset();
+    else restoreSession();
+    return;
+  }
   if (document.hidden) closePreview();
   else render();
 });
-window.addEventListener("offline", () => { disconnected = true; render(); });
+window.addEventListener("offline", () => {
+  if (tailnetViewer) { reset(); return; }
+  disconnected = true; render();
+});
 setInterval(render, 250);
 
 function field(group, name, caption, value, type = "text") {
@@ -1102,7 +1142,7 @@ function edit() {
   updateAssignments();
   text("notice", ""); text("passkey-message", ""); updateAccess(); show("settings");
 }
-el("settings-open").addEventListener("click", edit);
+if (!tailnetViewer) el("settings-open").addEventListener("click", edit);
 el("room-editor").addEventListener("input", updateAssignments);
 for (const id of ["merge-from", "merge-into"]) el(id).addEventListener("change", updateMergeSummary);
 el("merge-rooms").addEventListener("toggle", () => {

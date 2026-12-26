@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Private Windows viewer
+
+The [read-only viewer](../hub/README.md#read-only-tailscale-viewer) ran alongside the private supervisor and hub at `56902a0`. Tailscale Serve 1.106.4 provided private HTTPS. Initially the viewer rejected the approved client because Windows ran the network daemon as a child of the service. Checking the service and its immediate daemon child resolved the denial. The original dashboard worker remained running. Direct viewer loopback access and an unlisted client were denied. The underlying dashboard still required pairing. The HTTPS viewer rejected settings writes, unknown origins and requests for the raw camera route.
+
+On an enrolled Windows laptop, Chrome at widths 1366, 390 and 320 opened the timeline and displayed the exact text saved by the hub. A retained JPEG rendered at phone width. Refresh required no dashboard key. Normal hostname access worked over IPv4. A forced IPv6 lookup returned no AAAA record on this client. Connecting with the verified tailnet IPv6 address and original TLS name succeeded. Synthetic browser checks covered clearing data on access loss, retry, hidden tabs and settings suppression. The host suite passed 161 tests on Windows.
+
+The viewer has independent startup and retry triggers. No physical reboot, certificate renewal, real device loss or offline DNS recovery was tested. Phone-width Chrome does not establish behavior in Safari. Keep [#52](https://github.com/qayshp/AmbientGuardian/issues/52) open for the broader access comparison.
+
 ## December 26, 2026 · Coverage and reminder checks
 
 **Review branches, no pilot change.** On Windows, a clean disposable clone at `9b25693` plus the 18 diffs in the [task index](tasks.md) passed 235 host tests and 731 relative Markdown references. Reuse the [earlier 14 heads](#december-26-2026--proposal-rehearsals), replacing #32 with `c967a25` and adding #69–72 at `7873f2c`, `c98c84f`, `6794840` and `c06b010` respectively. The separate Home signing proposal #17 was outside this check. Recheck updated heads before merging.

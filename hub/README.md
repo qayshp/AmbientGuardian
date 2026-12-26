@@ -145,6 +145,27 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@hub-com
 
 The server binds only to the computer's loopback address. Default private settings and key live in the current user's application-data directory. Override them with `--settings PATH` and `--viewer-token-file PATH` outside the repository. Use a separate key for a demonstration if sharing it with someone who should only see fixtures. End the hub with Ctrl+C. [Two-room walkthrough and cleanup](../docs/two-room-pilot.md)
 
+### Read-only Tailscale viewer
+
+On an approved device, connect Tailscale and open the host's private HTTPS address. Bookmark `/#overnight` for **Saved morning reports**. Choose the ending morning and **Read report**. `/#timeline` lists individual events and groups. **View still** requires both source consent and a separate device grant. The viewer checks access again after a tab returns to the foreground. No viewer key, browser enrollment or laptop tunnel is needed. Use the original paired dashboard for settings.
+
+**Trust boundary.** This optional [Windows process](tailnet_viewer.py) serves the same web assets with a read-only marker. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) terminates HTTPS. The process verifies the local Serve socket owner, exact HTTPS host, origin when supplied, Tailscale account, source address and current stable node ID from `tailscale whois --json`. It checks these on each request. API requests must carry the viewer header. Only selected GET routes are available. The process verifies the existing dashboard worker's socket, PID and creation time before using the local viewer key. It does not open the archive or forward cookies, login requests, settings, camera control or live feeds. A failure of the viewer leaves collection independent. [Privacy and revocation](../docs/privacy.md#room-awareness-and-notifications)
+
+**Operator setup after separate approval.** This adapter targets the Windows pilot supervisor. It expects its private worker file with `kind` set to `household`, `pid` and `created` from `psutil.Process(pid).create_time()`. The plain dashboard CLI does not publish that file. Preserve the existing host and its single writer. Use the host Python environment, a protected folder outside Git and a stable installation of the viewer script with its matching `web/` directory.
+
+1. Confirm Tailscale runs unattended, [MagicDNS and HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates) are enabled, the Windows CLI is under `C:\Program Files\Tailscale` and the intended private HTTPS port is free. Inspect `tailscale serve status --json` first. Do not replace an existing service. Never use Funnel.
+2. Privately verify each approved device against `tailscale status --json` and `tailscale whois --json ADDRESS`. Match the owner's numeric ID and login and each device's stable ID. Store a UTF-8 JSON file like this invented example. Use the host's full DNS name without a trailing dot. Add every approved address, using the same stable ID for that device's IPv4 and IPv6 entries. Omitted image grants deny stills.
+
+~~~json
+{"host":"hub.example.ts.net","user":123,"login":"viewer@example.invalid",
+ "addresses":{"192.0.2.30":{"id":"example-device","images":false}}}
+~~~
+
+3. Run `python -I -B tailnet_viewer.py --policy POLICY --key KEY --worker WORKER` with absolute private paths and the existing viewer key file. Use an independent, limited task with startup and retry triggers, no concurrent copies and no runtime limit. Verify direct access to `127.0.0.1:18765` returns 403. From an elevated console, `tailscale serve --bg --https=443 http://127.0.0.1:18765` configures [persistent private sharing](https://tailscale.com/docs/reference/tailscale-cli/serve). Keep the original port 8765 on loopback.
+4. Verify the HTTPS endpoint with a permitted and a denied client. Check report bytes against the managed copy, test refresh, settings denial and local key protection. Remove **all** addresses for a revoked device by atomically replacing the policy file and disable the lost device in Tailscale. Check denial on a fresh request. For shutdown, verify the mapping is still exclusively this viewer, run `tailscale serve --https=443 off` and disable and stop only the viewer task. Leave the hub running.
+
+**Offline checks.** Run `python -m unittest discover -s tests -p test_tailnet_viewer.py -v`. The [browser rehearsal](../tests/browser/morning.py) simulates read-only access, denial and retry with disposable inputs. Neither proves device enrollment or network recovery. [Pilot results](../docs/experiments.md#december-26-2026--private-windows-viewer)
+
 ## Tests and longer soak
 
 ~~~powershell

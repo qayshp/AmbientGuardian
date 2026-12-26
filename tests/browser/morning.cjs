@@ -5,6 +5,51 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
+// Simulate only the transport over the existing disposable dashboard. The
+// gateway's allowlist and application routes have separate Python tests.
+async function checkReadOnly(browser, base, token, ending, digest) {
+  const page = await browser.newPage({ viewport: {width: 390, height: 844} });
+  page.setDefaultTimeout(9000);
+  let denied = false, unexpected = 0;
+  await page.route("**/*", async route => {
+    const request = route.request();
+    const headers = request.headers();
+    const api = request.url().startsWith(base + "api/");
+    if (!request.url().startsWith(base) || request.method() !== "GET" ||
+        (api && (headers["x-guardian-viewer"] !== "1" || headers.authorization ||
+                 headers["x-guardian-browser"] || request.url().endsWith("/session")))) {
+      unexpected++;
+      return route.abort();
+    }
+    if (api && denied) return route.fulfill({status: 403, body: ""});
+    if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token}});
+    if (request.resourceType() !== "document") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.text()).replace('<html lang="en">', '<html lang="en" data-tailnet-viewer>');
+    await route.fulfill({response, body});
+  });
+  await page.goto(base + "#overnight");
+  await page.locator("#viewer-mode").waitFor();
+  await page.locator("#morning-date").selectOption(ending);
+  await page.locator("#morning-read").click();
+  await page.locator("#morning-copy").waitFor();
+  assert.equal(crypto.createHash("sha256").update(await page.locator("#morning-text").textContent()).digest("hex"), digest);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  denied = true;
+  await page.locator("#viewer-retry").waitFor();
+  assert.equal(await page.locator("#morning-text").textContent(), "");
+  assert.equal(await page.locator("#key:visible, #lock:visible, #settings-open:visible").count(), 0);
+  denied = false;
+  await page.locator("#viewer-retry").click();
+  await page.locator("#morning-read").waitFor();
+  await page.evaluate(() => { location.hash = "settings"; });
+  await page.locator("#overview").waitFor();
+  assert.equal(await page.locator("#settings:visible, #settings-open:visible").count(), 0);
+  assert.equal(unexpected, 0);
+  await page.close();
+  console.log("PASS read-only morning, access withdrawal, retry and settings suppression");
+}
+
 async function check() {
   const [port, ending, starting, digest, exampleStart] = process.argv.slice(2);
   const base = "http://localhost:" + port + "/";
@@ -129,6 +174,7 @@ async function check() {
     }
     assert.deepEqual(errors, []);
     console.log("PASS paired text, passage pairs, preview, saved bytes, filters, groups, paging, layout, lock and console");
+    await checkReadOnly(browser, base, token, ending, digest);
   } finally {
     await browser.close();
   }
