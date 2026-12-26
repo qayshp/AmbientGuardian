@@ -4,7 +4,7 @@
 
 AmbientGuardian has two independent goals. **A person living with dementia can glance at a familiar clock and get their bearings. A caregiver can review activity they missed, with the evidence and gaps behind each estimate.** A clock without sensors is useful on its own. A sensor can contribute to a report without a camera or display.
 
-The current pilot uses Android clocks and a computer for local detection and the dashboard. [Overnight activity](hub/README.md#overnight-activity) shows saved person detections, motion and light changes by room. Historical coverage is unknown. Estimating trips and gaps requires further evidence. A reused computer or the Portal Go could host the longer-term household timeline. [Product goals and worked night](docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) · [Ready assignments and research](docs/tasks.md)
+The current pilot uses Android clocks and a computer for local detection and the dashboard. [Overnight activity](hub/README.md#overnight-activity) shows saved person detections, motion and light changes by room or time. [Optional text reports](hub/README.md#automatic-morning-reports) save completed nights without a morning sign-in. [Sample gaps](docs/coverage.md#source-interruptions) describe this session only. Historical coverage and trip counts remain unknown. A reused computer or the Portal Go could host the longer-term household timeline. [Product goals and worked night](docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) · [Ready assignments and research](docs/tasks.md)
 
 The pilot keeps camera controls and Stop local. No cloud inference, audio, biometric identification, continuous recording, public camera feeds or automatic external alerts. Remote caregiver notices are a future goal with separate consent and policy requirements. [Privacy and data handling](docs/privacy.md)
 
@@ -32,7 +32,7 @@ Motion or a brighter view can appear on the timeline even when the person detect
 
 ## What to build next
 
-**First, [#4 · Restore the clock](https://github.com/qayshp/AmbientGuardian/issues/4).** Investigate foreground launch and lost camera state separately. In parallel, test familiar day periods and build a synthetic overnight report. Neither needs a physical device. The [roadmap](docs/roadmap.md) separates product outcomes from installation, hub and rollout gates. Start with the [engineering handoff](docs/handoff.md) and choose [one task](docs/tasks.md).
+**First, [#4 · Restore the clock](https://github.com/qayshp/AmbientGuardian/issues/4).** Investigate foreground launch and lost camera state separately. In parallel, test familiar day periods and review narrative summaries with synthetic overnight scenarios. Neither needs a physical device. The [roadmap](docs/roadmap.md) separates product outcomes from installation, hub and rollout gates. Start with the [engineering handoff](docs/handoff.md) and choose [one task](docs/tasks.md).
 
 ## Try it without a camera
 

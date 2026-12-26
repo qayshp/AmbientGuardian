@@ -14,7 +14,7 @@ The [product handoff](AmbientGuardian-Product-Handoff.md) defines outcomes and s
 
 ## Product sequence
 
-The [local morning export](../hub/README.md#automatic-morning-reports) adds automatic text preservation to the morning workstream. Verify a new dated file after an unattended night and missed windows after restart. Treat remote delivery as a separate decision about recipients, consent, failure handling and retention.
+The [local morning export](../hub/README.md#automatic-morning-reports) is enabled in the Windows pilot. Verify automatic operation after a real night and after interruptions. For narrative review, show the observed rooms and times first. Then describe possible trips, missing returns and contradictory evidence. Use synthetic examples to compare repeated detections, spill light, simultaneous activity and missed sightings. Keep an unobserved destination and a time between sightings distinct from actual occupancy. External delivery still needs recipient, consent, failure and retention decisions.
 
 These three workstreams reflect the agreed priorities. The [later sequence and exit evidence](AmbientGuardian-Product-Handoff.md#10-delivery-plan) are proposals. Move a capability forward only on evidence for that use. Keep feature maturity, current source coverage and confidence in an interpretation distinct.
 
