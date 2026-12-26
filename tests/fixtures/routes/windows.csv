@@ -1,0 +1,15 @@
+example,period,configured_origin,person_checks,missing_in,from,until
+study,night,Study,available,,,
+library,night,Library,available,,,
+other,day,Study,available,,,
+stationary,night,Study,available,,,
+missed,night,Study,gap,Hall,01:14:00,01:17:00
+linger,day,Study,available,,,
+passers,night,Study,available,,,
+spill,day,Study,available,,,
+dark,night,Study,gap,Library,01:26:00,01:32:00
+balanced,night,Study,gap,Hall,02:19:00,02:23:00
+unknown,night,Study,unknown,,,
+wrong-origin,night,Study,available,,,
+competing,night,Study,available,,,
+two,day,Study,available,,,
