@@ -105,6 +105,8 @@ Add a **Network health** view showing display visibility and minute advancement,
 
 ### Updates after a merge
 
+See the [release authority comparison](release-authority.md) for the approval options, repository checks and trust decisions that remain open.
+
 **Goal.** A contributor using any computer, coding assistant or model opens a pull request. Once reviewed work merges to `main`, GitHub builds and tests the resulting commit. An enrolled household computer can automatically deploy eligible hub and dashboard changes, verify recovery and show the result. The contributor can close the laptop after merging. Use the always-on Windows pilot host as the first target. [Comparing future hubs](#capacity-experiment) remains independent.
 
 **Today.** At [59ad73f](https://github.com/qayshp/AmbientGuardian/commit/59ad73f) the [host workflow](../.github/workflows/guardianhub.yml) tests PRs and pushes to `main` on Windows and Linux. [Android CI](../.github/workflows/android.yml) runs on selected paths or manual dispatch. Neither workflow updates a household. The [Windows installation](experiments.md#december-25-2026--passage-review-and-portal-interruption) uses operator-verified exports and a private launcher. [Supervision](dashboard-supervision.md) recovers an installed version. It does not select or install a successor.
