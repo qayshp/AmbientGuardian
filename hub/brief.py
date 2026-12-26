@@ -182,16 +182,17 @@ def _route_check(pair, hits, series, name):
     count = bisect_right(hits, end) - bisect_left(hits, start)
     if count:
         return "overlap", f"{name} also recorded a person between these sightings. Route unresolved."
+    if not series:
+        return "unknown", (f"No person was recorded in {name} between these sightings. "
+                           "There are no check totals for that interval. The route is unresolved.")
     if any(s.interrupted and s.start < end and start < s.end for s in series):
         return "unknown", f"The counter readings for {name} cannot be compared across this pair."
-    if not hits and not any(s.person for s in series):
-        return "unknown", f"No usable person evidence available for {name} that night."
     # A whole counter interval with zero usable person results matters even
     # when scene checks arrived. A positive delta cannot locate a sample.
     if any(s.person == 0 and s.start < end and start < s.end for s in series):
         return "unknown", f"This pair overlaps a period with no usable person checks in {name}."
     covered = sum(max(0, min(end, s.end) - max(start, s.start)) for s in series)
-    if series and covered != end - start:
+    if covered != end - start:
         return "unknown", f"Measurements in {name} do not span this pair."
     return "match", (f"No person detection in {name} between the two closest sightings. "
                      "A missed check or a different route could look the same.")
@@ -307,8 +308,6 @@ def _review(night, route, rooms, aliases, other, zone):
         if key is not None:
             outcome, note = _route_check(pair, hits, by_room[key], _label(rooms[key]))
             checks = _nearby_checks(pair, by_room[key], _label(rooms[key]), zone)
-            if measured and not by_room[key] and outcome == "match":
-                outcome, note = "unknown", f"No check totals available for {_label(rooms[key])}."
         scene = _scene(pair, result["passage"], zone, offsets)
         moments.append(Moment(entry["clocks"], entry["gap"], scene, entry["observed"],
                               entry["context"], outcome, note, checks))
@@ -324,8 +323,7 @@ def _review(night, route, rooms, aliases, other, zone):
         overlap = sum(m.outcome == "overlap" for m in moments)
         unknown = sum(m.outcome == "unknown" for m in moments)
         matches = n - overlap - unknown
-        if ((not hits and not any(s.person for s in by_room[key])) or
-                (unknown and not matches)):
+        if not any(s.person for s in by_room[key]) or (unknown and not matches):
             matches = None
         if matches:
             headline = f"{matches} possible {destination} trip" + ("s" if matches != 1 else "")
@@ -333,16 +331,17 @@ def _review(night, route, rooms, aliases, other, zone):
             headline = "No clear route match" if matches == 0 else "Route estimate unavailable"
         if n:
             explanation += f"The timing and light rules matched {n} pair{'s' if n != 1 else ''}. "
-        if matches:
-            explanation += (f"For {matches} of {n}, {other_name} recorded no person between "
+        if n > overlap:
+            explanation += (f"For {n - overlap} of {n}, {other_name} recorded no person between "
                             "the closest sightings. A missed detection could look the same. ")
-        elif overlap:
+        if overlap:
             portion = "the same interval" if n == 1 else f"{overlap} of the {n} intervals"
             explanation += f"{other_name} also recorded a person during {portion}. "
         if unknown:
             explanation += f"Pairs without enough checks to compare · {unknown}. "
-        limits.append(f"The {destination} estimate looks for paired sightings without a person "
-                      f"detection in {other_name} between them. A match does not establish a visit.")
+        limits.append(f"The {destination} estimate needs check totals spanning each pair and no person "
+                      f"detection in {other_name} between sightings. A check may have succeeded outside "
+                      "that gap. A match does not establish a visit.")
     if n:
         which = f"Across all {n} passage pairs" if n > 1 else "For the passage pair"
         limits.insert(0, f"{which} · {story['elapsed']} between sightings. Actual time away is unknown.")

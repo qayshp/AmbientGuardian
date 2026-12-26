@@ -174,9 +174,26 @@ class BriefTests(unittest.TestCase):
             self.assertIsNone(row.counts[2])
             self.assertNotIn("possible patio trip", row.headline)
 
-    def test_missing_room_checks_are_different_from_legacy_events_only(self):
+    def test_a_person_detection_elsewhere_that_night_cannot_validate_a_pair(self):
+        night = example(pairs=1, readings=False)
+        night.report["events"].append(dict(id="earlier", room_id="c", at=iso(A + 60_000),
+                                           type=PERSON, source_id="third"))
+        review = brief(night)
+        self.assertEqual(review.counts, (2, 1, None))
+        self.assertEqual(review.moments[0].outcome, "unknown")
+        self.assertIn("Route estimate unavailable", review.headline)
+        for content in (html(review), text(review)):
+            self.assertIn("Library recorded no person", content)
+            self.assertIn("no check totals for that interval", content)
+            self.assertNotIn("possible patio trip", content)
+
+    def test_events_without_totals_keep_direct_overlap_and_withhold_other_estimates(self):
         night = example(readings=False)
-        self.assertEqual(brief(night).counts, (4, 2, 1))
+        result = brief(night)
+        self.assertEqual(result.counts, (4, 2, None))
+        self.assertEqual([m.outcome for m in result.moments], ["unknown", "overlap"])
+        self.assertIn("1 of the 2 intervals", result.explanation)
+        self.assertIn("Pairs without enough checks to compare · 1", result.explanation)
         incomplete = replace(night, checks=(Checks("b", A, B, 500, 400, 480),))
         self.assertEqual(brief(incomplete).moments[0].outcome, "unknown")
         self.assertIn("Library · No check totals", html(brief(incomplete)))

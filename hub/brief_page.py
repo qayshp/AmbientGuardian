@@ -52,7 +52,7 @@ def _talking_points(review):
         lines.append("Passage sightings · " + " / ".join(times) + ".")
     if review.counts and times and len(times) < review.counts[1]:
         lines.append(f"Only {len(times)} of {review.counts[1]} pairs fit this route.")
-    if not review.counts:
+    if not review.counts or any(m.outcome == "unknown" for m in review.moments):
         lines.append(review.explanation)
     lines.append("Some activity may have gone unrecorded.")
     lines.append("These observations do not confirm where someone went, what they did or whether "
@@ -81,7 +81,8 @@ def text(review: Review):
     if review.scenes:
         body.extend(["", "Motion and light by room · New group after a gap over 5 minutes", *review.scenes])
     if review.history:
-        body.extend(["", "Ending morning · Groups · Pairs · Route matches"])
+        body.extend(["", "Ending morning · Groups · Pairs · Route matches",
+                     "A dash means no usable comparison. Sightings alone cannot rule out another route."])
         for label, counts, reason in review.history:
             result = " · ".join("—" if n is None else str(n) for n in counts) if counts else reason
             body.append(f"{label} · {result}")
@@ -181,7 +182,7 @@ def html(review: Review):
     if review.history:
         page.append('<section id="history"><h2>Compare nights</h2>')
         page.append('<p>Dates show the ending morning. A dash means there was no usable comparison. '
-                    'Zero means no match in the records.</p>')
+                    'Sightings alone cannot rule out another route. Zero means no match in the records.</p>')
         def values(counts):
             return tuple("—" if item is None else item for item in (counts or (None, None, None)))
         rows = [(review.morning.strftime("%b %d, %Y"), *values(review.counts))]
