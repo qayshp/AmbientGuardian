@@ -149,7 +149,10 @@ def analyze(report, start_ms, end_ms, route, rooms, aliases):
     hallway = [e for e in events if e.room == passage]
     groups = _groups(e for e in hallway if e.kind == PERSON)
     if not groups:
-        return unavailable(f"No person detections were recorded in {_label(rooms[passage])}.")
+        # A valid window may have scene records even when there is no passage
+        # person evidence. Preserve an unknown trip count in that case.
+        return dict(unavailable(f"No person detections were recorded in {_label(rooms[passage])}."),
+                    groups=0)
     main = Index([e for e in events if e.room == origin and e.kind == PERSON])
     lights = [Index([e for e in hallway if e.kind == signal]) for signal in (BRIGHT, DIM)]
     path, all_rooms = Index(hallway), Index(events)

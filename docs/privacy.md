@@ -45,6 +45,22 @@ While enabled, the host checks at startup and periodically, expiring managed rep
 - **Access.** The present viewer has broad rights. Before sharing selectively, implement and test independent revocable grants for dashboard, live view, images, preservation and export. Remote viewing is separate from receiving a notice.
 - **Delivery.** Remote summaries and notifications are [core goals](AmbientGuardian-Product-Handoff.md#who-gets-what). Use simulations only under current rules. Before external delivery revise the policy explicitly, review provider metadata exposure and bystanders, authorize each recipient, channel and payload, and verify cancellation, expiry, failure and acknowledgement. No automatic attachments. Provider acceptance does not show that a person saw the message. Audio, biometric recognition and automatic emergency action remain outside the pilot.
 
+## Morning notice proposal
+
+**Design only.** The pilot keeps [daily text](../hub/README.md#automatic-morning-reports) local. The [optional brief](../hub/README.md#private-morning-brief) is a private copy. No provider is configured. The initial delivery experiment should use a simulated recipient and invented reports.
+
+- Use the verified, indexed snapshot for the intended ending morning. A ready notice can say “Your morning report is ready.” If the correct file cannot be verified, distinguish a missing report from an uneventful night. Do not substitute yesterday's file. A delivery failure must not block collection or remove a local report.
+- Authorize the recipient, channel, local delivery time, quiet hours and expiration separately. Test duplicates across restart, withdrawal, late files, clock changes, ambiguous provider responses and bounded retries. Record provider acceptance separately from actual receipt. Avoid names, observations, report contents, photos and credentials in notices and logs.
+- Treat viewing as a separate grant. A proposed read-only report page could use [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) with restricted tailnet access and an explicit revocable viewer grant. Test access denial and revocation. Do not expose the archive directory or full dashboard. The [current listener](../hub/dashboard.py) expects a local host and origin. A phone cannot use another device's localhost URL. No public sharing or keys in links.
+
+| Candidate | What to evaluate |
+| --- | --- |
+| Phone notification | [Pushover](https://pushover.net/pricing) needs a receiving app. Evaluate [optional mobile encryption](https://pushover.net/api), lock-screen previews, provider metadata and revocation. |
+| Email | A dedicated sender using the [Gmail send-only scope](https://developers.google.com/workspace/gmail/api/auth/scopes) can avoid inbox access. Review credentials, forwarding and retention. |
+| SMS | Check [number, message, carrier and registration costs](https://www.twilio.com/en-us/sms/pricing/us) for the recipient's region. Assume a lock-screen preview may be seen by others. |
+
+A notice-only approach minimizes disclosure. Sending an actual summary, attachment or evidence needs its own explicit decision under [future access and retention](#future-access-and-retention).
+
 ## Verify offline operation and stop
 
 The installed model runs locally. The three-device tests used private transports, including computer-assisted relays. To verify a WAN-independent installation, first pair the intended devices, then test on an isolated LAN with internet egress blocked while local connectivity remains available. Use public fixtures to check inference, loss and recovery of a source, and which peers receive traffic. Repeat the local notification check if that feature is implemented. Record whether the clock advances and results continue. This acceptance check is still pending for a complete household deployment. [Measured topologies](benchmarks.md)
