@@ -79,10 +79,52 @@ def events(losses):
     return rows
 
 
-def replay(losses):
-    report = dict(events=events(losses), history=dict(persistent=True, status="ok", retention_days=15),
+def replay(losses, *, end=END):
+    """Rerun the rule on a prefix. A later return or light cannot explain an earlier cutoff."""
+    if not START < end <= END:
+        raise ValueError("Choose a cutoff inside the example night")
+    rows = [row for row in events(losses) if millis(row["at"]) < end]
+    report = dict(events=rows, history=dict(persistent=True, status="ok", retention_days=15),
                   as_of_ms=END)
-    return analyze(report, START, END, ROUTE, ROOMS, {})
+    return analyze(report, START, end, ROUTE, ROOMS, {})
+
+
+def other_room(pair, rows, room, losses=None):
+    """Check a single room between the closest sightings, including both endpoints.
+
+    Only this staged example has a complete list of injected losses. An absent
+    list means unknown checks. No outcome establishes a destination.
+    """
+    start, end = pair["first"][1], pair["second"][0]
+    if any(row["room_id"] == room and row["type"] == PERSON
+           and start <= millis(row["at"]) <= end for row in rows):
+        return "person detected"
+    if losses is None or any(loss.room == room and loss.start <= end and start < loss.end
+                             for loss in losses):
+        return "checks unknown or incomplete"
+    return "no person detection in the example"
+
+
+def comparison():
+    """Hold the underlying activity fixed while changing what can be observed."""
+    cut = Loss("b", RETURN.start, END, False)
+    lines = ["Same activity, two recordings | synthetic example | UTC",
+             f"Recording A. {cut.note()} Recording B has no injected loss."]
+    for end, label in ((END, "Full night"), (cut.start, f"Before {clock(cut.start)} in both")):
+        a, b = replay([cut], end=end), replay([], end=end)
+        lines.append(f"{label}. Hall sighting groups · A {a['groups']}, B {b['groups']}. "
+                     f"Matching pairs · A {a['count']}, B {b['count']}.")
+    lines.append("The missing return changed the count. The staged trips were identical.")
+
+    lost = Loss("c", at("01:31"), at("01:36"), True)
+    lines.extend(["", "Same trip, different evidence in another room", lost.note()])
+    for label, losses in (("Original", []), ("With missing person checks", [lost])):
+        pair = replay(losses)["pairs"][1]
+        left, right = clock(pair["first"][1]), clock(pair["second"][0])
+        status = other_room(pair, events(losses), lost.room, losses)
+        lines.append(f"{label}. Hall sightings at {left} and {right}. Library — {status}.")
+    lines.append("A missing Library detection cannot establish a visit elsewhere.")
+    return "\n".join(lines)
 
 
 def preview(losses):
@@ -132,3 +174,5 @@ def preview(losses):
 
 if __name__ == "__main__":
     print(preview([RETURN, CONFLICT]))
+    print()
+    print(comparison())

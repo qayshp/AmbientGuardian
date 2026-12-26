@@ -2,7 +2,9 @@
 import unittest
 from itertools import pairwise
 
-from experiments.night_replay import CONFLICT, END, RETURN, START, Loss, at, events, preview, replay
+from experiments.night_replay import (
+    CONFLICT, END, RETURN, START, Loss, at, comparison, events, other_room, preview, replay,
+)
 from hub.history import iso
 from hub.passage import BRIGHT, PERSON
 
@@ -59,3 +61,51 @@ class LossReplay(unittest.TestCase):
         for body in (entire, partial):
             self.assertNotIn("0 possible trips", body)
             self.assertNotIn("totaled", body)
+
+
+class CompareRecordings(unittest.TestCase):
+    def test_same_routine_with_and_without_a_missing_tail(self):
+        loss = Loss("b", RETURN.start, END, False)
+        self.assertEqual([replay(removed)["count"] for removed in ([loss], [])], [1, 2])
+        earlier = [replay(removed, end=loss.start) for removed in ([loss], [])]
+        self.assertEqual(earlier[0], earlier[1])
+        self.assertEqual((earlier[0]["groups"], earlier[0]["count"]), (3, 1))
+        body = comparison()
+        self.assertIn("Matching pairs · A 1, B 2", body)
+        self.assertIn("Matching pairs · A 1, B 1", body)
+        self.assertLess(body.index("Hall, 1:37 AM"), body.index("Matching pairs"))
+        self.assertLess(body.index("Library, 1:31 AM"), body.index("Library — person detected"))
+        self.assertIn("Library — checks unknown or incomplete", body)
+
+    def test_cutoff_excludes_later_evidence_even_if_both_sightings_are_in_view(self):
+        dim = at("01:38") + 10_000
+        self.assertEqual(replay([], end=dim)["count"], 1)
+        self.assertEqual(replay([], end=dim + 1)["count"], 2)
+        for end in (START, END + 1):
+            with self.assertRaises(ValueError):
+                replay([], end=end)
+
+    def test_another_room_with_missing_checks_cannot_rule_in_a_destination(self):
+        lost = Loss("c", at("01:31"), at("01:36"), True)
+        pair = replay([lost])["pairs"][1]
+        self.assertEqual(other_room(pair, events([]), "c"), "person detected")
+        self.assertEqual(other_room(pair, events([lost]), "c"), "checks unknown or incomplete")
+        self.assertEqual(other_room(pair, events([lost]), "c", [lost]), "checks unknown or incomplete")
+        # A real sighting during the interval is evidence even if a different part is missing.
+        later = Loss("c", at("01:33"), at("01:35"), False)
+        self.assertEqual(other_room(pair, events([later]), "c", [later]), "person detected")
+
+    def test_only_the_interval_between_closest_sightings_counts(self):
+        left, right = at("01:30"), at("01:38")
+        pair = {"first": [left - 1000, left], "second": [right, right + 1000]}
+        outside = [dict(room_id="c", type=PERSON, at=iso(t)) for t in (left - 1, right + 1)]
+        outside.append(dict(room_id="c", type=BRIGHT, at=iso(left)))
+        earlier = Loss("c", left - 2000, left, False)
+        other = Loss("a", left, right, False)
+        empty = "no person detection in the example"
+        self.assertEqual(other_room(pair, outside, "c", [earlier, other]), empty)
+        for t in (left, right):
+            hit = dict(room_id="c", type=PERSON, at=iso(t))
+            self.assertEqual(other_room(pair, outside + [hit], "c", []), "person detected")
+            lost = Loss("c", t, t + 1, True)
+            self.assertEqual(other_room(pair, outside, "c", [lost]), "checks unknown or incomplete")
