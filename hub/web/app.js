@@ -54,6 +54,7 @@ function ago(seconds) {
 }
 function show(section) {
   if (section !== "timeline") closePreview();
+  closeMorning();
   clearNight();
   for (const id of ["pair", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
   el("lock").hidden = section === "pair";
@@ -352,6 +353,8 @@ let nightVersion = 0, nightExpiry;
 function clearNight() {
   ++nightVersion;
   clearTimeout(nightExpiry);
+  el("passage").hidden = true;
+  el("passage").replaceChildren();
   for (const id of ["night-counts", "night-rooms", "night-range", "night-snapshot", "night-empty", "night-status"]) {
     el(id).replaceChildren();
   }
@@ -448,6 +451,51 @@ function nightGroup(rows, byTime) {
   details.append(summary, list, more);
   return details;
 }
+function showPassage(story) {
+  const box = el("passage");
+  box.replaceChildren();
+  box.hidden = !story;
+  if (!story) return;
+  box.append(element("h2", "Passage review"),
+    element("p", "Experimental · Hub local time · All signals in this window", "sub"));
+  if (story.reason) {
+    box.append(element("p", story.reason));
+    return;
+  }
+  const seen = element("table", "", "passage-seen");
+  seen.createCaption().textContent = "Person detections by room";
+  const head = seen.createTHead().insertRow();
+  for (const title of ["Room", "First", "Last"]) head.append(element("th", title));
+  const body = seen.createTBody();
+  for (const room of story.times) {
+    const row = body.insertRow();
+    row.append(element("th", room.room), element("td", room.first_minute),
+      element("td", room.count === 1 ? "Only once" : room.last_minute));
+  }
+  box.append(seen, element("p", story.groups + (story.unpaired ? " " + story.unpaired + " unpaired." : ""), "sub"));
+  const totals = element("div", "", "passage-totals");
+  totals.append(element("strong", story.headline));
+  if (story.elapsed) totals.append(element("span", story.elapsed + " between groups in total"));
+  totals.append(element("p", story.away));
+  box.append(totals);
+  if (story.meaning) box.append(element("p", story.meaning));
+  else box.append(element("p", story.explanation));
+  function detail(title, lines, duration) {
+    const row = document.createElement("details");
+    const summary = element("summary", title);
+    if (duration) summary.append(element("span", duration + " between groups"));
+    row.append(summary);
+    for (const line of lines) if (line) row.append(element("p", line));
+    box.append(row);
+  }
+  if (story.entries.length) {
+    box.append(element("p", story.limits[0], "sub"));
+    box.append(element("h3", story.passage + " sightings"));
+    for (const entry of story.entries) detail(entry.clocks, [entry.observed, entry.context], entry.gap);
+  }
+  if (story.single.length) detail("Other sequences outside the count", story.single);
+  detail("How to read these times", [story.elapsed ? story.explanation : "", ...story.limits, story.rule]);
+}
 function showNight(data, start, end) {
   const rows = data.events, now = data.as_of_ms;
   const caveats = [now < end ? "In progress" : "Updated", dateFormat.format(now)];
@@ -456,6 +504,7 @@ function showNight(data, start, end) {
   if (data.history.status === "degraded" || data.history.unsaved_dropped) caveats.push("History incomplete");
   text("night-range", nightClock.format(start) + " – " + nightClock.format(end));
   text("night-snapshot", caveats.join(" · "));
+  showPassage(data.passage_review);
   let selected = null;
   const buttons = nightSignals.map(([title, types], index) => {
     const count = rows.filter(row => types.includes(row.type)).length;
@@ -535,10 +584,21 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
+let morningRequest = 0;
+function closeMorning() {
+  ++morningRequest;
+  text("morning-text", "");
+  el("morning-copy").hidden = true;
+  el("morning-read").setAttribute("aria-expanded", "false");
+  text("morning-read", "Read report");
+  el("morning-read").disabled = false;
+  el("morning-save").disabled = false;
+  text("morning-feedback", "");
+}
 function renderMornings(lost) {
   const reports = latest.morning_reports, dates = el("morning-date");
   el("morning").hidden = !reports;
-  if (!reports) return;
+  if (!reports) { closeMorning(); return; }
   const messages = {
     starting: "Checking for saved mornings…",
     catching_up: "Saving missed reports, newest first.",
@@ -548,23 +608,44 @@ function renderMornings(lost) {
   text("morning-status", lost ? "Connection interrupted. Saved dates may have changed." :
     messages[reports.status] || "");
   if (reports.mornings.join() !== Array.from(dates.options, o => o.value).join()) {
+    closeMorning();
     const previous = dates.selectedIndex > 0 ? dates.value : "";
     dates.replaceChildren(...reports.mornings.map(date => new Option(date, date)));
     if (reports.mornings.includes(previous)) dates.value = previous;
   }
   el("morning-actions").hidden = !reports.mornings.length;
 }
-el("morning-date").addEventListener("change", () => text("morning-feedback", ""));
-el("morning-save").addEventListener("click", async () => {
+el("morning-date").addEventListener("change", closeMorning);
+el("morning-close").addEventListener("click", () => {
+  closeMorning();
+  el("morning-read").focus();
+});
+el("morning-read").addEventListener("click", () => {
+  if (!el("morning-copy").hidden) closeMorning();
+  else openMorning(true);
+});
+el("morning-save").addEventListener("click", () => openMorning(false));
+async function openMorning(preview) {
   const id = session, date = el("morning-date").value;
   if (!latest?.morning_reports?.mornings.includes(date)) return;
+  const version = ++morningRequest;
+  el("morning-read").disabled = true;
   el("morning-save").disabled = true;
   text("morning-feedback", "Preparing text…");
   try {
     const data = await request("/api/mornings/" + date + ".txt", "GET", null, true);
-    if (session !== id) return;
+    const copy = preview ? await data.text() : null;
+    if (session !== id || version !== morningRequest) return;
     if (el("overnight").hidden || date !== el("morning-date").value) {
       text("morning-feedback", "");
+      return;
+    }
+    if (preview) {
+      text("morning-text", copy);
+      el("morning-copy").hidden = false;
+      el("morning-read").setAttribute("aria-expanded", "true");
+      text("morning-read", "Close report");
+      text("morning-feedback", "Saved copy for " + date + ". The live review below may have newer information.");
       return;
     }
     const link = document.createElement("a");
@@ -574,13 +655,16 @@ el("morning-save").addEventListener("click", async () => {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     text("morning-feedback", "Keep this copy private. It stays on your device after the hub clears the original.");
   } catch (error) {
-    if (session !== id) return;
-    if (error.status === 401) { reset(); return; }
+    if (session !== id || version !== morningRequest) return;
+    if ([401, 403].includes(error.status)) { reset(); return; }
     text("morning-feedback", "Report unavailable. Check the selected morning and try again.");
   } finally {
-    if (session === id) el("morning-save").disabled = false;
+    if (session === id && version === morningRequest) {
+      el("morning-read").disabled = false;
+      el("morning-save").disabled = false;
+    }
   }
-});
+}
 function gapMessage(health, elapsed) {
   if (!health) return "";
   if (!health.gap) {

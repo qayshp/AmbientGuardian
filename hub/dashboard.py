@@ -26,6 +26,7 @@ from .history import ArchiveSettingsError, unique_fields
 from .leases import lease, writer_path
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
+from .passage import Route, analyze, describe
 from .report_store import MorningReports
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
@@ -175,7 +176,7 @@ class VersionConflict(Exception):
 
 class Dashboard:
     def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=(), morning_reports=False,
-                 expected_archive=None):
+                 morning_route=None, expected_archive=None):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
@@ -188,6 +189,9 @@ class Dashboard:
         self.persistent = history_path is not None
         if expected_archive is not None and not self.persistent:
             raise ArchiveSettingsError("A supervised dashboard needs an existing archive.")
+        if morning_route is not None and (not self.persistent or not isinstance(morning_route, Route)):
+            raise ValueError("Passage review requires an explicit route and persistent history.")
+        self.morning_route = morning_route
         if morning_reports and not self.persistent:
             raise ValueError("Automatic morning reports require a persistent archive.")
         if self.persistent:
@@ -250,8 +254,12 @@ class Dashboard:
             rows, history, as_of_ms = self.state.event_window(start_ms, end_ms)
             labels = {key: item["label"] for key, item in self.settings.items()}
             rooms, aliases, version = self.rooms.copy(), self.room_aliases.copy(), self.version
-        return dict(legacy_report(rows, labels, rooms, aliases), history=history,
-                    settings_version=version, as_of_ms=as_of_ms)
+        report = dict(legacy_report(rows, labels, rooms, aliases), history=history,
+                      settings_version=version, as_of_ms=as_of_ms)
+        if self.morning_route:
+            review = analyze(report, start_ms, end_ms, self.morning_route, rooms, aliases)
+            report["passage_review"] = describe(review, start_ms, end_ms)
+        return report
 
     def set_settings(self, document):
         settings = settings_from_document(document, self.ids, editing=True, persistent=self.persistent)
@@ -745,6 +753,8 @@ def main():
     parser.add_argument("--history", type=Path, help="private 15-day SQLite archive (configured cameras default to the settings directory)")
     parser.add_argument("--morning-reports", action="store_true",
                         help="save private text summaries beside persistent history after 07:00 host time")
+    parser.add_argument("--morning-route", type=Path,
+                        help="private JSON with an origin room, shared passage and verified start time")
     parser.add_argument("--confirm-remove-source", action="append", default=[], metavar="ID",
                         help="retire this omitted ID and permanently delete its stills, retaining event metadata")
     parser.add_argument("--port", type=int, default=8765, help="loopback port (default 8765)")
@@ -766,6 +776,11 @@ def main():
             if history:
                 paths.extend([history, writer_path(history),
                               *(Path(str(history) + suffix) for suffix in ("-journal", "-wal", "-shm"))])
+            route = None
+            if args.morning_route:
+                route_file = private_path(args.morning_route)
+                paths.append(route_file)
+                route = Route.load(route_file)
             sources = demo_sources(stack) if args.demo else dashboard_sources(args.config)
             if not args.demo:
                 paths.extend(binding.path.resolve() for _, _, binding in sources if binding.path is not None)
@@ -783,6 +798,7 @@ def main():
             # No requests are processed until setup is complete.
             server = stack.enter_context(DashboardServer(args.port, None, token, passkeys_path=passkeys))
             dashboard = Dashboard(sources, settings, args.demo, history_path=history, morning_reports=args.morning_reports,
+                                  morning_route=route,
                                   confirmed_removals=args.confirm_remove_source)
             stack.callback(dashboard.state.close)
             server.dashboard = dashboard
