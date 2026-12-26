@@ -151,12 +151,12 @@ def correction_body(day, body):
 
     date.fromisoformat(day)
     change = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
-    if (not isinstance(change, dict) or set(change) != {"date", "version", "bedtime", "start"}
+    if (not isinstance(change, dict) or set(change) - {"arrival"} != {"date", "version", "bedtime", "start"}
             or not isinstance(change["date"], str) or not re.fullmatch(DAY, change["date"])
             or not isinstance(change["version"], str) or not re.fullmatch(r"[0-9a-f]{64}", change["version"])):
         raise ValueError("Invalid correction")
     date.fromisoformat(change["date"])
-    for value in (change["bedtime"], change["start"]):
+    for value in (change["bedtime"], change.get("arrival"), change["start"]):
         if value is not None and (not isinstance(value, str) or not CLOCK.fullmatch(value)):
             raise ValueError("Invalid time")
     return json.dumps(change, separators=(",", ":")).encode()

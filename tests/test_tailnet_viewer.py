@@ -204,10 +204,11 @@ class TailnetViewerTest(unittest.TestCase):
                 request(400, headers={**fields, "content-type": viewer.JSON})
                 request(400, CORRECTION.replace("02-01", "02-30"))
                 for invalid in (b"", b"null", b"\xff", b"{}", payload.ljust(1025),
-                                payload[:-1] + b',"start":null}'):
+                                payload[:-1] + b',"start":null}', payload[:-1] + b',"arrival":null,"arrival":"00:15"}'):
                     request(400, body=invalid)
                 for edit in ({"extra": True}, {"date": "2030-02-29"}, {"date": "20300131"},
                              {"bedtime": "24:00"}, {"start": 7}, {"start": "7:60"},
+                             {"arrival": "24:00"}, {"arrival": True}, {"arrival": "11:75"},
                              {"version": "a"*63}, {"version": "F"*64}):
                     request(400, body=json.dumps({**CHANGE, **edit}).encode())
                 trusted.return_value = False
@@ -220,10 +221,14 @@ class TailnetViewerTest(unittest.TestCase):
                 self.assertEqual(request(200, body=payload.ljust(1024)), b"{}")
                 fetch.assert_called_once_with(CORRECTION, viewer.JSON, False, None, None,
                                               correction=json.dumps(CHANGE, separators=(",", ":")).encode())
+                for arrival in ("00:15", None):
+                    edit = dict(CHANGE, arrival=arrival)
+                    self.assertEqual(request(200, body=json.dumps(edit).encode()), b"{}")
+                    self.assertEqual(json.loads(fetch.call_args.kwargs["correction"]), edit)
                 policy()
-                request(403)
+                request(403, body=json.dumps(dict(CHANGE, arrival="23:57")).encode())
                 self.assertNotIn(b"data-routine-editor", request(200, "/", "GET", referrer="no-referrer"))
-                self.assertEqual(fetch.call_count, 1)
+                self.assertEqual(fetch.call_count, 3)
             finally:
                 server.shutdown()
                 thread.join()

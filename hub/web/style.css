@@ -159,11 +159,18 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .brief-trip[data-status="Review"] small { color: #794709; font-weight: 650; }
 .brief-trip[data-status="Possible"] small { color: #144c41; font-weight: 650; }
 .brief-followup { background: #eff7f4; border-color: #b0d3c7; }
+.brief-routine { container-type: inline-size; }
 .routine-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem;
   padding: .75rem; margin: 0 0 .6rem; border-radius: .5rem; background: #e8f5f0; }
+.routine-times.with-arrival { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .routine-times dt { color: #315e53; font-size: .88rem; font-weight: 600; }
 .routine-times dd { color: #10483c; margin: .2rem 0 0; font-size: clamp(1.15rem, 5vw, 1.55rem);
   letter-spacing: -.035em; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+@container (max-width: 26rem) {
+  .routine-times.with-arrival { grid-template-columns: 1fr; gap: .4rem; }
+  .routine-times.with-arrival > div { display: flex; align-items: baseline; justify-content: space-between; gap: .4rem; }
+  .routine-times.with-arrival dd { margin: 0; text-align: right; }
+}
 .routine-evidence p + strong { display: block; margin-top: .55rem; }
 .brief-section .routine-values, .week-comparison { display: grid; margin: .55rem 0; padding: .55rem .7rem;
   background: #f0f3fb; border-left: .2rem solid #5758a0; border-radius: .35rem; color: #303661;
@@ -214,13 +221,23 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .week-link { display: inline-block; color: var(--teal); font-weight: 650; padding: .65rem .5rem; }
 .week-night + .brief-note { margin-top: .6rem; }
 .week-routines .week-columns { grid-template-columns: .78fr 1.1fr 1.1fr; }
+.week-arrivals .week-columns { grid-template-columns: .83fr repeat(3, 1fr); }
+.week-arrivals > .week-columns { align-items: end; }
+.week-arrivals .week-night:not([data-state="records"]) .week-periods { grid-column: 2 / -1; }
 .week-routines .week-gap-inline { display: inline; }
 .week-night .week-signals { grid-column: 1 / -1; text-align: left; font-size: .84rem; }
-.week-metrics .week-bedtime-reason, .week-metrics .week-start-reason { font-weight: 450; }
+.week-metrics .week-bedtime-reason, .week-metrics .week-arrival-reason, .week-metrics .week-start-reason { font-weight: 450; }
 @container (max-width: 30rem) {
   .week-columns { grid-template-columns: .85fr 1.12fr 1.15fr; }
   .week-columns .week-gap { display: none; }
   .week-status .week-gap-inline { display: inline; }
+  .week-arrivals > .week-columns > span:last-child { max-width: 5rem; justify-self: end; }
+}
+@container (max-width: 20rem) {
+  .week-arrivals .week-columns { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .week-arrivals > .week-columns > :first-child { display: none; }
+  .week-arrivals .week-date { grid-column: 1 / -1; margin-bottom: .15rem; }
+  .week-arrivals .week-night:not([data-state="records"]) .week-periods { grid-column: 1 / -1; text-align: left; }
 }
 @container (max-width: 16rem) {
   .week-routines .week-columns { font-size: .87rem; }

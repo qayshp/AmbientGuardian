@@ -6,7 +6,8 @@ import unittest
 from hub.events import WindowTooLarge
 from hub.history import iso
 from hub.morning import DAY, render, window
-from hub.passage import MINUTE
+from hub.night_checks import camera_checks
+from hub.passage import MINUTE, Route
 from hub.story import build
 from hub.week import comparison, EVENING, MORNING
 
@@ -93,6 +94,36 @@ class WeekTests(unittest.TestCase):
         row = self.week()["rows"][0]
         self.assertIsNone(row["morning"])
         self.assertTrue(row["morningPending"])
+
+    def test_arrival_uses_route_date_ids_and_aliases_even_without_an_older_file(self):
+        # Keep the room names independent of the roles, and deliberately
+        # reverse a couple of familiar labels. Matching by text would fail.
+        rooms = dict(a="Lounge", b="Corridor", c="Bedroom")
+        aliases = {"old-a": "a"}
+        start = self.bounds[0][0]
+        route = Route("old-a", "b", start, "c")
+        def layout(a, b):
+            return camera_checks(route, rooms, aliases, {}, a, b)
+        def read(a, b):
+            return self.reports[a+EVENING]
+        def rows():
+            return comparison(self.day, read, self.copies.get, layout, zone=timezone.utc)["week"]["rows"]
+        def sequence(index, first):
+            events = self.reports[self.bounds[index][0]]["events"]
+            for offset, key in enumerate("cba"):
+                for kind in ("motion_in_view", "person_detected"):
+                    self.add(index, first+offset, kind)
+                    events[-1].update(room_id=key, room_label=rooms[key])
+        sequence(0, -50)  # before the layout was verified
+        sequence(0, 17)
+        sequence(1, 17)
+        current, older = rows()[:2]
+        self.assertFalse(current["saved"])
+        self.assertEqual(current["routine"]["arrival"]["time"], "10:19 PM")
+        self.assertIn("Corridor", current["routine"]["arrival"]["reason"])
+        self.assertIsNone(older["routine"]["arrival"]["time"])
+        aliases["old-a"] = "b"  # merged endpoints no longer establish a route
+        self.assertIsNone(rows()[0]["routine"]["arrival"]["time"])
 
     def test_expiry_overflow_unhealthy_archive_and_changed_snapshot(self):
         for i in range(7):

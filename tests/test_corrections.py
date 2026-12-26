@@ -26,14 +26,18 @@ class CorrectionTests(unittest.TestCase):
         self.store.folder.mkdir()
         self.day = date(2030, 1, 3)
         self.bed, self.start = "11:54 PM", "6:40 AM"
+        self.arrival = "12:04 AM"
 
-    def context(self, version=None, *, bedtime=None, start=None, key=None, now=None, digest="a"):
+    def context(self, version=None, *, bedtime=None, arrival=..., start=None, key=None, now=None, digest="a"):
         row = dict(date=str(self.day), state="records", routine=dict(
-            bedtime=dict(time=self.bed, reason="evening"), start=dict(time=self.start, reason="morning")))
+            bedtime=dict(time=self.bed, reason="evening"), arrival=dict(time=self.arrival, reason="arrival"),
+            start=dict(time=self.start, reason="morning")))
         result = dict(week=dict(rows=[row]), digest=digest * 64)
         change = None
         if version:
             change = dict(version=version, date=key or str(self.day), bedtime=bedtime, start=start)
+            if arrival is not ...:
+                change["arrival"] = arrival
             validate(change)
         self.store.corrections(result, now or window(self.day, self.store.zone)[1], change)
         return result
@@ -64,6 +68,54 @@ class CorrectionTests(unittest.TestCase):
         self.assertEqual(cleared["routine"], row["routine"])
         self.assertNotEqual(self.token(), v)
 
+    def test_arrival_preserves_existing_format_and_independent_originals(self):
+        # A saved format-1 correction predating arrival, including a previously cleared value.
+        originals = dict(bedtime=dict(time="11:45 PM", reason="old evening"),
+                         start=dict(time="6:44 AM", reason="old morning"))
+        legacy = dict(revision=2, original=originals, bedtime="23:55", start=None)
+        path = self.store.annotations
+        data = json.dumps(dict(format=1, archive="fixture", days={str(self.day): legacy})).encode()
+        path.write_bytes(data)
+        old = self.row()
+        self.assertEqual(old["correction"]["bedtime"]["delta"], 10)
+        self.assertIsNone(old["correction"]["arrival"])
+        self.assertEqual(path.read_bytes(), data)
+        v = old["correction"]["version"]
+        self.row(v, bedtime="23:55", arrival=None)
+        self.assertEqual(path.read_bytes(), data)
+        saved = self.row(v, bedtime="23:55", arrival="00:19", start="06:42")
+        self.assertEqual(saved["correction"]["arrival"], dict(value="00:19", time="12:19 AM", delta=15))
+        self.assertEqual(saved["correction"]["start"]["delta"], -2)
+        self.assertEqual(saved["routine"], old["routine"])
+        self.store = MorningReports(self.history, "fixture", zone=timezone.utc)
+        self.arrival = "11:49 PM"
+        self.assertEqual(self.row(), saved)
+        # Arrival can also precede bedtime and cross midnight in the other direction.
+        earlier = self.row(self.token(), bedtime="23:55", arrival="23:48", start="06:42")
+        self.assertEqual(earlier["correction"]["arrival"]["delta"], -16)
+        cleared = self.row(self.token(), bedtime="23:55", arrival=None, start="06:42")
+        self.assertEqual(cleared["routine"], old["routine"])
+        self.assertIsNone(cleared["correction"]["arrival"])
+        for key in ("bedtime", "start"):
+            self.assertEqual(cleared["correction"][key], saved["correction"][key])
+
+    def test_legacy_request_does_not_erase_arrival_or_overwrite_newer_edits(self):
+        self.arrival = None
+        token = self.token()
+        saved = self.row(token, arrival="00:10")
+        self.assertIsNone(saved["correction"]["arrival"]["delta"])
+        with self.assertRaises(CorrectionError) as conflict:
+            self.row(token, bedtime="22:45")
+        self.assertEqual(conflict.exception.status, 409)
+        self.arrival = "12:00 AM"
+        edited = self.row(self.token(), bedtime="22:45", start="06:20")
+        self.assertEqual(edited["correction"]["arrival"], saved["correction"]["arrival"])
+        self.assertIsNone(edited["routine"]["arrival"]["time"])
+        with self.assertRaises(CorrectionError) as invalid:
+            self.row(self.token(), start="00:05")
+        self.assertEqual(invalid.exception.status, 400)
+        self.assertEqual(self.row(), edited)
+
     def test_unknown_estimate_and_concurrent_saves(self):
         self.start = None
         v = self.token()
@@ -84,6 +136,10 @@ class CorrectionTests(unittest.TestCase):
         for status, bad in (
             (400, dict(bedtime="17:59")), (400, dict(start="07:01")), (400, dict(start="1:00")),
             (400, dict(bedtime="06:30", start="06:00")), (400, dict(start=True)),
+            (400, dict(arrival="12:00")), (400, dict(arrival="17:59")), (400, dict(arrival="07:01")),
+            (400, dict(arrival="24:00")), (400, dict(arrival=[])), (400, dict(arrival="06:00", start="06:00")),
+            (400, dict(arrival="06:10", bedtime="21:00", start="06:00")),
+            (400, dict(arrival="21:00", bedtime="06:10", start="06:00")),
             (400, dict(key="2030-02-29")), (404, dict(key=str(self.day-DAY))),
             (409, dict(digest="b")), (409, dict(version="0"*64))):
             with self.subTest(bad=bad), self.assertRaises(CorrectionError) as caught:
@@ -100,9 +156,14 @@ class CorrectionTests(unittest.TestCase):
                 (date(2026, 3, 8), "02:10", "11:54 PM -0800", 136),
                 (date(2026, 11, 1), "01:30", "11:54 PM -0700", 256)):
             self.bed = label
+            self.arrival = label
             with self.assertRaises(CorrectionError):
                 self.row(self.token(), bedtime=skipped)
-            self.assertEqual(self.row(self.token(), bedtime="03:10")["correction"]["bedtime"]["delta"], delta)
+            with self.assertRaises(CorrectionError):
+                self.row(self.token(), arrival=skipped)
+            saved = self.row(self.token(), bedtime="03:10", arrival="03:11")["correction"]
+            self.assertEqual(saved["bedtime"]["delta"], delta)
+            self.assertEqual(saved["arrival"]["delta"], delta + 1)
 
     def test_failure_isolated_from_reading_and_morning_cycle(self):
         v = self.token()
@@ -189,6 +250,12 @@ class CorrectionTests(unittest.TestCase):
         self.assertIsNone(saved[0]["correction"]["bedtime"])
         self.assertEqual(saved[1]["correction"]["bedtime"]["time"], "11:30 PM")
         post(payload, 409)
+        change = dict(payload, version=saved[1]["correction"]["version"], arrival="00:15")
+        rows = post(change, 200)["week"]["rows"]
+        self.assertIsNone(rows[0]["correction"]["arrival"])
+        self.assertEqual(rows[1]["correction"]["arrival"]["time"], "12:15 AM")
+        self.assertEqual(rows[1]["routine"], prior["routine"])
+        self.assertEqual(dash.morning_context(str(day))["week"]["rows"][1]["correction"], rows[1]["correction"])
         self.assertEqual(dash.reports.download(str(day)), original)
         dash.reports._file(str(day)).write_bytes(original + b"changed")
         post(payload, 404)

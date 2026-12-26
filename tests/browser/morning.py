@@ -58,7 +58,19 @@ def check():
             # so a daylight saving change cannot move these across midnight.
             for days, minutes in [(3, [-150, -90]), (2, [24]), (1, [-120, -80, -30, 19])]:
                 previous = narrative - timedelta(days=days)
-                _, cutoff = window(previous)
+                evening, cutoff = window(previous)
+                if days == 3:
+                    # An archive-only night with a distinct evening arrival.
+                    # Display names are deliberately different from the route IDs.
+                    route = [(-46, "C"), (-45, "B"), (-44, "A"), (-43, "A")]
+                    for j, (minute, room) in enumerate(route):
+                        for k, kind in enumerate(("person_detected", "motion_in_view")):
+                            if j == 3 and k:
+                                continue
+                            dashboard.state._timeline.archive.import_event(dict(
+                                at=iso(evening + minute*60_000 + k*1000), id=f"{700+j*2+k:024x}",
+                                type=kind, source_id=str("ABC".index(room)), room="Room " + room,
+                                label="Test", direction=None))
                 for i, offset in enumerate(minutes):
                     dashboard.state._timeline.archive.import_event(dict(
                         at=iso(cutoff + offset*60_000), id=f"{500+days*10+i:024x}",

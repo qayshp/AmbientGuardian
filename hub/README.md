@@ -109,9 +109,10 @@ Under **Overnight activity → Saved morning reports**, choose the ending mornin
 
 #### Estimated routine
 
-The measured briefing and weekly comparison estimate when activity settled down and when sustained morning movement began. Dates refer to the morning. Expand **How these times were estimated** or open a date to see supporting observations and reasons for unknowns. A time can fall on either side of midnight.
+The measured briefing and weekly comparison estimate when activity settled down, when someone may have reached the bedroom and when sustained morning movement began. Dates refer to the morning. Expand **How these times were estimated** or open a date to see supporting observations and reasons for unknowns. A time can fall on either side of midnight.
 
 - **Bedtime** uses the end of substantial evening movement followed by an hour or more before the next recorded motion. A temporary pause during an active evening can be misleading.
+- **Bedroom arrival** uses a separate sequence of person sightings from the other room through the passage to the bedroom, with motion near the first two sightings. It may be earlier or later than bedtime. The three-room profile must designate the bedroom as `origin`. An isolated bedroom sighting or a passage return alone leaves arrival unknown. Expand the evidence to check for overlapping activity or visitors.
 - **Morning start** looks for extended or repeated movement after a quieter interval. It can precede the separate first motion reading from 07:00. Reopen after 08:45 hub time for a completed morning.
 - These experimental times reflect household activity. A camera can miss movement or register someone else. The system cannot identify who moved, where they slept, or when they fell asleep or woke up.
 
@@ -119,17 +120,17 @@ The [rules and limits](../docs/coverage.md#estimating-routine-changes) use exist
 
 #### Correcting times
 
-In a measured morning report, open **Estimated routine → Correct times** or expand a recorded date under **Last 7 nights**. Enter one or both times and choose **Save**. Use **Edit correction** to adjust them. To remove one, choose **Clear** beside it and save. Cancel discards the draft. If another screen saved first, reopen the report before editing again. Reopen after 8:45 AM hub time for completed estimates. Older text-only reports and dates without usable records have no editor of their own.
+In a measured morning report, open **Estimated routine → Correct times** or expand a recorded date under **Last 7 nights**. Enter any of the three times you know and choose **Save**. Use **Edit correction** to adjust them. To remove one, choose **Clear** beside it and save. Cancel discards the draft. If another screen saved first, reopen the report before editing again. Reopen after 8:45 AM hub time for completed estimates. Older text-only reports and dates without usable records have no editor of their own.
 
-- Use hub time. Bedtime from 6 PM through 11:59 PM belongs to the previous evening. Midnight to before noon belongs to the named morning. Morning start is on that date. Future times, skipped or repeated local minutes and a corrected start at or before a corrected bedtime are refused.
-- Settling down on a sofa and later going to the bedroom can be separate events. A camera cannot tell whether either marks sleep. Leave a field blank when uncertain.
+- Use hub time. For bedtime and bedroom arrival, a time from 6 PM through 11:59 PM belongs to the previous evening. Midnight to before noon belongs to the named morning. Morning start is on that date. Future times, skipped or repeated local minutes and a corrected start at or before either corrected evening or overnight time are refused.
+- For example, if someone settled on the sofa at 11 PM and went to the bedroom at 12:30 AM, record the times separately on that morning's row. Someone reading in the bedroom may arrive first and settle later. Leave unknown times blank.
 - **Caregiver times** shows the difference in minutes from the original. Plus means later, minus means earlier. The weekly comparison gives the median absolute difference for comparable entries only. An unknown estimate can have a caregiver time but contributes no difference.
-- The [private record](../docs/privacy.md#morning-snapshots) keeps the first estimate and explanation for each corrected field, even after clearing. Each edit replaces that field's previous caregiver value. The same date appears consistently across weeks. The normal 15-day retention applies. Corrections never change the estimator, overnight events, original download or reminder.
+- The [private record](../docs/privacy.md#morning-snapshots) keeps the first estimate and explanation for each corrected field, even after clearing. Each edit replaces that field's previous caregiver value. The same date appears consistently across weeks. The normal 15-day retention applies. Corrections never change the estimator, overnight events, original download or reminder. Older two-time corrections remain readable. When rolling back after an arrival edit, retain the file and use a hub version that understands all three fields. A two-field hub cannot display or rotate an extended correction file.
 - The paired dashboard allows edits. The [private viewer](#read-only-tailscale-viewer) defaults to viewing only. Refresh after an approved access change.
 
 #### Last 7 nights
 
-On a measured three-room briefing, compare the selected morning with the six preceding calendar dates in hub time. Tap a date to see the longest gap between recorded movement periods, possible bathroom trips, separate passages to review and the first recorded motion from 07:00 to 08:45. Open an earlier briefing if one was saved. Older reports that predate camera checks keep their original display.
+On a measured three-room briefing, compare the selected morning with the six preceding calendar dates in hub time. The three columns show original bedtime, bedroom arrival and morning start. Caregiver times and differences appear separately. Tap a date to see the longest gap between recorded movement periods, possible bathroom trips, separate passages to review and the first recorded motion from 07:00 to 08:45. Open an earlier briefing if one was saved. Older reports that predate camera checks keep their original display.
 
 - **Periods** count new movement periods beginning between midnight and 07:00. Motion continuing across midnight can mark a quarter-hour without starting a new period. The gap spans two movement records anywhere in the full 22:00–07:00 night. It cannot establish sleep.
 - **First motion** is limited to the morning window. It cannot establish a wake time. Green marks cover quarter-hours between midnight and 07:00. A clock change can shorten or lengthen that strip.

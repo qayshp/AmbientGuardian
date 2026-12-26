@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Bedroom arrival
+
+The [arrival rule](coverage.md#estimating-routine-changes) allows someone to settle in a shared room before moving to the bedroom, or enter the bedroom before quiet begins. It searches for one ordered approach from the other room. A lone bedroom detection or a passage return cannot distinguish a new arrival from activity already in the bedroom. The method has no identity or sleep information.
+
+**Before deployment.** All 223 local Windows tests and eight Chrome test groups passed. Disposable checks covered both time orders, midnight, older correction files and clients, clearing only arrival, preserving estimates, signed differences, unchanged downloads and weekly comparisons. The seven-date metadata replay preserved previous estimates, narrative, trip decisions and morning observations. A local phone-width preview checked the daily card, editor, weekly rows, older report and return navigation. The replay exercised both a candidate with overlapping activity and withheld estimates. It cannot validate the travel of a particular person.
+
+**Continuation.** Check the [deployed revision](handoff.md#establish-the-current-state) separately. Before an approved rollout, verify the bedroom role, room layout date and existing correction store. Keep the private report directory intact, including any earlier edits. Deploy the compatible viewer and hub together. Verify all three monitoring sources, saved bytes, the unchanged reminder and the new field from a permitted device. Compare a caregiver's first independent arrival correction on the same date in two overlapping weeks. Keep the times and room observations out of public logs.
+
 ## December 26, 2026 · Routine corrections
 
 [51097b5](https://github.com/qayshp/AmbientGuardian/commit/51097b5) adds [caregiver times](../hub/README.md#correcting-times) to the measured briefing and seven-night comparison. The first correction preserves each field's server estimate and explanation. The weekly median includes only comparable entries. A caregiver may correct only the nights that stand out. Avoid generalizing those differences to all nights.

@@ -99,7 +99,10 @@ function morningBriefing(report, saveCorrection = null) {
   fragment.append(caution);
 
   const week = validWeek(report.week) ? report.week : null;
-  const fields = [["bedtime", "Bedtime"], ["start", "Morning start"]];
+  const fields = [["bedtime", "Bedtime"], ["arrival", "Bedroom arrival"], ["start", "Morning start"]];
+  // Older hubs supply only bedtime and morning start. Keep their two-field save format.
+  const legacyFields = fields.filter(([key]) => key !== "arrival");
+  const fieldsFor = routine => routine.arrival ? fields : legacyFields;
   const refreshCorrections = [];
   const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
   if (report.correctionUnavailable) {
@@ -109,9 +112,9 @@ function morningBriefing(report, saveCorrection = null) {
   if (selected) {
     const block = section("Estimated routine");
     block.classList.add("brief-routine");
-    const times = node("dl", "", "routine-times");
+    const times = node("dl", "", selected.arrival ? "routine-times with-arrival" : "routine-times");
     const evidence = fold("How these times were estimated", "", "routine-evidence");
-    for (const [key, label] of fields) {
+    for (const [key, label] of fieldsFor(selected)) {
       const pair = node("div");
       pair.append(node("dt", label), node("dd", selected[key].time || "Unknown", "routine-" + key));
       times.append(pair);
@@ -119,7 +122,10 @@ function morningBriefing(report, saveCorrection = null) {
     }
     block.append(times);
     correctionPanel(block, week.rows[0]);
-    block.append(note("These estimates reflect changes in activity. Cameras cannot confirm sleep or waking."), evidence);
+    const meaning = selected.arrival ?
+      "Bedtime reflects when activity settled down, even in another room. Bedroom arrival may be earlier or later." :
+      "These estimates reflect changes in activity.";
+    block.append(note(meaning + " Cameras cannot tell who moved or confirm sleep or waking."), evidence);
   }
 
   const activity = document.createDocumentFragment();
@@ -323,7 +329,8 @@ function morningBriefing(report, saveCorrection = null) {
     const valid = item => typeof item?.reason === "string" && item.reason.trim() &&
       (item.time === null || (typeof item.time === "string" && clock.test(item.time)));
     const routine = row.routine;
-    return row.state === "records" && valid(routine?.bedtime) && valid(routine?.start) ? routine : null;
+    if (row.state !== "records" || !valid(routine?.bedtime) || !valid(routine?.start)) return null;
+    return valid(routine.arrival) ? routine : {bedtime: routine.bedtime, start: routine.start};
   }
 
   function correctionFor(row) {
@@ -331,8 +338,10 @@ function morningBriefing(report, saveCorrection = null) {
     const valid = item => item === null || (typeof item?.time === "string" &&
       /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item.value) &&
       (item.delta === null || Number.isSafeInteger(item.delta)));
-    return !report.correctionUnavailable && estimateFor(row) && /^[a-f0-9]{64}$/.test(entry?.version) &&
-      fields.every(([key]) => valid(entry[key])) ? entry : null;
+    const routine = row && estimateFor(row);
+    return !report.correctionUnavailable && routine && /^[a-f0-9]{64}$/.test(entry?.version) &&
+      (routine.arrival || entry.arrival === undefined) &&
+      fieldsFor(routine).every(([key]) => valid(entry[key])) ? entry : null;
   }
 
   function correctionPanel(parent, row, grid) {
@@ -352,7 +361,7 @@ function morningBriefing(report, saveCorrection = null) {
       if (edited !== row) return;
       const entry = row.correction;
       values.replaceChildren();
-      for (const [key, label] of fields) {
+      for (const [key, label] of fieldsFor(estimateFor(row))) {
         const item = entry[key];
         if (!item) continue;
         const diff = item.delta === null ? "No estimate" : (item.delta > 0 ? "+" : item.delta < 0 ? "−" : "") +
@@ -385,18 +394,21 @@ function morningBriefing(report, saveCorrection = null) {
     form.autocomplete = "off";
     const date = shortDate.format(new Date(row.date));
     const evening = shortDate.format(new Date(Date.parse(row.date) - 86400000));
-    form.append(note("Use hub time. Bedtime runs from 6 PM on " + evening + " until noon on " + date +
-      ". Morning start is on " + date + ". Leave either blank for no correction. The original estimates stay visible."));
+    const routine = estimateFor(row);
+    const editable = fieldsFor(routine);
+    const nightTimes = routine.arrival ? "Bedtime and bedroom arrival can be in either order," : "Enter bedtime";
+    form.append(note("Use hub time. " + nightTimes + " from 6 PM on " + evening + " to before noon on " + date +
+      ". Morning start is on " + date + ". Leave a time blank for no correction. The original estimates stay visible."));
     const inputs = {};
     const save = node("button", "Save", "primary routine-save");
     save.type = "submit";
     function changed() {
-      const dirty = fields.some(([key]) => inputs[key].value !== inputs[key].defaultValue);
+      const dirty = editable.some(([key]) => inputs[key].value !== inputs[key].defaultValue);
       form.toggleAttribute("data-dirty", dirty);
       save.disabled = !dirty;
       status.textContent = "";
     }
-    for (const [key, name] of fields) {
+    for (const [key, name] of editable) {
       const line = node("div", "", "routine-field");
       const label = node("label", name);
       const input = inputs[key] = node("input");
@@ -427,15 +439,15 @@ function morningBriefing(report, saveCorrection = null) {
     form.onsubmit = async event => {
       event.preventDefault();
       if (save.disabled) return;
-      const body = {date: row.date, version: entry.version,
-        bedtime: inputs.bedtime.value || null, start: inputs.start.value || null};
+      const body = {date: row.date, version: entry.version};
+      for (const [key] of editable) body[key] = inputs[key].value || null;
       status.textContent = "Saving…";
       for (const control of form.elements) control.disabled = true;
       try {
         const updated = await saveCorrection(body);
         if (!form.isConnected) return;
         const next = validWeek(updated) && correctionFor(updated.rows.find(item => item.date === row.date));
-        if (!next || fields.some(([key]) => (next[key]?.value ?? null) !== body[key])) {
+        if (!next || editable.some(([key]) => !(key in next) || (next[key]?.value ?? null) !== body[key])) {
           throw new Error("Unverified correction");
         }
         // Refresh the affected date in both views. Leave other drafts and the saved text alone.
@@ -445,7 +457,8 @@ function morningBriefing(report, saveCorrection = null) {
         if (!form.isConnected) return;
         for (const control of form.elements) control.disabled = false;
         status.textContent = ({
-          400: "Check the dates and times. Morning start must follow bedtime. Future or ambiguous times cannot be saved.",
+          400: "Check the dates and times. Morning start must follow " +
+            (routine.arrival ? "bedtime and bedroom arrival." : "bedtime.") + " Future or ambiguous times cannot be saved.",
           403: "Editing is unavailable on this device. Reopen the report to check access.",
           404: "This report is no longer available. Reopen the morning list.",
           409: "This night changed. Reopen the report before editing again.",
@@ -483,20 +496,23 @@ function morningBriefing(report, saveCorrection = null) {
     if (!week) return;
     const checks = {sampled: "Checks sampled", limited: "Limited checks", unknown: "Coverage unknown"};
     const estimates = week.rows.some(estimateFor);
+    const arrivals = week.rows.some(row => estimateFor(row)?.arrival);
+    const columnsShown = arrivals ? fields : legacyFields;
     const block = section("Last 7 nights");
     block.classList.add("brief-week");
     const columns = node("div", "", "week-columns");
     columns.setAttribute("aria-hidden", "true");
     if (estimates) {
       block.classList.add("week-routines");
-      columns.append(node("span", "Date"), node("span", "Bedtime"), node("span", "Morning start"));
+      if (arrivals) block.classList.add("week-arrivals");
+      columns.append(node("span", "Date"), ...columnsShown.map(([, label]) => node("span", label)));
     } else {
       columns.append(node("span", "Date"), node("span", "Periods"),
         node("span", "Longest gap", "week-gap"), node("span", "First motion"));
     }
     block.append(node("p", week.summary, "week-summary"));
     if (estimates) weekComparison(block);
-    block.append(...(estimates ? [note("Dates refer to the morning. Both columns show the original estimates.")] : []),
+    block.append(...(estimates ? [note("Dates refer to the morning. The times shown are the original estimates.")] : []),
       note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. First motion covers 7–8:45 AM."),
       columns);
     for (const row of week.rows) {
@@ -515,13 +531,15 @@ function morningBriefing(report, saveCorrection = null) {
       const first = node("span", morning, "week-morning");
       if (estimates) {
         if (recorded) {
-          grid.append(node("span", routine?.bedtime.time || "—", routine ? "week-bedtime" : ""),
-            node("span", routine?.start.time || "—", routine ? "week-start" : ""));
+          for (const [key] of columnsShown) {
+            grid.append(node("span", routine?.[key]?.time || "—", routine?.[key] ? "week-" + key : ""));
+          }
           const signals = node("small", "", "week-signals");
           signals.append(count, row.periods === 1 ? " period · First motion " : " periods · First motion ", first);
           grid.append(signals);
         } else {
-          grid.append(count, node("span", "—"));
+          grid.append(count);
+          if (!arrivals) grid.append(node("span", "—"));
           const signals = node("small", "First motion from 7 AM ", "week-signals");
           signals.append(first);
           signals.hidden = !row.morning && !row.morningPending;
@@ -551,8 +569,8 @@ function morningBriefing(report, saveCorrection = null) {
       if (legend.length > 1) status.append(node("br"), legend.slice(1).join(" · "));
       grid.append(status);
       heading.setAttribute("aria-label", [dayLabel + (current ? ", selected morning" : ""),
-        ...(routine ? ["Estimated bedtime " + (routine.bedtime.time || "unknown"),
-          "Estimated morning start " + (routine.start.time || "unknown")] : []),
+        ...(routine ? fieldsFor(routine).map(([key, label]) =>
+          "Estimated " + label.toLowerCase() + " " + (routine[key].time || "unknown")) : []),
         recorded ? (row.periods ?? "Unknown") + " movement periods" : periods,
         "First motion from 7 AM " + (row.morning || (row.morningPending ? "pending" : "unknown")), ...legend].join(". "));
       heading.append(grid);
@@ -561,8 +579,9 @@ function morningBriefing(report, saveCorrection = null) {
         metrics.append(node("dt", name), node("dd", value, css));
       }
       if (routine) {
-        metric("Estimated bedtime", routine.bedtime.reason, "week-bedtime-reason");
-        metric("Estimated morning start", routine.start.reason, "week-start-reason");
+        for (const [key, label] of fieldsFor(routine)) {
+          metric("Estimated " + label.toLowerCase(), routine[key].reason, "week-" + key + "-reason");
+        }
       }
       if (recorded) {
         metric("Longest gap in motion records", row.gap ? [row.gap, row.gapRange].filter(Boolean).join(" · ") : "Unknown");

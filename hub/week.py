@@ -143,8 +143,15 @@ def comparison(day, read, saved, layout, *, zone=None):
             _night(row, report, start, end, zone)
             if night:
                 evening = lookback < start and lookback > now - health["retention_days"] * 86_400_000
+                # Check the route for the hours actually used. On the first
+                # verified night the evening may predate the approved layout.
+                since = lookback if evening else start
+                route = layout(since, end)
+                if not route and since < start:
+                    since, route = start, layout(start, end)
+                approach = (since, route[0]) if route else None
                 row["routine"] = estimate(early + night + morning, start, end, now, copy,
-                                          evening=evening, zone=zone)
+                                          evening=evening, zone=zone, approach=approach)
             if not copy or not night:
                 continue
             story = None

@@ -1,12 +1,12 @@
 """Experimental changes in recorded activity, never sleep or identity estimates."""
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 import re
 
 from .history import millis
-from .passage import MINUTE, MOTION, PERSON
+from .passage import MINUTE, MOTION, PERSON, _label
 from .story import MARGIN, _clock, _duration, movement_groups
 
 HOUR = 60 * MINUTE
@@ -14,6 +14,9 @@ EVENING = 4 * HOUR     # 18:00, four hours before the normal report
 MORNING = 105 * MINUTE  # 08:45
 LULL = HOUR
 REPEAT_LIMIT = 75 * MINUTE
+APPROACH = 20 * MINUTE  # A stop along the way is possible.
+ENTRY = 3 * MINUTE
+STEP = 2_000  # Do not infer direction from detections in the same polling interval.
 
 
 @dataclass(frozen=True)
@@ -141,7 +144,69 @@ def _morning(groups, end, clock, losses):
     return _unknown("No clear shift from a quieter stretch to extended or repeated movement by 8:45 AM.")
 
 
-def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None):
+def _arrival(rows, approach, end, clock, checks):
+    """Find an observed approach to the bedroom independently of evening quiet."""
+    if not approach:
+        return _unknown("The three-room layout was not verified for this night.")
+    since, (bedroom, passage, other) = approach
+    # Use the same 04:00 boundary as morning activity. Never infer a route
+    # backwards from a bedroom sighting or from a still person's repeated hits.
+    people, motion, labels = defaultdict(list), defaultdict(list), {}
+    for row in rows:
+        at, key = millis(row["at"]), row["room_id"]
+        if not since <= at < end - 3*HOUR or key not in (bedroom, passage, other):
+            continue
+        labels[key] = row.get("room_label")
+        if row["type"] == PERSON:
+            people[key].append(at)
+        elif row["type"] in MOTION:
+            motion[key].append(at)
+
+    def nearby(times, at):
+        i = bisect_left(times, at - MARGIN)
+        return i < len(times) and times[i] <= at + MARGIN
+
+    # Look for motion-supported sightings in the other room and passage.
+    # Choose the closest ordered approach to the start of a new bedroom burst.
+    departures = [at for at in people[other] if nearby(motion[other], at)]
+    crossings = [at for at in people[passage] if nearby(motion[passage], at)]
+    candidates = []
+    for i, at in enumerate(people[bedroom]):
+        if i and at - people[bedroom][i-1] <= ENTRY:
+            continue
+        j = bisect_right(crossings, at - STEP) - 1
+        if j < 0 or at - crossings[j] > ENTRY:
+            continue
+        through = crossings[j]
+        k = bisect_right(departures, through - STEP) - 1
+        if k < 0 or at - departures[k] > APPROACH or (i and people[bedroom][i-1] >= departures[k]):
+            continue
+        candidates.append((departures[k], through, at))
+    if not candidates:
+        return _unknown("No clear sequence of person sightings and motion led through the passage "
+                        "to the bedroom. A bedroom sighting alone cannot establish arrival.")
+    if len(candidates) > 1:
+        return _unknown(f"More than one approach to the bedroom was recorded, including "
+                        f"{clock(candidates[0][2])} and {clock(candidates[1][2])}. "
+                        "It is unclear which marked arrival for the night.")
+    departure, through, at = candidates[0]
+    if bisect_right(departures, at + ENTRY) > bisect_left(departures, at):
+        return _unknown(f"The bedroom recorded a person at {clock(at)}, but movement and a person "
+                        "were also recorded in the other room. The direction is unclear.")
+    origin = _label(labels[other] or "the other room")
+    hall = _label(labels[passage] or "the passage")
+    destination = _label(labels[bedroom] or "the bedroom")
+    first, last = clock(departure), clock(at)
+    when = f"At {first}" if first == last else f"From {first} to {last}"
+    note = (f"{when}, the cameras detected a person in {origin}, then {hall}, then {destination}. "
+            "Motion supported the first two sightings.")
+    if bisect_right(people[passage], at + ENTRY) > bisect_left(people[passage], at):
+        note += " Passage sightings overlapped or continued after the bedroom sighting."
+    note += " The cameras cannot confirm who moved or whether they stayed."
+    return _estimate(at, note, clock, checks, departure, at + 1)
+
+
+def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None, approach=None):
     """Caller supplies the selected night's ordered records including any edge context."""
     groups = _periods(rows)
     clock = _clock(start, end, zone)
@@ -150,4 +215,5 @@ def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None):
            _unknown("Earlier evening records are outside the available history."))
     morning = (_morning(groups, end, clock, checks) if now >= end + MORNING else
                _unknown("Morning activity is still being collected through 8:45 AM."))
-    return dict(bedtime=bed, start=morning)
+    arrival = _arrival(rows, approach, end, clock, checks)
+    return dict(bedtime=bed, arrival=arrival, start=morning)

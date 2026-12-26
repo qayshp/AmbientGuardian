@@ -28,6 +28,74 @@ class RoutineTests(TestCase):
         return estimate(sorted(self.rows, key=lambda row: row["at"]), self.start, self.end,
                         now or self.end+MORNING, copy, zone=timezone.utc, evening=evening)
 
+    def approach(self, minute, *, gaps=(1, 2), motion=True):
+        for room, when in zip("CBA", (minute, minute+gaps[0], minute+gaps[1])):
+            if motion:
+                self.add(when, room=room, delta=1000)
+            self.add(when, "person_detected", room)
+
+    def arrival(self, *, gaps="", since=None):
+        copy = "Header\nCamera checks | Hub local time\n" + gaps
+        return estimate(sorted(self.rows, key=lambda e: e["at"]), self.start, self.end, self.end+MORNING,
+                        copy, zone=timezone.utc, approach=(since or self.start-4*HOUR, tuple("ABC")))["arrival"]
+
+    def test_arrival_crosses_midnight_after_settling_and_ignores_later_passage_return(self):
+        self.run_of_motion(12, person="A")
+        self.approach(119, gaps=(8, 10))  # a stop along the way
+        self.add(130, "person_detected", "A")
+        self.add(131, "person_detected", "B")
+        self.add(260, room="B")
+        self.add(260, "person_detected", "B")
+        self.add(261, "person_detected", "A")
+        self.assertEqual(self.routine()["bedtime"]["time"], "10:28 PM")
+        self.assertEqual(self.arrival()["time"], "12:09 AM")
+        self.assertIn("overlapped", self.arrival()["reason"])
+
+    def test_arrival_can_precede_bedtime_and_needs_a_verified_approach(self):
+        self.approach(-50)
+        self.run_of_motion(20)
+        self.add(143)
+        self.assertEqual(self.routine()["bedtime"]["time"], "10:36 PM")
+        self.assertEqual(self.arrival()["time"], "9:12 PM")
+        self.assertIsNone(self.arrival(since=self.start)["time"])
+        self.assertIsNone(self.routine()["arrival"]["time"])
+
+    def test_direction_needs_order_and_motion_and_an_actual_bedroom_sighting(self):
+        self.approach(25)
+        for missing, kind in (("A", "person_detected"), ("B", "person_detected"),
+                              ("C", "person_detected"), ("C", "motion_in_view"),
+                              ("B", "motion_in_view")):
+            for row in self.rows:
+                if row["room_id"] == missing and row["type"] == kind:
+                    row["type"] = "view_brighter"
+                    self.assertIsNone(self.arrival()["time"])
+                    row["type"] = kind
+                    break
+        self.rows.clear()
+        for gaps in [(0, 1), (1, 1), (2, 1), (1, 5), (19, 21)]:
+            with self.subTest(gaps=gaps):
+                self.approach(25, gaps=gaps)
+                self.assertIsNone(self.arrival()["time"])
+                self.rows.clear()
+        self.approach(25, motion=False)
+        self.assertIsNone(self.arrival()["time"])
+
+    def test_multiple_approaches_outside_activity_and_coverage_loss(self):
+        self.approach(50)
+        self.assertIsNone(self.arrival(gaps="Gap | 2 | 22:51 to 22:52 | Camera session or timing changed.\n")["time"])
+        self.add(54, "person_detected", "C")
+        self.add(54, room="C")
+        self.assertIsNone(self.arrival()["time"])
+        self.approach(85)
+        self.assertIn("More than one", self.arrival()["reason"])
+        self.rows.clear()
+        self.approach(358)
+        self.assertIsNone(self.arrival()["time"])  # bedroom hit at 04:00
+        self.rows.clear()
+        self.add(42, "person_detected", "A")
+        self.approach(43)
+        self.assertIsNone(self.arrival()["time"])  # repeated bedroom hits
+
     def test_evening_before_report_and_bounded_pause(self):
         self.run_of_motion(-60)
         self.assertIsNone(self.routine()["bedtime"]["time"])
