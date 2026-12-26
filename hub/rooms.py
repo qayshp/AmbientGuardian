@@ -165,7 +165,7 @@ def _classify(row, now, cursor):
 
 class RoomState:
     """Each worker supplies its host-monotonic result time. Never compare device clocks."""
-    def __init__(self, settings, now=None, history_path=None, *, confirmed_removals=()):
+    def __init__(self, settings, now=None, history_path=None, *, confirmed_removals=(), expected_archive=None):
         self._persistent = history_path is not None
         self._settings = validate_settings(settings, settings, persistent=self._persistent)
         self._lock = threading.Lock()
@@ -181,7 +181,7 @@ class RoomState:
         self._hits = {}
         self._confirmed_room = None
         self._timeline = Timeline(self._settings, time.monotonic() if now is None else now, history_path,
-                                  confirmed_removals=confirmed_removals)
+                                  confirmed_removals=confirmed_removals, expected_archive=expected_archive)
         self._scene_support = {}
 
     def configure(self, settings, now=None):

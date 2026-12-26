@@ -9,6 +9,7 @@
 *.jsonl
 *.sqlite3
 *.sqlite3-*
+*.writer.lock
 *.reports/
 overnight-????-??-??.txt
 *.mp4

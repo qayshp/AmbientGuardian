@@ -18,7 +18,7 @@ The diagnostic defaults to the bundled NanoDet model. The [benchmark](bench.py) 
 
 ## Local room dashboard
 
-This computer dashboard is the current pilot. [Morning reporting](../docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) is planned. The timeline cannot establish continuous coverage, visit counts or durations. Use synthetic rows for the [report assignments](../docs/tasks.md). Never open the live archive for a demonstration.
+This computer dashboard is the current pilot. [Automatic morning reports](#automatic-morning-reports) can preserve overnight records locally. The timeline cannot establish continuous coverage, visit counts or durations. Use disposable data for [report work](../docs/tasks.md) and [supervisor recovery tests](../docs/dashboard-supervision.md). Never open the live archive for a demonstration.
 
 Start with the [isolated camera-free rehearsal](../CONTRIBUTING.md#isolated-dashboard). The demonstration cycles through eight-second phases with public photographs, overlapping and separate room sightings, usable negatives, loss of connection and recovery.
 

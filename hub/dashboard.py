@@ -23,6 +23,7 @@ from .events import WindowTooLarge
 from .fixture import fixture_node
 from .guardianhub import detector_for
 from .history import ArchiveSettingsError, unique_fields
+from .leases import lease, writer_path
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
@@ -175,16 +176,19 @@ class VersionConflict(Exception):
 
 class Dashboard:
     def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=(), morning_reports=False,
-                 morning_route=None):
+                 morning_route=None, expected_archive=None):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
         self.demo = demo
         self.lock = threading.RLock()
         self.image_workers = {}
+        self.last_round = None
         self.retries = {}
         self.bindings = {name: token for name, _, token in sources if isinstance(token, Binding)}
         self.persistent = history_path is not None
+        if expected_archive is not None and not self.persistent:
+            raise ArchiveSettingsError("A supervised dashboard needs an existing archive.")
         if morning_route is not None and (not self.persistent or not isinstance(morning_route, Route)):
             raise ValueError("Passage review requires an explicit route and persistent history.")
         self.morning_route = morning_route
@@ -206,7 +210,7 @@ class Dashboard:
                     "Restore valid settings matching every source ID, including explicit enabled "
                     "and event_images booleans. See hub/README.md, Archive safety.") from error
         else:
-            if self.persistent and history_path.exists() and history_path.stat().st_size:
+            if expected_archive is not None or (self.persistent and history_path.exists() and history_path.stat().st_size):
                 raise ArchiveSettingsError(
                     "Existing history requires its matching settings file. Restore it before restarting.")
             initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2,
@@ -219,7 +223,8 @@ class Dashboard:
         for source in initial.values():
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
-        self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals)
+        self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
+                               expected_archive=expected_archive)
         self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
@@ -415,6 +420,7 @@ class Dashboard:
         while not stop.is_set():
             available = {name for name in self.ids if name not in workers or not workers[name].is_alive()}
             poll_round, revisions = self.state.begin_round(available)
+            self.last_round = time.monotonic()
             for source in self.sources:
                 name = source[0]
                 if name in revisions:
@@ -768,7 +774,8 @@ def main():
             paths = [settings, token_file, passkeys, *(Path(str(passkeys) + suffix) for suffix in
                      ("-journal", "-wal", "-shm"))] + ([args.config.resolve()] if args.config else [])
             if history:
-                paths.extend([history, *(Path(str(history) + suffix) for suffix in ("-journal", "-wal", "-shm"))])
+                paths.extend([history, writer_path(history),
+                              *(Path(str(history) + suffix) for suffix in ("-journal", "-wal", "-shm"))])
             route = None
             if args.morning_route:
                 route_file = private_path(args.morning_route)
@@ -779,6 +786,10 @@ def main():
                 paths.extend(binding.path.resolve() for _, _, binding in sources if binding.path is not None)
             if len(paths) != len(set(paths)):
                 raise ValueError("Use separate paths for source configuration, settings, history and viewer pairing.")
+            if history:
+                history.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if not stack.enter_context(lease(writer_path(history))):
+                    raise ArchiveSettingsError("Another dashboard owns this archive. Check its status first.")
             environment_token = os.environ.get("AMBIENTGUARDIAN_VIEWER_TOKEN")
             if args.viewer_token_file and environment_token is not None:
                 raise ValueError("Choose either a viewer token file or AMBIENTGUARDIAN_VIEWER_TOKEN.")

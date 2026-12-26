@@ -40,9 +40,10 @@ class Binding:
         return token
 
 
-def dashboard_sources(path):
+def dashboard_sources(path, *, data=None):
     """Validate the stable roster now, resolve each credential in its own worker."""
-    document = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=unique_fields)
+    text = path.read_text(encoding="utf-8-sig") if data is None else data.decode("utf-8-sig")
+    document = json.loads(text, object_pairs_hook=unique_fields)
     rows = document.get("sources") if isinstance(document, dict) else None
     if not isinstance(rows, list) or not 1 <= len(rows) <= 16:
         raise ValueError("Expected 1–16 configured sources.")

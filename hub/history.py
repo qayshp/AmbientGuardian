@@ -1,6 +1,7 @@
 """Private, rolling SQLite event archive. Event lists never select image blobs."""
 import argparse
 import base64
+import hashlib
 import hmac
 import http.client
 import json
@@ -90,22 +91,47 @@ class PageCursor:
         return ms, event_id
 
 
+def supervisor_identity(db, decisions):
+    """Check exact roster and consent without reconciling or purging any data."""
+    if not decisions or db.execute("PRAGMA application_id").fetchone() != (APP_ID,):
+        raise ArchiveSettingsError("Restore the approved event archive.")
+    values = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('cursor','source_roster')"))
+    try:
+        roster = json.loads(values["source_roster"], object_pairs_hook=unique_fields)
+        cursor = values["cursor"]
+        if (not isinstance(cursor, bytes) or len(cursor) != 32 or not isinstance(roster, dict)
+                or any(type(active) is not bool for active in roster.values())
+                or {name for name, active in roster.items() if active} != decisions.keys()
+                or any(name not in roster for name, in db.execute("SELECT DISTINCT source_id FROM events"))):
+            raise ValueError
+        owners = db.execute("SELECT DISTINCT e.source_id FROM images i LEFT JOIN events e ON e.id=i.id")
+        if not all(decisions.get(name) is True for name, in owners):
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as error:
+        raise ArchiveSettingsError("Restore matching history, sources and consent before restarting.") from error
+    return hashlib.sha256(cursor).digest()
+
+
 class History:
     """One serialized writer/reader. Independent importers use SQLite transactions."""
-    def __init__(self, path, *, decisions=None, confirmed_removals=()):
+    def __init__(self, path, *, decisions=None, confirmed_removals=(), expected_archive=None):
         self.path = Path(path).expanduser().resolve()
+        existing = expected_archive is not None
         if self.path.is_relative_to(Path(__file__).resolve().parents[1]):
             raise ValueError("Keep the private event archive outside the repository.")
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if os.name == "posix" and (self.path.parent.stat().st_mode & 0o077):
             raise PermissionError("Choose an owner-only directory for the private event archive.")
-        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        os.close(os.open(self.path, os.O_RDWR if existing else os.O_CREAT | os.O_RDWR, 0o600))
         if os.name == "posix" and self.path.stat().st_mode & 0o077:
             raise PermissionError("The event archive must be readable only by its owner.")
-        self.db = sqlite3.connect(self.path, timeout=.5, check_same_thread=False)
+        self.db = sqlite3.connect(self.path.as_uri() + "?mode=rw" if existing else self.path,
+                                  uri=existing, timeout=.5, check_same_thread=False)
         self.evicted_images = self.evicted_events = self.skipped_images = 0
         try:
             app = self.scalar("PRAGMA application_id")
+            if existing and (confirmed_removals or supervisor_identity(self.db, decisions) != expected_archive):
+                raise ArchiveSettingsError("The archive changed after enable.")
             if app != APP_ID and (app != 0 or self.scalar("SELECT count(*) FROM sqlite_master")):
                 raise ValueError("This file is not an AmbientGuardian event archive.")
             self.db.execute("PRAGMA foreign_keys=ON")
@@ -127,7 +153,7 @@ class History:
             self.page_bytes = self.scalar("PRAGMA page_size")
             self.db.execute(f"PRAGMA max_page_count={max(1, BUDGET//self.page_bytes)}")
             self.last_prune = -float("inf")
-            if decisions is not None:
+            if decisions is not None and not existing:
                 self.reconcile(decisions, confirmed_removals)
             self.prune()
         except BaseException:
@@ -390,13 +416,22 @@ def import_dashboard(base, token_file, database):
 
 
 if __name__ == "__main__":
+    from .leases import lease, writer_path
+
     parser = argparse.ArgumentParser(description="Copy the existing local dashboard's retained events into private history.")
     parser.add_argument("--import-from", required=True)
     parser.add_argument("--viewer-token-file", type=Path, required=True)
     parser.add_argument("--database", type=Path, required=True)
     options = parser.parse_args()
     try:
-        events, images, expired = import_dashboard(options.import_from, options.viewer_token_file, options.database)
+        options.database = options.database.expanduser().resolve()
+        if options.database.is_relative_to(Path(__file__).resolve().parents[1]):
+            raise ValueError("Keep private data outside the repository.")
+        options.database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with lease(writer_path(options.database)) as free:
+            if not free:
+                raise ValueError("Dashboard history is in use.")
+            events, images, expired = import_dashboard(options.import_from, options.viewer_token_file, options.database)
     except (OSError, sqlite3.Error, ValueError, KeyError, http.client.HTTPException) as error:
         parser.exit(1, f"History import failed ({type(error).__name__}). Check local pairing, storage and connectivity.\n")
     print(f"Events processed: {events}. Matched images verified: {images}. Images no longer available: {expired}.")
