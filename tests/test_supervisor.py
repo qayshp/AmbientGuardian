@@ -16,7 +16,7 @@ import psutil
 
 from hub.history import ArchiveSettingsError, History, iso
 from hub.leases import lease
-from hub.managed import HOST, KEY, SETTINGS, SOURCES, demo, preflight
+from hub.managed import HOST, KEY, PASSAGE, SETTINGS, SOURCES, demo, preflight
 from hub.supervisor import (BUSY_PORT, DUPLICATE, HISTORY, PREREQUISITES, ROOT, STOPPED,
                             Supervisor, backoff, put, read)
 
@@ -150,6 +150,23 @@ os._exit(67)
         put(self.home / HOST, dict(mode="demo", morning_reports=False, port=self.port))
         self.assertEqual(self.host.worker(key), PREREQUISITES)
         (self.home / HOST).write_bytes(self.original[HOST])
+        self.preserved()
+
+    def test_route_needs_opt_in_and_cannot_be_swapped_after_enable(self):
+        route = dict(origin="Room A", passage="Room B", since="2026-01-01T00:00:00Z")
+        self.assertIsNone(preflight(self.home).route)
+        put(self.home / HOST, dict(mode="demo", port=self.port, morning_reports=True, passage_review=True))
+        self.original[HOST] = (self.home / HOST).read_bytes()
+        with self.assertRaises(ValueError):
+            self.host.change(True)
+        self.assertFalse((self.home / PASSAGE).exists())
+        put(self.home / PASSAGE, route)
+        self.host.change(True)
+        self.assertEqual(preflight(self.home).route.origin, "Room A")
+        put(self.home / PASSAGE, route | {"origin": "Historic"})
+        self.original[PASSAGE] = (self.home / PASSAGE).read_bytes()
+        self.assertEqual(self.host.worker(self.host.generation()), PREREQUISITES)
+        self.assertNotIn("Historic", json.dumps(self.host.status()))
         self.preserved()
 
     def test_occupied_port_receives_no_probe_and_no_credentials(self):
@@ -287,7 +304,7 @@ class ProcessRecovery(ProfileTest):
         self.assertEqual(argv[argv.index("--home")+1:][:2], [str(self.home), action])
         return child
 
-    def counts(self, child):
+    def counts(self, child, *, check_review=False):
         # Verify the owner before sending even the disposable viewer key.
         self.assertTrue(child.is_running())
         listeners = [c for c in child.net_connections(kind="tcp") if c.status == psutil.CONN_LISTEN
@@ -300,6 +317,13 @@ class ProcessRecovery(ProfileTest):
             reply = connection.getresponse()
             self.assertEqual(reply.status, 200)
             result = json.loads(reply.read())
+            if check_review:
+                end = int(time.time()*1000)
+                connection.request("GET", f"/api/overnight?start={end-300000}&end={end}", headers={
+                    "Authorization": "Bearer " + self.original[KEY].decode("ascii").strip()})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.loads(response.read())["passage_review"]["method"], "passage-pairs-v1")
         finally:
             connection.close()
         self.assertTrue(result["demo"])
@@ -307,6 +331,10 @@ class ProcessRecovery(ProfileTest):
         return result["sample_checks"]["demo-a"]["person_usable"]
 
     def test_process_loss_replacement_adoption_and_durable_stop(self):
+        put(self.home / HOST, dict(mode="demo", port=self.port, morning_reports=True, passage_review=True))
+        put(self.home / PASSAGE, dict(origin="Room A", passage="Room B", since="2026-01-01T00:00:00Z"))
+        self.original[HOST] = (self.home / HOST).read_bytes()
+        self.original[PASSAGE] = (self.home / PASSAGE).read_bytes()
         self.host.change(True)
         token = self.home / KEY
         temporary = token.with_name("delayed")
@@ -337,7 +365,7 @@ class ProcessRecovery(ProfileTest):
         self.assertTrue(second.is_running())
         adopted = self.watch()
         self.wait_for(lambda: self.host.status()["watching"])
-        count = self.counts(second)
+        count = self.counts(second, check_review=True)
         self.wait_for(lambda: self.counts(second) > count)
         self.assertEqual(read(self.host.ready)["pid"], second.pid)
         self.assertEqual(subprocess.run(self.command("stop"), cwd=ROOT, timeout=10,

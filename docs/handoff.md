@@ -42,7 +42,7 @@ Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://
 
 ## Pick up the next task
 
-**In progress on this branch.** Start with [portable dashboard supervision](dashboard-supervision.md) for the disposable checks and limits. Keep the running Windows pilot unchanged during this development.
+**December 25, 2026 · [#19](https://github.com/qayshp/AmbientGuardian/issues/19).** The [foreground supervisor](dashboard-supervision.md) now has a camera-free rehearsal and durable Stop. The live Windows pilot retains its own launcher. Continue with per-user startup examples and separately approved host acceptance.
 
 **Caregiver review.** Lead with local times and observed rooms. Describe possible routes separately. Explain missing returns, conflicting detections and alternative light sources. Do not label an unseen destination as observed. Use [the worked example](../tests/fixtures/overnight/README.md) and [candidate tests](../tests/test_episodes.py). Review what happens with incomplete historical data before considering deployment.
 

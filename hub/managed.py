@@ -12,12 +12,14 @@ from .dashboard import (Dashboard, DashboardServer, check_token, demo_sources, p
                         room_aliases, room_names, settings_from_document, viewer_token)
 from .history import consent_map, supervisor_identity, unique_fields
 from .pairing import dashboard_sources
+from .passage import Route
 from .supervisor import (BUSY_PORT, FAILED, HEARTBEAT, HISTORY, PREREQUISITES, STALE, STOPPED, put)
 
 KEY = "dashboard-viewer.key"
 SETTINGS = "dashboard-settings.json"
 HOST = "host.json"
 SOURCES = "sources.json"
+PASSAGE = "passage.json"
 DEMO = ("demo-a", "demo-b")
 
 
@@ -46,6 +48,7 @@ class Profile:
     sources: list | None
     scope: str
     archive_id: bytes
+    route: Route | None
 
 
 def preflight(home, *, writer_owned=False):
@@ -61,9 +64,11 @@ def preflight(home, *, writer_owned=False):
         return json.loads(file(name).read_text("utf-8-sig"), object_pairs_hook=unique_fields)
 
     spec = document(HOST)
-    require(isinstance(spec, dict) and set(spec) == {"mode", "port", "morning_reports"})
+    require(isinstance(spec, dict) and set(spec) - {"passage_review"} == {"mode", "port", "morning_reports"})
     require(type(spec["port"]) is int and 1 <= spec["port"] <= 65535)
     require(type(spec["morning_reports"]) is bool)
+    require(type(spec.get("passage_review", False)) is bool)
+    route = Route.load(file(PASSAGE)) if spec.get("passage_review") else None
     token = check_token(file(KEY).read_text("ascii").strip())
     routes = None
     if spec["mode"] == "paired":
@@ -72,7 +77,7 @@ def preflight(home, *, writer_owned=False):
         # This portable child has no way to authenticate a local ADB forward.
         # That transport needs its own identity-checking adapter.
         require(all(url.startswith("https://") and binding.fingerprint for _, url, binding in routes))
-        reserved = {home / name for name in (KEY, HOST, SETTINGS, HISTORY, SOURCES, KEY+".passkeys.sqlite3")}
+        reserved = {home / name for name in (KEY, HOST, SETTINGS, HISTORY, SOURCES, PASSAGE, KEY+".passkeys.sqlite3")}
         require(all(binding.path is None or binding.path.resolve() not in reserved for _, _, binding in routes))
         ids = [name for name, _, _ in routes]
     else:
@@ -91,9 +96,11 @@ def preflight(home, *, writer_owned=False):
     fingerprint = hashlib.sha256(archive_id)
     fingerprint.update(token.encode("ascii"))
     fingerprint.update(json.dumps(spec, sort_keys=True).encode())
+    if route:
+        fingerprint.update(json.dumps([route.origin, route.passage, route.since_ms]).encode())
     if routes:
         fingerprint.update(source_data)
-    return Profile(spec["port"], spec["morning_reports"], token, routes, fingerprint.hexdigest(), archive_id)
+    return Profile(spec["port"], spec["morning_reports"], token, routes, fingerprint.hexdigest(), archive_id, route)
 
 
 def serve(home, scope, enabled, ready):
@@ -115,7 +122,8 @@ def serve(home, scope, enabled, ready):
         if not enabled():
             return STOPPED
         dashboard = Dashboard(sources, home / SETTINGS, is_demo, history_path=home / HISTORY,
-                              morning_reports=profile.reports, expected_archive=profile.archive_id)
+                              morning_reports=profile.reports, morning_route=profile.route,
+                              expected_archive=profile.archive_id)
         stack.callback(dashboard.state.close)
         server.dashboard = dashboard
         server.timeout = .25
