@@ -97,6 +97,29 @@ Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with
 
 For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the saved preview and download bytes, an expandable synthetic passage review, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots.
 
+### Private morning brief
+
+The separate [review builder](brief.py) and [offline HTML and text views](brief_page.py) are an on-demand prototype. They do not change the scheduled text snapshot, connect to devices, add a background task or send anything. From the repository root, run these commands with the [host environment](../CONTRIBUTING.md#host-baseline) active. The preview uses invented observations only. Use a new file in a separate private directory for the HTML example.
+
+```sh
+python -m experiments.brief_preview
+python -m experiments.brief_preview --html ../sample-morning.html
+python -m unittest discover -s tests -p test_brief.py -v
+```
+
+The brief opens with known check limitations and possible routes. Then it compares recorded activity and shows the times, motion, lighting and competing evidence. Expand an interval for precise observations. A short paragraph for an appointment keeps uncertainty visible. The HTML needs no network, images, scripts or login, so protect it like the archive itself.
+
+**Integration boundary.** Only an authorized caller with a verified private connection should supply real observations. No new reader, credential or permission is required by the builder. See the [example inputs](../experiments/brief_preview.py) and [boundary tests](../tests/test_brief.py).
+
+1. Use the dashboard host's zone. Pass complete individual `Dashboard.overnight` windows in `Night`, indexed by ending morning. Supply a verified `Route`, current room registry and aliases. For earlier nights supply consecutive dates, most recent first, including windows without records. Use one unchanged settings revision. Never count an empty window as a zero. A fixed midnight-to-5 comparison is skipped when the elapsed lengths differ.
+2. Optionally include `counter_windows` from consecutive `Reading` values for one verified source in a room. Check placement, source identity and generation independently. Use a new generation across restarts or configuration changes. A reset or impossible delta interrupts the comparison. A positive difference cannot establish when a sample succeeded. The live pilot does not retain this series. Never reconstruct it from events.
+3. Omit `Alternative` unless a caregiver has verified the other room, the possible destination and the layout's start time. A detection in the other room between the closest passage sightings, including the endpoints, conflicts with that route. Activity just before or after can reflect leaving or returning. A measured break or a period without usable person checks leaves the pair unresolved. With only legacy events, require some person evidence in the other room that night and label matches as possible. Missing observations can make that count too high or too low.
+4. Call `build` to prepare a review, then `html` or `text`. To keep one copy, call `save_copy(review, directory)` or pass `plain=True`. Choose an absolute, private local directory outside Git and managed report storage, with one writer and hard-link support. A retry verifies identical bytes. A different existing file is left alone. **Copies do not expire with the dashboard.** Agree on deletion and access before using real records.
+
+Do not compare route counts across nights as a change in behavior without checking missing samples and room placement. Validate against independent observations before relying on the estimates. [Delivery options and limits](../docs/privacy.md#morning-notice-proposal)
+
+**December 25, 2026 · Windows, Python 3.12, `59ad73f` plus this prototype.** The 13 brief tests and all 168 host tests passed. Chrome with scripts and networking disabled verified navigation, expansion and fit at 320, 390 and 1280 px on invented examples, including an empty night. The live scheduler, notification delivery and accuracy against independently marked visits are outside these checks.
+
 ### Offline sources
 
 Keep **all stable IDs** in the private source configuration and matching settings. Each needs its own approved endpoint and credential. A route can be unreachable when you start the dashboard. Missing credentials, failed authorization, transport errors and a camera returning 503 each leave that source **unknown**. The dashboard waits 2, 4, 8, 16 and then 30 seconds after successive failures, retrying on the next scheduled round. Healthy peers continue. Authenticated history remains available even with every source offline. Stop ends retries. The hub does not create forwards, enroll devices, start cameras or remove devices from the roster.
