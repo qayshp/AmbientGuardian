@@ -93,6 +93,8 @@ Opt in by adding `--morning-reports` to a dashboard with persistent history, or 
 
 Under **Overnight activity → Saved morning reports**, choose the ending morning and select **Read report** to see the saved copy in place, or **Download text** to keep it. Changing the date, navigating away or locking clears the on-page copy. The date control is independent of the live report below it. Downloaded files are outside automatic rotation. If the host cannot write or verify a report, the dashboard shows a warning without exposing private paths.
 
+**Reading on a phone.** Both a dated notification link and **Read report** show the saved plain text. Columns can wrap or lose alignment on a narrow screen. For a formatted review, tap **Overnight activity** and scroll to **Starting date**. When the phone and hub share a time zone, choose the evening before the report date, set **From** to 10 PM and **Until** to 7 AM, then tap **Show report**. This view uses the phone's time zone and currently retained events. Later corrections or expiry can change the results.
+
 Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with `test_report_store.py` for synthetic grouping, clock changes, recovery, access control and rotation.
 
 For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the saved preview and download bytes, an expandable synthetic passage review, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots.
@@ -168,7 +170,7 @@ On an approved device, connect Tailscale and open the host's private HTTPS addre
 
 ### iPhone morning reminder
 
-With [separate approval](../docs/privacy.md#morning-snapshots), the Windows viewer can send a single generic Web Push to one iPhone. The hub still saves the report if the viewer, Internet or phone is offline. Read it from **Overnight activity** at any time within retention.
+With [separate approval](../docs/privacy.md#morning-snapshots), the Windows viewer can send a single generic Web Push to one iPhone. The hub still saves the report if the viewer, Internet or phone is offline. Read it from **Overnight activity** at any time within retention. [A one-time test on an enrolled iPhone](../docs/experiments.md#december-26-2026--morning-link) verified receipt and opening the correct saved date over Tailscale.
 
 **On the approved iPhone** (iOS 16.4 or later), connect Tailscale and open `/#overnight` on the private site in Safari. Choose **Share → Add to Home Screen**, leave **Open as Web App** enabled if offered, then tap **Add**. Launch the new icon and choose **Overnight activity → Morning notifications → Turn on notifications → Allow**. Check for **Notifications are on**. If blocked, check iPhone notification settings for AmbientGuardian. [Apple’s Home Screen requirements](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) · [Declarative Web Push](https://webkit.org/blog/16535/meet-declarative-web-push/)
 

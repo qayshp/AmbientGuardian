@@ -8,9 +8,13 @@ These are dated observations. Earlier reports describe the software, access and 
 
 **Offline evidence.** Windows passed 168 host tests with the optional dependencies. Chrome passed the paired and read-only browser cases, including the simulated phone, same-origin enrollment and opt-out. A simulated clock and receiver covered late availability, revocation, expiry, uncertain response and duplicate suppression after restart. The first offline send failed because the library rejected a path in the contact URI. Using the fixed public project contact allowed by [RFC 8292 §2.1](https://www.rfc-editor.org/rfc/rfc8292.html#section-2.1) resolved that. The actual viewer environment signed and encrypted a request for a generated subscription with network I/O blocked.
 
-**Enrollment verified.** The operator reported that the physical Home Screen app showed notifications enabled. The host independently verified a stored Apple subscription matching the approved account, stable node and sender key. All ten installed viewer files still matched. No delivery had been attempted. No test push was sent.
+**Enrollment verified.** The operator reported that the physical Home Screen app showed notifications enabled. The host independently verified a stored Apple subscription matching the approved account, stable node and sender key. All ten installed viewer files still matched.
 
-**Next verification.** Confirm one normally scheduled notification opens the right morning through Tailscale. Record provider acceptance and phone receipt separately. [#47](https://github.com/qayshp/AmbientGuardian/issues/47) remains a broader delivery study.
+**End-to-end iPhone test passed.** On December 26, a separately approved one-time send from the Windows host used the deployed sender and linked to the previous morning's saved report. Apple returned HTTP 201. The recipient independently confirmed the notification arrived on the physical iPhone and tapping it opened the intended report over Tailscale. The push carried a generic message and dated link. The daily subscription and attempt record were byte-for-byte unchanged.
+
+**Readability remains open.** The recipient found the saved text hard to read on the phone. The [exporter](../hub/morning.py) aligns columns with spaces. The [viewer](../hub/web/app.js) displays the original text and the [mobile styles](../hub/web/style.css) switch to a proportional font and allow wrapping. In an offline Chrome check using the viewer template and the exporter's column heading, the heading wrapped onto two lines at 320 and 390 CSS pixels and occupied one line at 1280. This reproduces a layout problem without establishing the exact line breaks on the iPhone. [Formatted alternative](../hub/README.md#automatic-morning-reports)
+
+**Next verification.** Check that the unattended 9 AM Pacific run sends one notification for that day's saved report and that tapping it opens that date. The one-time test exercised delivery and navigation independently of the scheduler. [#47](https://github.com/qayshp/AmbientGuardian/issues/47) remains a broader delivery study.
 
 ## December 26, 2026 · Private Windows viewer
 
