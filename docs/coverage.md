@@ -52,6 +52,33 @@ Feed only justified half-open spans to [measure_coverage](../hub/coverage.py) pe
 
 **Before persistence**, agree on consent and Stop behavior, eligible denominators, maximum validity, time uncertainty, replay and correction limits, retention and deletion. Avoid storing images or identity for coverage. Next, replay a scheduler outage across a restart with explicit loss reasons and check that no elapsed coverage is invented.
 
+## Missing checks in the morning story
+
+**Caregiver preference, December 25, 2026.** Lead with affected rooms and local times. Show observed activity next. Give possible trips with a warning and repeat the relevant warning on an affected pair. Actual time away remains unknown. If the only evidence is two counter readings, say “between these checks” and report counts. Never present those boundaries as the start and end of an outage. A dark view can return scene samples while providing no usable person checks.
+
+Run `python -m experiments.night_replay` from the repository root for a [synthetic preview](../experiments/night_replay.py). Run `python -m unittest discover -s tests -p test_night_replay.py -v` for the [comparisons](../tests/test_night_replay.py). The exercise introduces explicit losses in a fixed UTC night. It uses the current [pairing rule](#passage-pairs) without reading or writing any private profile. The running dashboard still has only session counters and cannot reconstruct historical outages.
+
+| Evidence removed from the same invented night | Pairs reported | Sum of gaps | What changed |
+| --- | --- | --- | --- |
+| None | 2 | 14 min | Both staged trips matched. |
+| Hall return | 1 | 6 min | A real return went unseen. |
+| Conflicting Study detection | 3 | 23 min | Two different visitors looked like one more trip. |
+| Both | 2 | 15 min | The total looked correct. Only one of the two pairs was correct. |
+
+These four counterexamples illustrate failure modes. They cannot measure field accuracy. Check individual pair times against independent annotations. An event-free stretch cannot supply the missing-check times. Before live use resolve [storage and consent](#when-to-report-elapsed-time), then test restart, room reassignment, repeated local hours and unknown spans. Missing checks on one capability must never erase available lighting evidence. Keep warnings in saved text as well as the paired view.
+
+### Comparing nights
+
+**Review priorities, December 25, 2026.** After any room and time warnings, answer “What changed?” and then “Which moments should I review?” Lead with recorded changes and times. Keep a short explanation of the strongest example next to the count. Let the reader inspect the rest, including unmatched movement and conflicting sightings. Never infer a change in routine from raw totals alone.
+
+The same [replay](../experiments/night_replay.py) stages identical activity with and without a known loss of Hall checks from 1:37 AM to the end. A full-window comparison yields one pair versus two. Rerunning both on the prefix before 1:37 AM gives one each. Recompute on that input because a later dimming can decide a pair. A last event is **not** proof of when a camera stopped. A cutoff based on event times is a sensitivity check only. Comparable clock times still need comparable placement and usable checks. Keep nights with missing records visible and out of averages.
+
+**Checking another room.** A route can start or finish in that room. Check from the final sighting in the first passage group through the initial sighting in the second, including both endpoints. Show earlier and later observations separately. Label a count based on no overlapping person detection as a count of matches. A missing signal cannot establish absence, identity, a destination or what someone did there.
+
+In the Library example, suppressing person checks while keeping scene checks removes the only relevant sighting without changing the Hall pair. The helper reports unknown or incomplete checks. A recorded sighting remains evidence even with partial checks. Only the invented fixture supplies an exhaustive list of losses. Before making this a caregiver estimate, validate route choices, room overlap, missed checks, stationary detections and timing margins against independent observations. Keep the observed intervals distinct from elapsed time in any room.
+
+**Checks.** On Windows ARM64 with Python 3.12, the original four replay tests and 159-test host suite passed with the first exercise. On `6f1e1ba` plus these comparisons, all eight replay tests and the 163-test suite passed. These are synthetic checks. Neither the saved report nor the live dashboard changed.
+
 ## Activity grouping
 
 The [overnight page](../hub/README.md#overnight-activity) groups by room, hour or time proximity. It preserves individual records and never feeds those display groups into a trip estimate.
