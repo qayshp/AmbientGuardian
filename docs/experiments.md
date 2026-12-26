@@ -4,11 +4,13 @@ These are dated observations. Earlier reports describe the software, access and 
 
 ## December 26, 2026 · Morning link
 
-**Separate viewer update on top of `b21a781`.** The deployed [iPhone reminder](../hub/README.md#iphone-morning-reminder) and dated links changed the Windows viewer only. The dashboard worker remained at `56902a0`. Checked all ten staged files against the source, the limited scheduled task with its startup and minute retry triggers, private HTTPS without Funnel, direct loopback denial, the phone grant and laptop enrollment denial. The laptop's local tasks remained disabled. A phone-width Chrome session over Tailscale displayed a saved date matching the original text byte for byte. A pending date cleared that text and showed its own status.
+**Separate viewer update at [`e8573a9`](https://github.com/qayshp/AmbientGuardian/commit/e8573a9).** The deployed [iPhone reminder](../hub/README.md#iphone-morning-reminder) and dated links changed the Windows viewer only. The dashboard worker remained at `56902a0`. Checked all ten staged files against the source, the limited scheduled task with its startup and minute retry triggers, private HTTPS without Funnel, direct loopback denial, the phone grant and laptop enrollment denial. The laptop's local tasks remained disabled. A phone-width Chrome session over Tailscale displayed a saved date matching the original text byte for byte. A pending date cleared that text and showed its own status.
 
 **Offline evidence.** Windows passed 168 host tests with the optional dependencies. Chrome passed the paired and read-only browser cases, including the simulated phone, same-origin enrollment and opt-out. A simulated clock and receiver covered late availability, revocation, expiry, uncertain response and duplicate suppression after restart. The first offline send failed because the library rejected a path in the contact URI. Using the fixed public project contact allowed by [RFC 8292 §2.1](https://www.rfc-editor.org/rfc/rfc8292.html#section-2.1) resolved that. The actual viewer environment signed and encrypted a request for a generated subscription with network I/O blocked.
 
-**Next verification.** No test push was sent. Check enrollment on a physical Home Screen installation and verify one normally scheduled notification opens the right morning through Tailscale. Record provider acceptance and phone receipt separately. [#47](https://github.com/qayshp/AmbientGuardian/issues/47) remains a broader delivery study.
+**Enrollment verified.** The operator reported that the physical Home Screen app showed notifications enabled. The host independently verified a stored Apple subscription matching the approved account, stable node and sender key. All ten installed viewer files still matched. No delivery had been attempted. No test push was sent.
+
+**Next verification.** Confirm one normally scheduled notification opens the right morning through Tailscale. Record provider acceptance and phone receipt separately. [#47](https://github.com/qayshp/AmbientGuardian/issues/47) remains a broader delivery study.
 
 ## December 26, 2026 · Private Windows viewer
 
