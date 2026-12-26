@@ -87,6 +87,8 @@ class TailnetViewerTest(unittest.TestCase):
         for path in ("/api/state", "/api/events?group=sightings", "/api/overnight?start=1&end=2"):
             self.assertEqual(viewer.route(path, False), viewer.JSON)
         self.assertEqual(viewer.route("/api/mornings/2030-02-01.txt", False), "text/plain")
+        self.assertEqual(viewer.route("/api/mornings/2030-02-01/context", False), viewer.JSON)
+        self.assertIsNone(viewer.route("/api/mornings/2030-02-01/context?new=1", True))
 
     def test_key_only_to_expected_worker_and_no_stills_when_withdrawn(self):
         key = Mock()

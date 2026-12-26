@@ -1,7 +1,6 @@
 "use strict";
 
-// This view depends only on the verified, dated text. Room names and every
-// other part of the report are plain text, never markup or links.
+// Display verified snapshots and any dated review as text, never as markup.
 function morningBriefing(report) {
   const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
   const fragment = document.createDocumentFragment();
@@ -67,23 +66,27 @@ function morningBriefing(report) {
     const {gaps, rooms} = bathroom;
     const gapLine = gap => clock(gap.first) + " – " + clock(gap.last) + ". " + gap.reason;
     caution.append(node("strong", gaps.length ? "Camera coverage gaps" : "No gaps flagged in camera checks"));
-    // Preview one interval for each affected room. Never combine intervals
-    // with different reasons or use a name as a room identifier.
+    // Prefer a material data loss over noisy, brief low-contrast flags.
     const preview = new Map();
     for (const [i, room] of rooms.entries()) {
-      const first = gaps.find(gap => gap.index === i + 1);
+      const candidates = gaps.filter(gap => gap.index === i + 1);
+      const loss = candidates.filter(gap =>
+        /No checks measured|No usable person checks or scene replies|Incomplete sampling schedule/.test(gap.reason));
+      const first = report.story ?
+        (loss.length ? loss : candidates).sort((a, b) => (b.until-b.from) - (a.until-a.from))[0] : candidates[0];
       if (!first) continue;
       const line = gapLine(first);
       if (!preview.has(line)) preview.set(line, []);
       preview.get(line).push(room);
     }
+    if (report.story) caution.append(node("p", report.story.coverage));
     for (const [line, group] of preview) caution.append(node("p", names(group) + " · " + line));
-    if (!gaps.length) caution.append(node("p", "Cameras can miss activity between checks."));
+    if (!gaps.length && !report.story) caution.append(node("p", "Cameras can miss activity between checks."));
     const details = fold(gaps.length ? "All gaps (" + number(gaps.length) + ") and camera checks" : "Camera checks by room");
     for (const [i, room] of rooms.entries()) {
       details.append(node("strong", room.label),
-        node("p", number(room.person) + " of " + number(room.total) + " person checks usable · " +
-          number(room.scene) + (room.scene === 1 ? " scene reply" : " scene replies")));
+        node("p", room.total ? number(room.person) + " of " + number(room.total) + " person checks usable · " +
+          number(room.scene) + (room.scene === 1 ? " scene reply" : " scene replies") : "No check data available."));
       for (const gap of gaps) {
         if (gap.index === i + 1) details.append(node("p", gapLine(gap)));
       }
@@ -95,95 +98,272 @@ function morningBriefing(report) {
   }
   fragment.append(caution);
 
-  const story = section("What the cameras saw");
   const activity = document.createDocumentFragment();
-  if (!total.total) {
-    story.append(node("p", "No records were available for this night. Activity is unknown."));
-  } else {
-    const people = rooms.filter(row => row.person);
-    let account;
-    if (passage?.sightings.length) {
-      const sightings = passage.sightings.slice(0, 3).map(s => s.room + " at " + short(s.first));
-      if (passage.sightings.length > 3) {
-        const extra = passage.sightings.length - 3;
-        sightings.push(extra + (extra === 1 ? " other room" : " other rooms"));
+  if (report.story) narrative(report.story);
+  else showOriginal();
+
+  function showOriginal() {
+    const story = section("What the cameras saw");
+    if (!total.total) {
+      story.append(node("p", "No records were available for this night. Activity is unknown."));
+    } else {
+      const people = rooms.filter(row => row.person);
+      let account;
+      if (passage?.sightings.length) {
+        const sightings = passage.sightings.slice(0, 3).map(s => s.room + " at " + short(s.first));
+        if (passage.sightings.length > 3) {
+          const extra = passage.sightings.length - 3;
+          sightings.push(extra + (extra === 1 ? " other room" : " other rooms"));
+        }
+        const list = new Intl.ListFormat("en", {type: "conjunction"}).format(sightings);
+        account = "First person " + (sightings.length === 1 ? "detection" : "detections") + " · " + list + ".";
+      } else {
+        const start = clock(groups[0].label.split(" - ")[0]);
+        const end = clock(groups[groups.length - 1].label.split(" - ").pop());
+        account = start === end ? "The saved activity was at " + start + "." :
+          "The first record was at " + start + " and the last at " + end + ".";
+        account += people.length ? " Cameras recorded person detections in " + names(people) + "." :
+          " No person detections were recorded.";
       }
-      const list = new Intl.ListFormat("en", {type: "conjunction"}).format(sightings);
-      account = "First person " + (sightings.length === 1 ? "detection" : "detections") + " · " + list + ".";
-    } else {
-      const start = clock(groups[0].label.split(" - ")[0]);
-      const end = clock(groups[groups.length - 1].label.split(" - ").pop());
-      account = start === end ? "The saved activity was at " + start + "." :
-        "The first record was at " + start + " and the last at " + end + ".";
-      account += people.length ? " Cameras recorded person detections in " + names(people) + "." :
-        " No person detections were recorded.";
-    }
-    story.append(node("p", account));
-    const moving = rooms.filter(row => row.motion);
-    const light = rooms.filter(row => row.up || row.down);
-    if (moving.length && moving.length === light.length && moving.every((row, i) => row === light[i])) {
-      activity.append(node("p", "Cameras recorded both motion and light changes in " + names(moving) + "."));
-    } else if (moving.length || light.length) {
-      activity.append(node("p", [moving.length ? "Cameras recorded motion in " + names(moving) + "." : "",
-        light.length ? "Light levels changed in " + names(light) + "." : ""].filter(Boolean).join(" ")));
-    }
-    if (!bathroom?.outcomes.length) story.append(activity);
-    // A snapshot without passage pairs still has a chronological hour table.
-    // Describe a unique peak in motion events without inferring an occupant.
-    const peak = hours.reduce((max, row) => Math.max(max, row.motion), 0);
-    const busiest = hours.filter(row => row.motion === peak);
-    if (!passage?.entries.length && peak > 1 && hours.length > 1 && busiest.length === 1) {
-      story.append(node("p", "The hour starting at " + hourLabel(busiest[0]) +
-        " had the most recorded motion events (" + number(peak) + ")."));
-    }
-  }
-  if (bathroom) {
-    const {possible, excluded, unresolved, other, limits} = bathroom;
-    const estimate = node("div", "", "brief-estimate");
-    estimate.append(node("span", "Experimental estimate", "brief-kicker"),
-      node("strong", possible ? number(possible) + " possible bathroom trip" + (possible === 1 ? "" : "s") :
-        "Bathroom trip count unknown"),
-      node("p", number(excluded) + " excluded for person detections in " + other + " · " + number(unresolved) + " unresolved"),
-      node("p", limits));
-    story.append(estimate);
-  }
-  if (!passage || passage.reason) {
-    story.append(note(passage?.reason || "This snapshot has no passage review. Trip count and time away are unknown."));
-  } else {
-    const estimate = node("div", "", bathroom ? "brief-note" : "brief-estimate");
-    if (!bathroom) estimate.append(node("span", "Experimental passage review", "brief-kicker"));
-    estimate.append(node("strong", passage.headline));
-    if (passage.elapsed) {
-      estimate.append(node("p", passage.elapsed + " in total between paired sightings."),
-        node("p", "The destination and direction are unknown. " + passage.away));
-    } else {
-      estimate.append(node("p", passage.explanation));
-    }
-    story.append(estimate);
-    for (const line of passage.limits) {
-      if (/^Other rooms also recorded|^[\d,]+ passage groups? (was|were) left unpaired/.test(line)) {
-        story.append(note(line));
+      story.append(node("p", account));
+      const moving = rooms.filter(row => row.motion);
+      const light = rooms.filter(row => row.up || row.down);
+      if (moving.length && moving.length === light.length && moving.every((row, i) => row === light[i])) {
+        activity.append(node("p", "Cameras recorded both motion and light changes in " + names(moving) + "."));
+      } else if (moving.length || light.length) {
+        activity.append(node("p", [moving.length ? "Cameras recorded motion in " + names(moving) + "." : "",
+          light.length ? "Light levels changed in " + names(light) + "." : ""].filter(Boolean).join(" ")));
+      }
+      if (!bathroom?.outcomes.length) story.append(activity);
+      // A snapshot without passage pairs still has a chronological hour table.
+      // Describe a unique peak in motion events without inferring an occupant.
+      const peak = hours.reduce((max, row) => Math.max(max, row.motion), 0);
+      const busiest = hours.filter(row => row.motion === peak);
+      if (!passage?.entries.length && peak > 1 && hours.length > 1 && busiest.length === 1) {
+        story.append(node("p", "The hour starting at " + hourLabel(busiest[0]) +
+          " had the most recorded motion events (" + number(peak) + ")."));
       }
     }
-    for (const [i, pair] of passage.entries.entries()) {
-      const outcome = bathroom?.outcomes[i];
-      const detail = fold(pair.title.replace(/(\d:\d\d) ([AP]M)/g, "$1\u00a0$2"),
-        pair.gap + " between sightings" + (outcome ? " · " + outcome.status : ""), "brief-pair");
-      detail.append(node("p", pair.observed));
-      if (pair.context) detail.append(node("p", pair.context));
-      if (outcome) detail.append(node("p", outcome.note, "brief-decision"));
-      story.append(detail);
+    if (bathroom) {
+      const {possible, excluded, unresolved, other, limits} = bathroom;
+      const estimate = node("div", "", "brief-estimate");
+      estimate.append(node("span", "Experimental estimate", "brief-kicker"),
+        node("strong", possible ? number(possible) + " possible bathroom trip" + (possible === 1 ? "" : "s") :
+          "Bathroom trip count unknown"),
+        node("p", limits));
+      if (excluded || unresolved) {
+        const labels = [];
+        if (excluded) labels.push(number(excluded) + " excluded for person detections in " + other);
+        if (unresolved) labels.push(number(unresolved) + " unresolved");
+        estimate.append(node("p", labels.join(" · ")));
+      }
+      story.append(estimate);
     }
-    if (passage.single.length) {
-      const single = fold("Other sequences outside the count");
-      for (const line of passage.single) single.append(node("p", line));
-      story.append(single);
+    if (!passage || passage.reason) {
+      story.append(note(passage?.reason || "This snapshot has no passage review. Trip count and time away are unknown."));
+    } else {
+      const estimate = node("div", "", bathroom ? "brief-note" : "brief-estimate");
+      if (!bathroom) estimate.append(node("span", "Experimental passage review", "brief-kicker"));
+      estimate.append(node("strong", passage.headline));
+      if (passage.elapsed) {
+        estimate.append(node("p", passage.elapsed + " in total between paired sightings."),
+          node("p", "The destination and direction are unknown. " + passage.away));
+      } else {
+        estimate.append(node("p", passage.explanation));
+      }
+      story.append(estimate);
+      for (const line of passage.limits) {
+        if (/^Other rooms also recorded|^[\d,]+ passage groups? (was|were) left unpaired/.test(line)) {
+          story.append(note(line));
+        }
+      }
+      for (const [i, pair] of passage.entries.entries()) {
+        const outcome = bathroom?.outcomes[i];
+        const detail = fold(pair.title.replace(/(\d:\d\d) ([AP]M)/g, "$1\u00a0$2"),
+          pair.gap + " between sightings" + (outcome ? " · " + outcome.status : ""), "brief-pair");
+        detail.append(node("p", pair.observed));
+        if (pair.context) detail.append(node("p", pair.context));
+        if (outcome) detail.append(node("p", outcome.note, "brief-decision"));
+        story.append(detail);
+      }
+      if (passage.single.length) {
+        const single = fold("Other sequences outside the count");
+        for (const line of passage.single) single.append(node("p", line));
+        story.append(single);
+      }
+      const rule = fold("How to read this estimate");
+      for (const line of [passage.groups, passage.explanation, passage.meaning, ...passage.limits, passage.rule]) {
+        if (line) rule.append(node("p", line));
+      }
+      story.append(rule);
     }
-    const rule = fold("How to read this estimate");
-    for (const line of [passage.groups, passage.explanation, passage.meaning, ...passage.limits, passage.rule]) {
-      if (line) rule.append(node("p", line));
+  }
+
+  function narrative(night) {
+    const range = item => item.start === item.end ? item.start : item.start + " – " + item.end;
+    const overview = section("Overnight at a glance");
+    overview.classList.add("brief-story");
+    if (night.replay) overview.append(node("p", "Reconstructed from retained events", "brief-replay"));
+    overview.append(node("p", night.summary));
+
+    const possible = night.trips.filter(row => row.status === "Possible");
+    const leads = night.trips.filter(row => row.status === "Review");
+    const estimate = node("div", "", "brief-estimate brief-trip-summary");
+    estimate.append(node("span", "Bathroom trips · Experimental estimate", "brief-kicker"));
+    if (possible.length) {
+      estimate.append(node("strong", number(possible.length) + " possible bathroom " +
+        (possible.length === 1 ? "trip" : "trips")));
+    } else if (!leads.length) {
+      estimate.append(node("strong", "Bathroom trip count unknown"));
     }
-    story.append(rule);
+    if (leads.length) {
+      const label = number(leads.length) + (leads.length === 1 ? " passage" : " passages") + " to review";
+      estimate.append(node(possible.length ? "p" : "strong", label),
+        node("p", leads.slice(0, 3).map(range).join(" · ") + (leads.length > 3 ? " …" : "")),
+        node("p", possible.length ? "These less certain passages are outside the estimate." :
+          "The evidence is too limited to estimate a trip count."));
+    } else {
+      estimate.append(node("p", possible.length ?
+        "Other routes and missed crossings remain possible. No visit is confirmed." :
+        "No recorded pair had enough supporting evidence. A visit could have been missed."));
+    }
+    const excluded = night.trips.filter(row => row.status === "Excluded").length;
+    const unresolved = night.trips.filter(row => row.status === "Unresolved").length;
+    const reasons = [];
+    if (excluded) reasons.push(number(excluded) + " excluded for person detections in " + bathroom.other);
+    if (unresolved) reasons.push(number(unresolved) + " unresolved");
+    if (reasons.length) estimate.append(node("p", reasons.join(" · ")));
+    overview.append(estimate);
+    if (night.trips.length) {
+      overview.append(note("Open a pair of sightings to see how it was assessed."));
+      const verdict = {Possible: "Possible bathroom trip", Review: "Worth reviewing · Limited evidence",
+        Excluded: "Excluded · Person detected in " + bathroom.other, Unresolved: "Unresolved"};
+      for (const item of night.trips) {
+        const detail = fold(range(item), verdict[item.status], "brief-trip");
+        detail.dataset.status = item.status;
+        detail.append(node("p", item.note), note("These times show two observations. They cannot measure time away."));
+        overview.append(detail);
+      }
+    }
+
+    if (night.tracks.length && night.labels.length) activityChart(night);
+    if (report.morning) {
+      const morning = section("Morning update");
+      morning.classList.add("brief-followup");
+      morning.append(node("p", report.morning), note("Separate from the overnight totals."));
+    }
+    if (night.periods.length) {
+      const periods = section("Periods of movement");
+      periods.append(note("A gap of 15 minutes between motion records starts a new period."));
+      for (const item of night.periods) {
+        const detail = fold(range(item), item.title, "brief-period-row");
+        detail.append(node("p", item.note), note(number(item.motion) + (item.motion === 1 ? " motion event" : " motion events")));
+        periods.append(detail);
+      }
+      if (night.pauses.length) {
+        const pauses = fold("Gaps between motion events", "A gap cannot establish sleep.", "brief-pauses");
+        const list = node("ul");
+        for (const item of night.pauses) {
+          const line = node("li");
+          line.append(node("span", range(item)), node("strong", item.duration));
+          list.append(line);
+        }
+        pauses.append(list);
+        periods.append(pauses);
+      }
+    }
+  }
+
+  function activityChart({tracks, labels}) {
+    const chart = section("Activity by room");
+    chart.classList.add("brief-chart");
+    const symbols = {M: "Motion", P: "Person detection", B: "Motion and person detection", L: "Light change only"};
+    const legend = node("div", "", "brief-legend");
+    for (const code of ["M", "P", "L"]) {
+      const item = node("span", symbols[code]);
+      item.dataset.signal = code;
+      legend.append(item);
+    }
+    chart.append(legend, note("Each mark spans 15 minutes. Tap a row or use the arrows to check a time."));
+    const axis = node("div", "", "brief-axis");
+    axis.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < labels.length; i += 4) {
+      // The full hub time and UTC offset for a repeated hour appear in the inspector.
+      axis.append(node("span", i % 8 ? "" : labels[i].replace(/:00/, "").replace(/ [+-]\d{4}$/, "")));
+    }
+    chart.append(axis);
+
+    const inspector = node("div", "", "brief-inspector");
+    const stepper = node("div", "", "brief-stepper");
+    const interval = node("strong");
+    const readings = node("div", "", "brief-readings");
+    const prev = node("button", "‹", "brief-prev"), next = node("button", "›", "brief-next");
+    prev.type = next.type = "button";
+    prev.setAttribute("aria-label", "Previous 15 minutes");
+    next.setAttribute("aria-label", "Next 15 minutes");
+    stepper.append(prev, interval, next);
+    inspector.append(stepper, readings);
+    const rows = [];
+    const cutoff = "7:00 AM" + (labels.at(-1).match(/ [+-]\d{4}$/)?.[0] || "");
+    let current;
+    function inspect(i) {
+      if (i < 0 || i >= labels.length || i === current) return;
+      const lines = [];
+      for (const {track, marks} of rows) {
+        if (current !== undefined) marks[current].classList.remove("selected");
+        marks[i].classList.add("selected");
+        if (track.bins[i] !== ".") {
+          const line = node("p");
+          line.append(node("strong", track.label), " · " + symbols[track.bins[i]]);
+          lines.push(line);
+        }
+      }
+      current = i;
+      prev.disabled = current === 0;
+      next.disabled = current === labels.length - 1;
+      interval.textContent = labels[i] + " – " + (labels[i + 1] || cutoff);
+      readings.replaceChildren(...(lines.length ? lines : [node("p", "No signals recorded in these rooms.")]));
+      const start = Date.parse(report.start.replace(" ", "T")) + i * 900000;
+      const affected = bathroom.rooms.filter((room, index) => bathroom.gaps.some(gap =>
+        gap.index === index + 1 && gap.from < start + 900000 && gap.until > start));
+      if (affected.length) readings.append(node("p", "Limited or missing checks in " + names(affected) + "."));
+    }
+    for (const track of tracks) {
+      const row = node("button", "", "brief-track");
+      row.type = "button";
+      const first = track.bins.search(/[^.]/);
+      row.setAttribute("aria-label", track.label + (first < 0 ? " · No signals recorded" :
+        " · Show first activity at " + labels[first]) + ". Use left and right arrow keys to explore.");
+      const strip = node("span", "", "brief-strip");
+      const marks = Array.from(track.bins, code => {
+        const mark = node("span", "", "brief-bin");
+        mark.dataset.signal = code;
+        return mark;
+      });
+      strip.append(...marks);
+      row.append(node("span", track.label), strip);
+      row.addEventListener("click", event => {
+        const bounds = strip.getBoundingClientRect();
+        if (!event.detail || !bounds.width) inspect(Math.max(0, first));
+        else inspect(Math.min(labels.length - 1, Math.max(0,
+          Math.floor((event.clientX - bounds.left) / bounds.width * labels.length))));
+      });
+      rows.push({track, marks});
+      chart.append(row);
+    }
+    chart.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        inspect(current + (event.key === "ArrowRight" ? 1 : -1));
+      }
+    });
+    prev.addEventListener("click", () => inspect(current - 1));
+    next.addEventListener("click", () => inspect(current + 1));
+    chart.append(inspector, note("A blank mark means no signal was recorded. Activity could have been missed."));
+    const first = labels.findIndex((_, i) => tracks.some(row => row.bins[i] !== "."));
+    inspect(Math.max(0, first));
+    inspector.setAttribute("aria-live", "polite");
+    inspector.setAttribute("aria-atomic", "true");
   }
 
   if (total.total) {

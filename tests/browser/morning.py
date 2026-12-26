@@ -22,7 +22,7 @@ def check():
         sources = [(str(i), "http://127.0.0.1:1/v1/frame", "unused") for i in range(3)]
         dashboard = Dashboard(sources, root / "settings.json", False,
                               history_path=root / "demo.sqlite3", morning_reports=True,
-                              morning_route=Route("Room A", "Room B", 0))
+                              morning_route=Route("Room A", "Room B", 0, "Room C"))
         try:
             yesterday = date.today() - timedelta(days=1)
             start, end = window(yesterday)
@@ -52,6 +52,20 @@ def check():
                     at=iso(first + sec * 1000), id=f"{i+200:024x}", type=kind, source_id=str("ABC".index(room)),
                     room="Room " + room, label="Test", direction=None))
             reports = dashboard.reports
+            narrative = example - timedelta(days=2)
+            lo, hi = window(narrative)
+            timed = [(100, "A", "motion_in_view"), (200, "C", "person_detected"),
+                     (3600, "B", "view_brighter"), (3610, "B", "person_detected"),
+                     (3615, "B", "motion_in_view"), (3645, "B", "view_darker"),
+                     (3980, "B", "view_brighter"), (3990, "B", "person_detected"),
+                     (4000, "B", "motion_in_view"), (4020, "B", "view_darker"),
+                     (10800, "C", "motion_in_view"), ((hi-lo)//1000+300, "A", "motion_in_view")]
+            for i, (sec, room, kind) in enumerate(timed):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(lo + sec * 1000), id=f"{i+400:024x}", type=kind, source_id=str("ABC".index(room)),
+                    room="Room " + room, label="Test", direction=None))
+            assert reports.check(dashboard.morning_snapshot, hi + 60_000) == "ready"
+            assert b"1 to review" in reports.download(str(narrative))
             # Third night exercises the new saved format while retaining
             # earlier exports for backward compatibility. No live checks.
             measured = example - timedelta(days=1)
@@ -96,7 +110,7 @@ def check():
                 worker.start()
                 try:
                     subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), str(server.server_port),
-                                    str(yesterday), str(example), digest, str(example - timedelta(days=1))],
+                                    str(yesterday), str(example), digest, str(example - timedelta(days=1)), str(narrative)],
                                    input=token, text=True, timeout=75, check=True)
                 finally:
                     server.shutdown()

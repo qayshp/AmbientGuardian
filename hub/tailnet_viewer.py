@@ -121,6 +121,8 @@ def route(target, images):
         return JSON
     if REPORT.fullmatch(target):
         return "text/plain"
+    if re.fullmatch(r"/api/mornings/[0-9]{4}-[0-9]{2}-[0-9]{2}/context", target):
+        return JSON
     if images and IMAGE.fullmatch(target):
         return "image/jpeg"
     return None

@@ -155,7 +155,8 @@ class NightChecksTests(unittest.TestCase):
                               morning_reports=True, morning_route=ROUTE)
         self.addCleanup(dashboard.state.close)
         dashboard.set_settings(dict(rooms=ROOMS, sources=[dict(id=k, **v) for k, v in SETTINGS.items()]))
-        for i, (second, room, signal) in enumerate(BASE):
+        activity = BASE + [(55, "b", "motion_in_view"), (295, "b", "motion_in_view")]
+        for i, (second, room, signal) in enumerate(activity):
             dashboard.state._timeline.archive.import_event(dict(
                 id=f"{i:024x}", source_id=room, room=room, label="private", direction=None,
                 at=iso(at(second)), type=signal))
@@ -169,13 +170,13 @@ class NightChecksTests(unittest.TestCase):
         writer = dashboard.reports
         self.assertEqual(writer.check(dashboard.morning_snapshot, END+60_000), "ready")
         saved = writer.download(str(DAY))
-        self.assertIn(b"Possible | 1\nExcluded | 0\nUnresolved | 0", saved)
-        self.assertIn(b"1 passage pair", saved)
+        self.assertIn(b"Bathroom trips | 1 possible\n", saved)
+        self.assertIn(b"| Possible |", saved)
         self.assertNotIn(b"private", saved)
         self.assertNotIn(b"Coverage is unknown.", saved)
         dashboard.state._night.clear()
         fresh = render(dashboard.morning_snapshot(START, END), START, END)
-        self.assertIn("Possible | unknown", fresh)
-        self.assertIn("Unresolved | 1", fresh)
+        self.assertIn("Bathroom trips | Estimate unavailable", fresh)
+        self.assertIn("1 unresolved", fresh)
         self.assertEqual(writer.check(dashboard.morning_snapshot, END+90_000), "ready")
         self.assertEqual(writer.download(str(DAY)), saved)

@@ -681,6 +681,25 @@ el("morning-read").addEventListener("click", () => {
   else openMorning(true);
 });
 el("morning-save").addEventListener("click", () => openMorning(false));
+async function readMorning(copy, date) {
+  if (typeof parseMorningSnapshot !== "function") return null;
+  const saved = parseMorningSnapshot(copy, date);
+  if (!saved?.bathroom || !latest?.night_slots || !crypto.subtle) return saved;
+  // Optional, separately labelled context. A slow or unavailable addition
+  // cannot replace the saved document or change the file we download.
+  try {
+    const extra = await request("/api/mornings/" + date + "/context");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(copy));
+    const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    if (extra.date === date && extra.digest === hex) {
+      if (!saved.story && extra.story?.replay === true) saved.story = extra.story;
+      if (typeof extra.morning === "string") saved.morning = extra.morning;
+    }
+  } catch (error) {
+    if ([401, 403].includes(error.status)) throw error;
+  }
+  return saved;
+}
 async function openMorning(preview) {
   const id = session, date = el("morning-date").value;
   if (!latest?.morning_reports?.mornings.includes(date)) return;
@@ -692,6 +711,8 @@ async function openMorning(preview) {
     const data = await request("/api/mornings/" + date + ".txt", "GET", null, true);
     const copy = preview ? await data.text() : null;
     if (session !== id || version !== morningRequest) return;
+    const saved = preview ? await readMorning(copy, date) : null;
+    if (session !== id || version !== morningRequest) return;
     if (el("overnight").hidden || date !== el("morning-date").value) {
       text("morning-feedback", "");
       return;
@@ -701,7 +722,6 @@ async function openMorning(preview) {
       const brief = el("morning-briefing");
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
-        const saved = parseMorningSnapshot(copy, date);
         if (saved) brief.replaceChildren(morningBriefing(saved));
       } catch {
         brief.replaceChildren();

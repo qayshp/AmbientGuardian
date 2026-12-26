@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import date
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,7 +28,9 @@ from .leases import lease, writer_path
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
-from .night_checks import review_checks
+from .morning import period, render, window
+from .night_checks import camera_checks
+from .story import build, followup, replay
 from .report_store import MorningReports
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
@@ -267,11 +270,40 @@ class Dashboard:
         if self.morning_route:
             review = analyze(report, start_ms, end_ms, self.morning_route, rooms, aliases)
             if checks:
-                extra = review_checks(report, review, self.morning_route, rooms, aliases, checks[0], start_ms, end_ms)
+                extra = camera_checks(self.morning_route, rooms, aliases, checks[0], start_ms, end_ms)
                 if extra:
-                    report["bathroom_review"] = extra
+                    keys, quality = extra
+                    report["bathroom_review"] = quality
+                    report["story"] = build(report, start_ms, end_ms, keys, quality, checks[0])
             report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
+
+    def morning_context(self, key):
+        """Read-only addition, bound to a verified, unexpired download for this date."""
+        data = self.reports.download(key) if self.reports and self.measure_night else None
+        if not data or b"\nCamera checks | Hub local time\n" not in data:
+            return None
+        start, end = window(date.fromisoformat(key))
+        copy = data.decode("utf-8")
+        if not copy.startswith("AmbientGuardian | Overnight activity\n" + period(start, end) + "\n"):
+            return None
+        result = dict(date=key, digest=hashlib.sha256(data).hexdigest())
+        if "\nBathroom estimate | Experimental\n" in copy:
+            with self.lock:
+                report = self.overnight(start, end)
+                extra = camera_checks(self.morning_route, self.rooms, self.room_aliases, {}, start, end)
+            if extra:
+                original = render(report, start, end)
+                story = replay(report, start, end, *extra, original, copy)
+                if story:
+                    result["story"] = story
+        until = end + 105 * 60_000
+        if int(time.time() * 1000) > end:
+            try:
+                result["morning"] = followup(self.overnight(end, until), end, until)
+            except (WindowTooLarge, sqlite3.Error, OSError):
+                result["morning"] = "Morning activity is unavailable. The night is saved separately."
+        return result
 
     def set_settings(self, document):
         settings = settings_from_document(document, self.ids, editing=True, persistent=self.persistent)
@@ -570,6 +602,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.session_status()
         elif self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
+        elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
+            try:
+                result = self.server.dashboard.morning_context(match[1])
+            except (ValueError, WindowTooLarge, sqlite3.Error, OSError):
+                result = None
+            if result is None:
+                self.json_reply(404, {"error": "Report context unavailable."})
+            else:
+                self.json_reply(200, result)
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})\.txt", self.path):
             reports = self.server.dashboard.reports
             data = reports.download(match[1]) if reports else None

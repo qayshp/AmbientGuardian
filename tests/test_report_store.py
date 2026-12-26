@@ -204,6 +204,9 @@ class ReportStoreTests(unittest.TestCase):
 
         auth = {"Authorization": "Bearer " + "k" * 40}
         request(key + ".txt", 401)
+        request(key + "/context", 401)
+        request(key + "/context", 403, dict(auth, Origin="https://foreign.example"))
+        request(key + "/context", 404, auth)
         request(key + ".txt", 403, dict(auth, Origin="https://foreign.example"))
         for name in ("../settings.json", "1999-00-00.txt", key + ".txt?anything", "%2e%2e", ".guardian-mornings.json"):
             request(name, 404, auth)

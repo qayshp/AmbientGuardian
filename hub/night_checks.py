@@ -137,13 +137,12 @@ def _blocks(points, index, start, end):
     return gaps
 
 
-def review_checks(report, review, route, rooms, aliases, series, start, end):
-    """Assess the alternative route only for valid, already selected passage pairs."""
+def camera_checks(route, rooms, aliases, series, start, end):
+    """Assess each active route room separately, even on a night without pairs."""
     keys = [aliases.get(k, k) for k in (route.origin, route.passage, route.other_room)]
     if (len(set(keys)) != 3 or any(k not in rooms for k in keys)
             or start < route.since_ms or start % MINUTE or end % MINUTE):
         return None
-    origin, passage, other = keys
     labels = [_label(rooms[k]) for k in keys]
     totals, gaps = [], []
     for i, key in enumerate(keys, 1):
@@ -151,6 +150,18 @@ def review_checks(report, review, route, rooms, aliases, series, start, end):
         totals.append(dict(label=labels[i-1], total=len(points), person=sum(p.person for p in points),
                            scene=sum(p.scene for p in points)))
         gaps.extend(_blocks(points, i, start, end))
+    return tuple(keys), dict(rooms=totals, gaps=gaps, other=labels[2], outcomes=[])
+
+
+def review_checks(report, review, route, rooms, aliases, series, start, end):
+    """Original v1 comparison for reproducing earlier reports."""
+    snapshot = camera_checks(route, rooms, aliases, series, start, end)
+    if not snapshot:
+        return None
+    keys, checks = snapshot
+    origin, passage, other = keys
+    labels = [r["label"] for r in checks["rooms"]]
+    totals, gaps = checks["rooms"], checks["gaps"]
     # Positive evidence wins even during a gap. Keep the inclusive inner
     # interval separate from an approach to, or return from, another room.
     signals = [(millis(e["at"]), e["room_id"], e["type"]) for e in report["events"]

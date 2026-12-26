@@ -157,7 +157,7 @@ async function checkNotices(page, base) {
 
 // Simulate only the transport over the existing disposable dashboard. The
 // gateway's allowlist and application routes have separate Python tests.
-async function checkReadOnly(browser, base, token, ending, digest, earlier, measured) {
+async function checkReadOnly(browser, base, token, ending, digest, earlier, measured, narrative) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
   let denied = false, unexpected = 0, withhold = false;
@@ -173,6 +173,10 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
       return route.abort();
     }
     if (api && denied) return route.fulfill({status: 403, body: ""});
+    if (request.url().endsWith(measured + "/context")) {
+      // Legacy report must still open if the optional replay is unavailable.
+      return route.fulfill({status: 503, body: ""});
+    }
     if (api) {
       const paired = {...headers, authorization: "Bearer " + token};
       if (request.url().startsWith(base + "api/mornings/")) reads.push(request.url().slice(base.length));
@@ -225,6 +229,30 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.deepEqual(reads.slice(1), Array(2).fill("api/mornings/" + earlier + ".txt"));
   await page.goto(base + "#morning=" + measured);
   await checkBathroom(page, measured);
+  await page.goto(base + "#morning=" + narrative);
+  await page.locator(".brief-story").waitFor();
+  assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
+  assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
+  assert.equal(await page.locator(".brief-track").count(), 3);
+  assert.equal(await page.locator(".brief-period-row").count(), 3);
+  assert.equal(await page.locator(".brief-bin.selected").count(), 3);
+  await page.locator(".brief-track").nth(1).press("Enter");
+  assert.match(await page.locator(".brief-inspector").innerText(), /11:00 PM/);
+  await page.locator(".brief-next").click();
+  assert.match(await page.locator(".brief-inspector").innerText(), /11:15 PM/);
+  await page.locator(".brief-prev").click();
+  await page.locator(".brief-trip summary").first().click();
+  assert.match(await page.locator(".brief-trip").first().innerText(), /brightened and dimmed/);
+  await page.locator(".brief-pauses summary").click();
+  for (const width of [320, 390, 1200]) {
+    await page.setViewportSize({width, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.AG_QA_DIR && width === 390) {
+      await page.locator(".brief-chart").screenshot({path: path.join(process.env.AG_QA_DIR, "chart.png")});
+      await page.locator(".brief-story").screenshot({path: path.join(process.env.AG_QA_DIR, "story.png")});
+    }
+  }
+  console.log("PASS automatic story, timeline navigation, review evidence, post-cutoff update and width checks");
   await page.goto(base + "#morning=" + ending);
   await page.locator("#morning-copy").waitFor();
   denied = true;
@@ -258,7 +286,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
 }
 
 async function check() {
-  const [port, ending, starting, digest, exampleStart] = process.argv.slice(2);
+  const [port, ending, starting, digest, exampleStart, narrative] = process.argv.slice(2);
   const base = "http://localhost:" + port + "/";
   const token = fs.readFileSync(0, "utf8");
   const browser = await chromium.launch({ channel: process.env.AG_BROWSER || "chrome", headless: true });
@@ -405,7 +433,7 @@ async function check() {
     }
     assert.deepEqual(errors, []);
     console.log("PASS paired briefing, legacy text, passage pairs, saved bytes, filters, groups, paging, layout, lock and console");
-    await checkReadOnly(browser, base, token, ending, digest, starting, exampleStart);
+    await checkReadOnly(browser, base, token, ending, digest, starting, exampleStart, narrative);
   } finally {
     await browser.close();
   }
