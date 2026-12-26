@@ -83,23 +83,31 @@ class RouteBenchmarkTests(unittest.TestCase):
                     self.assertEqual(result, meanings[status])
                 if rec.period != "night":
                     continue
-                # Simulated counter readings line up with the explicit test gaps.
-                # An actual measurement interval could hide a shorter outage.
+                # Fixed one-minute blocks use no observer marks or predicted pairs.
+                # The scripted loss boundaries here are all on whole minutes.
                 checks = []
+                coarse = []
                 for room in bench.ROOMS if rec.losses is not None else ():
-                    bounds = [rec.start, rec.end]
-                    for key, start, end in rec.losses:
-                        if key == room:
-                            bounds.extend([start, end])
-                    bounds.sort()
+                    bounds = range(rec.start, rec.end + 1, 60_000)
+                    usable = 0
                     for start, end in pairwise(bounds):
-                        missing = any(key == room and start == a for key, a, _ in rec.losses)
-                        checks.append(brief.Checks(room, start, end, 50, 0 if missing else 50, 50))
+                        missing = any(key == room and start < b and a < end for key, a, b in rec.losses)
+                        count = 0 if missing else 30
+                        checks.append(brief.Checks(room, start, end, 30, count, 30))
+                        usable += count
+                    total = 30 * (len(bounds) - 1)
+                    coarse.append(brief.Checks(room, rec.start, rec.end, total, usable, total))
                 other = brief.Alternative(rec.alternative, "side room", rec.start)
                 night = brief.Night(date(2030, 5, 2), rec.report(), tuple(checks))
                 result = brief.build(night, rec.route, bench.ROOMS, {}, zone=timezone.utc, other=other)
                 self.assertEqual([m.outcome for m in result.moments],
                                  ["match" if s == "compatible" else s for s in statuses])
+                aggregate = brief.Night(night.morning, night.report, tuple(coarse))
+                limited = brief.build(aggregate, rec.route, bench.ROOMS, {}, zone=timezone.utc, other=other)
+                self.assertEqual(limited.quality, result.quality)
+                self.assertEqual([m.times for m in limited.moments], [m.times for m in result.moments])
+                self.assertEqual([m.outcome for m in limited.moments],
+                                 ["overlap" if s == "overlap" else "unknown" for s in statuses])
 
     def test_each_source_and_time_precedes_its_interpretation(self):
         text = bench.preview()
