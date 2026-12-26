@@ -20,6 +20,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlsplit
 
 from .core import Camera, SourceError
+from .corrections import CorrectionError, validate as validate_correction
 from .events import WindowTooLarge
 from .fixture import fixture_node
 from .guardianhub import detector_for
@@ -279,8 +280,10 @@ class Dashboard:
             report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
 
-    def morning_context(self, key):
-        """Read-only addition, bound to a verified, unexpired download for this date."""
+    def morning_context(self, key, change=None):
+        """Bind the comparison and any correction to a verified, unexpired download."""
+        if change is not None:
+            validate_correction(change)
         data = self.reports.download(key) if self.reports and self.measure_night else None
         if not data or b"\nCamera checks | Hub local time\n" not in data:
             return None
@@ -310,6 +313,7 @@ class Dashboard:
 
         result = comparison(date.fromisoformat(key), read, saved, layout)
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
+        self.reports.corrections(result, int(time.time() * 1000), change)
         return result
 
     def set_settings(self, document):
@@ -734,6 +738,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         auth_route = self.path in {"/api/session", "/api/session/logout"} or self.path in PASSKEY_ROUTES
         if not self.allowed(not auth_route, browser_post=auth_route):
+            return
+        if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/correction", self.path):
+            try:
+                result = self.server.dashboard.morning_context(match[1], self.read_document())
+            except (CorrectionError, AuthError) as exc:
+                self.json_reply(exc.status, {"error": "Correction could not be saved."})
+            except (ValueError, RecursionError, OverflowError):
+                self.json_reply(400, {"error": "Invalid correction."})
+            except (OSError, sqlite3.Error):
+                self.json_reply(503, {"error": "Corrections unavailable."})
+            else:
+                if result is None:
+                    self.json_reply(404, {"error": "Report context unavailable."})
+                else:
+                    self.json_reply(200, result)
             return
         try:
             if self.path != "/api/settings" and not auth_route:

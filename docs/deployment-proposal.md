@@ -71,7 +71,7 @@ Keep the clock, preview and local Stop responsive if the model, storage or netwo
 
 Use the existing Tailscale clients to reach the **dashboard**, with remote access optional. Allow only approved viewers to the dashboard port and restrict diagnostics separately. Review the effective policy because [matching grants add together](https://tailscale.com/docs/features/access-control/grants/grants-explained). Test denial from another device. Keep raw camera endpoints private to the paired hub. No public forwarding, Funnel or remote camera-start action.
 
-**Windows pilot.** The optional [read-only gateway](../hub/README.md#read-only-tailscale-viewer) uses the currently enrolled device and account. The original dashboard keeps its local paired sessions. [Viewer checks](experiments.md#december-26-2026--private-windows-viewer) cover this limited arrangement. [#52](https://github.com/qayshp/AmbientGuardian/issues/52) still compares alternatives, revocation, individual caregiver permissions and access through outages.
+**Windows pilot.** The optional [private gateway](../hub/README.md#read-only-tailscale-viewer) uses the currently enrolled device and account. Editing routine times requires a separate per-device grant. The original dashboard keeps its local paired sessions. [Viewer checks](experiments.md#december-26-2026--private-windows-viewer) cover this limited arrangement. [#52](https://github.com/qayshp/AmbientGuardian/issues/52) still compares alternatives, revocation, individual caregiver permissions and access through outages.
 
 | Situation | Required behavior |
 | --- | --- |

@@ -1,9 +1,11 @@
 "use strict";
 
 const el = id => document.getElementById(id);
-// The gateway authenticates the device on every request and enforces read-only access.
+// The gateway authenticates each request. Only explicitly enabled viewers can correct times.
 const tailnetViewer = document.documentElement.hasAttribute("data-tailnet-viewer");
+const editRoutine = !tailnetViewer || document.documentElement.hasAttribute("data-routine-editor");
 el("viewer-mode").hidden = !tailnetViewer;
+if (tailnetViewer && editRoutine) el("viewer-mode").textContent = "Edit times";
 el("settings-open").hidden = tailnetViewer;
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",
@@ -692,6 +694,8 @@ async function readMorning(copy, date) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(copy));
     const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
     if (extra.date === date && extra.digest === hex) {
+      saved.digest = hex;
+      saved.correctionUnavailable = extra.correctionUnavailable === true;
       if (!saved.story && extra.story?.replay === true) saved.story = extra.story;
       if (typeof extra.morning === "string") saved.morning = extra.morning;
       if (extra.week?.end === date) saved.week = extra.week;
@@ -704,7 +708,8 @@ async function readMorning(copy, date) {
 async function openMorning(preview) {
   const id = session, date = el("morning-date").value;
   if (!latest?.morning_reports?.mornings.includes(date)) return;
-  const version = ++morningRequest;
+  // Downloading the original leaves the visible briefing and its edit session intact.
+  const version = preview ? ++morningRequest : morningRequest;
   el("morning-read").disabled = true;
   el("morning-save").disabled = true;
   text("morning-feedback", preview ? "Opening report…" : "Preparing text…");
@@ -721,9 +726,26 @@ async function openMorning(preview) {
     if (preview) {
       text("morning-text", copy);
       const brief = el("morning-briefing");
+      const current = () => id === session && version === morningRequest && auth.authenticated &&
+        !el("overnight").hidden && el("morning-date").value === date;
+      async function saveCorrection(body) {
+        if (!current()) return;
+        let updated;
+        try {
+          updated = await request("/api/mornings/" + date + "/correction", "POST", body);
+        } catch (error) {
+          if (current() && error.status === 401) reset();
+          throw error;
+        }
+        if (!current()) return;
+        if (updated.date !== date || updated.digest !== saved.digest || updated.correctionUnavailable) {
+          throw new Error("Could not verify updated context");
+        }
+        return updated.week;
+      }
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
-        if (saved) brief.replaceChildren(morningBriefing(saved));
+        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null));
       } catch {
         brief.replaceChildren();
       }
@@ -856,10 +878,11 @@ function render() {
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {
-  if (tailnetViewer && (method !== "GET" || pairingKey || body)) throw new Error("Read-only viewer");
+  const correction = editRoutine && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/correction$/.test(path);
+  if (tailnetViewer && (pairingKey || (!correction && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(),
-    path.startsWith("/api/overnight?") ? 12000 : tailnetViewer ? 5500 : 2200);
+    correction || path.startsWith("/api/overnight?") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
     const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;

@@ -165,6 +165,22 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .routine-times dd { color: #10483c; margin: .2rem 0 0; font-size: clamp(1.15rem, 5vw, 1.55rem);
   letter-spacing: -.035em; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .routine-evidence p + strong { display: block; margin-top: .55rem; }
+.brief-section .routine-values, .week-comparison { display: grid; margin: .55rem 0; padding: .55rem .7rem;
+  background: #f0f3fb; border-left: .2rem solid #5758a0; border-radius: .35rem; color: #303661;
+  text-align: left; font-size: .94rem; font-variant-numeric: tabular-nums; }
+.week-night .routine-values { grid-column: 1 / -1; margin: .3rem 0 0; font-size: .86rem; }
+.routine-values > span { text-wrap: balance; }
+.week-night .routine-correction { margin-inline: .5rem; }
+.brief-section .routine-edit:first-of-type { margin-top: .5rem; }
+.routine-field, .routine-actions { display: flex; align-items: flex-end; gap: .6rem; margin-top: .65rem; flex-wrap: wrap; }
+.routine-field label { display: block; margin: 0; min-width: 0; flex: 1 1 8rem; }
+.routine-field input[type="time"] { min-width: 0; min-height: 2.8rem; margin-top: .25rem;
+  padding: .4rem; font-size: 1rem; font-weight: 500; }
+.routine-correction button { min-height: 2.8rem; padding-inline: .75rem; }
+.routine-actions button { flex: 1; }
+.routine-correction button:disabled { cursor: default; opacity: .6; }
+.routine-status:not(:empty) { font-weight: 600; margin: 0 0 .75rem; color: #10483c; }
+.routine-edit[open] + .routine-status { color: #794709; }
 .brief-week { container-type: inline-size; }
 .week-summary { max-width: 65ch; }
 .week-gap-inline { display: none; }

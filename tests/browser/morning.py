@@ -66,6 +66,13 @@ def check():
                 if days == 1:
                     assert reports.check(dashboard.overnight, cutoff + 60_000) == "ready"
             lo, hi = window(narrative)
+            # One known model estimate and one unknown for correction checks.
+            # The evening activity precedes the saved report's 10 PM cutoff.
+            for i, offset in enumerate(sorted([*range(-105, -88, 2), -104])):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(lo + offset*60_000), id=f"{600+i:024x}",
+                    type="person_detected" if offset == -104 else "motion_in_view",
+                    source_id="0", room="Room A", label="Test", direction=None))
             timed = [(100, "A", "motion_in_view"), (200, "C", "person_detected"),
                      (3600, "B", "view_brighter"), (3610, "B", "person_detected"),
                      (3615, "B", "motion_in_view"), (3645, "B", "view_darker"),

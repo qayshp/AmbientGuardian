@@ -355,6 +355,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await page.goto(base + "#morning=" + narrative);
   await page.locator(".brief-story").waitFor();
   const supplement = await (await context).json();
+  assert.equal(await page.locator(".routine-edit").count(), 0, "Viewer without a correction grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
   assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
   assert.equal(await page.locator(".brief-track").count(), 3);
@@ -408,6 +409,116 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(unexpected, 0);
   await page.close();
   console.log("PASS dated read-only links, missing and invalid mornings, access withdrawal, retry and settings suppression");
+}
+
+async function checkCorrections(browser, base, token, date) {
+  // Only simulate the viewer proxy. Use the disposable dashboard's real
+  // archive, version checks and context responses, including across tabs.
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, locale: "en-US"});
+  context.setDefaultTimeout(6500);
+  const endpoint = base + "api/mornings/" + date + "/correction";
+  const errors = [];
+  context.on("page", p => p.on("pageerror", error => errors.push(error.message)));
+  await context.route("**/*", async route => {
+    const req = route.request(), headers = req.headers();
+    const api = req.url().startsWith(base + "api/");
+    const write = req.method() === "POST" && req.url() === endpoint &&
+      headers.origin === new URL(base).origin && headers["content-type"] === "application/json";
+    if (!req.url().startsWith(base) || (req.method() !== "GET" && !write) ||
+        (api && (headers["x-guardian-viewer"] !== "1" || headers.authorization || headers["x-guardian-browser"]))) {
+      errors.push("Unexpected viewer request");
+      return route.abort();
+    }
+    if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token}});
+    if (req.resourceType() !== "document") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.text()).replace('<html lang="en">',
+      '<html lang="en" data-tailnet-viewer data-routine-editor>');
+    await route.fulfill({response, body});
+  });
+  const open = async () => {
+    const p = await context.newPage();
+    await p.goto(base + "#morning=" + date);
+    await p.locator(".brief-routine .routine-edit > summary").click();
+    return p;
+  };
+  const page = await open(), other = await open();
+  const card = page.locator(".brief-routine");
+  const editor = card.locator(".routine-edit");
+  const original = await page.locator("#morning-text").textContent();
+  await editor.locator("input[name=bedtime]").fill("23:14");
+  await editor.locator("input[name=start]").fill("06:48");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.AG_QA_DIR && width === 390) {
+      await card.screenshot({path: path.join(process.env.AG_QA_DIR, "edit-times.png")});
+    }
+  }
+  const [saved] = await Promise.all([page.waitForResponse(endpoint), editor.locator(".routine-save").click()]);
+  assert.equal(saved.status(), 200);
+  const payload = saved.request().postDataJSON();
+  assert.match(payload.version, /^[a-f0-9]{64}$/);
+  assert.deepEqual(payload, {date, version: payload.version, bedtime: "23:14", start: "06:48"});
+  await card.locator(".routine-status").filter({hasText: "Correction saved"}).waitFor();
+  const [changed, previous] = (await saved.json()).week.rows;
+  assert.match(changed.routine.bedtime.time, /^8:31 PM/);
+  assert.equal(changed.routine.start.time, null);
+  assert.equal(changed.correction.bedtime.delta, 163);
+  assert.equal(changed.correction.start.delta, null);
+  assert.notEqual(changed.correction.version, payload.version);
+  // This tab opened before the first save and cannot silently overwrite it.
+  const stale = other.locator(".brief-routine");
+  await stale.locator("input[name=bedtime]").fill("23:51");
+  const [conflict] = await Promise.all([other.waitForResponse(endpoint), stale.locator(".routine-save").click()]);
+  assert.equal(conflict.status(), 409);
+  await stale.locator(".routine-status").filter({hasText: /changed/i}).waitFor();
+  assert.equal(await stale.locator("input[name=bedtime]").inputValue(), "23:51");
+  await other.close();
+  await page.reload();
+  await card.locator(".routine-corrected-bedtime").waitFor();
+  assert.match(await card.locator(".routine-bedtime").innerText(), /8:31 PM/);
+  assert.match(await card.locator(".routine-start").innerText(), /Unknown/);
+  assert.match(await card.locator(".routine-corrected-bedtime").innerText(), /11:14 PM/);
+  assert.match(await card.locator(".routine-corrected-start").innerText(), /6:48 AM/);
+  const comparison = page.locator(".week-comparison");
+  assert.match(await comparison.innerText(), /163 min/);
+  assert.match(await comparison.innerText(), /No estimate to compare/);
+  const current = page.locator(".week-night.current > summary");
+  assert.match(await current.innerText(), /11:14 PM/);
+  assert.match(await current.innerText(), /6:48 AM/);
+  const prior = page.locator(".week-night").nth(1);
+  const priorDate = await prior.getAttribute("data-date");
+  if (!await prior.evaluate(row => row.open)) await prior.locator(":scope > summary").click();
+  await prior.locator(".routine-edit > summary").click();
+  await prior.locator("input[name=bedtime]").fill("00:05");
+  await page.setViewportSize({width: 320, height: 730});
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const [priorSave] = await Promise.all([page.waitForResponse(endpoint), prior.locator(".routine-save").click()]);
+  assert.equal(priorSave.status(), 200);
+  assert.deepEqual(priorSave.request().postDataJSON(), {
+    date: priorDate, version: previous.correction.version, bedtime: "00:05", start: null
+  });
+  await prior.locator(":scope > summary").filter({hasText: /12:05 AM/}).waitFor();
+  assert.match(await current.innerText(), /11:14 PM/);
+  assert.equal(await page.locator("#morning-text").textContent(), original);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#morning-save").click()]);
+  assert.equal(fs.readFileSync(await file.path(), "utf8"), original);
+  await editor.locator("summary").click();
+  assert.equal(await editor.locator("input[name=bedtime]").inputValue(), "23:14");
+  await editor.locator(".routine-clear-bedtime").click();
+  await editor.locator(".routine-clear-start").click();
+  await editor.locator(".routine-save").click();
+  await card.locator(".routine-status").filter({hasText: "Correction removed"}).waitFor();
+  await page.reload();
+  await card.waitFor();
+  assert.equal(await card.locator(".routine-corrected-bedtime, .routine-corrected-start").count(), 0);
+  assert.match(await card.locator(".routine-bedtime").innerText(), /8:31 PM/);
+  assert.match(await prior.locator(":scope > summary").innerText(), /12:05 AM/);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log("PASS phone corrections, stale tab conflict, saved estimates and unknowns, original download and clearing");
 }
 
 async function check() {
@@ -559,6 +670,7 @@ async function check() {
     assert.deepEqual(errors, []);
     console.log("PASS paired briefing, legacy text, passage pairs, saved bytes, filters, groups, paging, layout, lock and console");
     await checkReadOnly(browser, base, token, ending, digest, starting, exampleStart, narrative);
+    await checkCorrections(browser, base, token, narrative);
   } finally {
     await browser.close();
   }

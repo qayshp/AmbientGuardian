@@ -1,7 +1,7 @@
 "use strict";
 
 // Display verified snapshots and any dated review as text, never as markup.
-function morningBriefing(report) {
+function morningBriefing(report, saveCorrection = null) {
   const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
   const fragment = document.createDocumentFragment();
   const node = (tag, content, css) => {
@@ -99,19 +99,27 @@ function morningBriefing(report) {
   fragment.append(caution);
 
   const week = validWeek(report.week) ? report.week : null;
+  const fields = [["bedtime", "Bedtime"], ["start", "Morning start"]];
+  const refreshCorrections = [];
+  const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
+  if (report.correctionUnavailable) {
+    fragment.append(note("Caregiver corrections are unavailable. Showing the original estimates."));
+  }
   const selected = week && estimateFor(week.rows[0]);
   if (selected) {
     const block = section("Estimated routine");
     block.classList.add("brief-routine");
     const times = node("dl", "", "routine-times");
     const evidence = fold("How these times were estimated", "", "routine-evidence");
-    for (const [key, label] of [["bedtime", "Bedtime"], ["start", "Morning start"]]) {
+    for (const [key, label] of fields) {
       const pair = node("div");
       pair.append(node("dt", label), node("dd", selected[key].time || "Unknown", "routine-" + key));
       times.append(pair);
       evidence.append(node("strong", label), node("p", selected[key].reason, "routine-" + key + "-reason"));
     }
-    block.append(times, note("These estimates reflect changes in activity. Cameras cannot confirm sleep or waking."), evidence);
+    block.append(times);
+    correctionPanel(block, week.rows[0]);
+    block.append(note("These estimates reflect changes in activity. Cameras cannot confirm sleep or waking."), evidence);
   }
 
   const activity = document.createDocumentFragment();
@@ -318,13 +326,165 @@ function morningBriefing(report) {
     return row.state === "records" && valid(routine?.bedtime) && valid(routine?.start) ? routine : null;
   }
 
+  function correctionFor(row) {
+    const entry = row?.correction;
+    const valid = item => item === null || (typeof item?.time === "string" &&
+      /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item.value) &&
+      (item.delta === null || Number.isSafeInteger(item.delta)));
+    return !report.correctionUnavailable && estimateFor(row) && /^[a-f0-9]{64}$/.test(entry?.version) &&
+      fields.every(([key]) => valid(entry[key])) ? entry : null;
+  }
+
+  function correctionPanel(parent, row, grid) {
+    if (row.morningPending && saveCorrection) {
+      parent.append(note("Reopen after 8:45 AM hub time to correct the completed estimates."));
+    }
+    if (!correctionFor(row)) return;
+    const values = node(grid ? "small" : "div", "", "routine-values");
+    (grid || parent).append(values);
+    const panel = node("div", "", "routine-correction");
+    const status = node("p", "", "routine-status");
+    status.setAttribute("role", "status");
+    const heading = grid?.parentElement;
+    const original = heading?.getAttribute("aria-label");
+    if (saveCorrection) parent.append(panel);
+    function refresh(edited, source) {
+      if (edited !== row) return;
+      const entry = row.correction;
+      values.replaceChildren();
+      for (const [key, label] of fields) {
+        const item = entry[key];
+        if (!item) continue;
+        const diff = item.delta === null ? "No estimate" : (item.delta > 0 ? "+" : item.delta < 0 ? "−" : "") +
+          Math.abs(item.delta) + " min";
+        values.append(node("span", label + " · " + item.time + " (" + diff + ")", "routine-corrected-" + key));
+      }
+      const corrected = !!values.childElementCount;
+      values.hidden = !corrected;
+      if (corrected) values.prepend(node("strong", "Caregiver times"));
+      if (heading) heading.setAttribute("aria-label", [original, ...Array.from(values.children, el => el.textContent)].join(". "));
+      if (!saveCorrection) return;
+      // A draft in the other view of this date still carries its previous version.
+      if (source && source !== panel && panel.querySelector("form[data-dirty]")) {
+        status.textContent = "This night changed. Reopen the report before editing again.";
+        return;
+      }
+      const editor = fold(corrected ? "Edit correction" : "Correct times", "", "routine-edit");
+      status.textContent = source === panel ? (corrected ? "Correction saved." : "Correction removed.") : "";
+      editor.append(correctionForm(row, panel, editor, status));
+      panel.replaceChildren(editor, status);
+      if (source === panel) editor.firstElementChild.focus();
+    }
+    refreshCorrections.push(refresh);
+    refresh(row);
+  }
+
+  function correctionForm(row, panel, editor, status) {
+    const entry = row.correction;
+    const form = node("form");
+    form.autocomplete = "off";
+    const date = shortDate.format(new Date(row.date));
+    const evening = shortDate.format(new Date(Date.parse(row.date) - 86400000));
+    form.append(note("Use hub time. Bedtime runs from 6 PM on " + evening + " until noon on " + date +
+      ". Morning start is on " + date + ". Leave either blank for no correction. The original estimates stay visible."));
+    const inputs = {};
+    const save = node("button", "Save", "primary routine-save");
+    save.type = "submit";
+    function changed() {
+      const dirty = fields.some(([key]) => inputs[key].value !== inputs[key].defaultValue);
+      form.toggleAttribute("data-dirty", dirty);
+      save.disabled = !dirty;
+      status.textContent = "";
+    }
+    for (const [key, name] of fields) {
+      const line = node("div", "", "routine-field");
+      const label = node("label", name);
+      const input = inputs[key] = node("input");
+      input.type = "time";
+      input.name = key;
+      input.defaultValue = entry[key]?.value || "";
+      input.addEventListener("input", changed);
+      const clear = node("button", "Clear", "routine-clear-" + key);
+      clear.type = "button";
+      clear.setAttribute("aria-label", "Clear " + name.toLowerCase());
+      clear.onclick = () => { input.value = ""; changed(); };
+      label.append(input);
+      line.append(label, clear);
+      form.append(line);
+    }
+    const cancel = node("button", "Cancel", "routine-cancel");
+    cancel.type = "button";
+    cancel.onclick = () => {
+      form.reset();
+      changed();
+      editor.open = false;
+      editor.firstElementChild.focus();
+    };
+    save.disabled = true;
+    const actions = node("div", "", "routine-actions");
+    actions.append(save, cancel);
+    form.append(actions);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const body = {date: row.date, version: entry.version,
+        bedtime: inputs.bedtime.value || null, start: inputs.start.value || null};
+      status.textContent = "Saving…";
+      for (const control of form.elements) control.disabled = true;
+      try {
+        const updated = await saveCorrection(body);
+        if (!form.isConnected) return;
+        const next = validWeek(updated) && correctionFor(updated.rows.find(item => item.date === row.date));
+        if (!next || fields.some(([key]) => (next[key]?.value ?? null) !== body[key])) {
+          throw new Error("Unverified correction");
+        }
+        // Refresh the affected date in both views. Leave other drafts and the saved text alone.
+        row.correction = next;
+        for (const refresh of refreshCorrections) refresh(row, panel);
+      } catch (error) {
+        if (!form.isConnected) return;
+        for (const control of form.elements) control.disabled = false;
+        status.textContent = ({
+          400: "Check the dates and times. Morning start must follow bedtime. Future or ambiguous times cannot be saved.",
+          403: "Editing is unavailable on this device. Reopen the report to check access.",
+          404: "This report is no longer available. Reopen the morning list.",
+          409: "This night changed. Reopen the report before editing again.",
+          503: "Corrections are unavailable. Reopen the report later to check your changes."
+        })[error.status] || "Couldn’t confirm the save. Reopen the report to check before trying again.";
+      }
+    };
+    return form;
+  }
+
+  function weekComparison(block) {
+    const summary = node("div", "", "week-comparison");
+    function refresh() {
+      summary.replaceChildren();
+      for (const [key, label] of fields) {
+        const entries = week.rows.map(row => correctionFor(row)?.[key]).filter(Boolean);
+        if (!entries.length) continue;
+        const diffs = entries.filter(item => item.delta !== null).map(item => Math.abs(item.delta)).sort((a, b) => a - b);
+        const n = diffs.length;
+        const median = n ? (diffs[Math.floor((n - 1) / 2)] + diffs[Math.floor(n / 2)]) / 2 : null;
+        const line = node("p");
+        line.append(node("strong", label + " · " + entries.length + (entries.length === 1 ? " correction" : " corrections")),
+          node("br"), n > 1 ? "Median absolute difference of " + median + " min across " + n + " estimates." :
+            n ? "One estimate differed by " + median + " min." : "No estimate to compare.");
+        summary.append(line);
+      }
+      summary.hidden = !summary.childElementCount;
+    }
+    refreshCorrections.push(refresh);
+    refresh();
+    block.append(summary);
+  }
+
   function comparison(week) {
     if (!week) return;
     const checks = {sampled: "Checks sampled", limited: "Limited checks", unknown: "Coverage unknown"};
     const estimates = week.rows.some(estimateFor);
     const block = section("Last 7 nights");
     block.classList.add("brief-week");
-    const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
     const columns = node("div", "", "week-columns");
     columns.setAttribute("aria-hidden", "true");
     if (estimates) {
@@ -334,8 +494,9 @@ function morningBriefing(report) {
       columns.append(node("span", "Date"), node("span", "Periods"),
         node("span", "Longest gap", "week-gap"), node("span", "First motion"));
     }
-    block.append(node("p", week.summary, "week-summary"),
-      ...(estimates ? [note("Dates refer to the morning. Both times are estimates.")] : []),
+    block.append(node("p", week.summary, "week-summary"));
+    if (estimates) weekComparison(block);
+    block.append(...(estimates ? [note("Dates refer to the morning. Both columns show the original estimates.")] : []),
       note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. First motion covers 7–8:45 AM."),
       columns);
     for (const row of week.rows) {
@@ -409,7 +570,9 @@ function morningBriefing(report) {
         if (row.review) metric("Other passages to review", number(row.review));
       }
       metric("First motion from 7 AM", row.morning || (row.morningPending ? "Pending" : "Unknown"));
-      detail.append(heading, metrics);
+      detail.append(heading);
+      if (routine) correctionPanel(detail, row, grid);
+      detail.append(metrics);
       if (row.note) detail.append(node("p", row.note, "week-note"));
       if (row.saved && !current) {
         const link = node("a", "Open " + dayLabel + " briefing", "week-link");

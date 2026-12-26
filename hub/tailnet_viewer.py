@@ -1,5 +1,6 @@
 """Optional Windows viewer behind private Tailscale Serve. Never starts the hub."""
 import argparse
+from datetime import date
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -32,7 +33,10 @@ PHONE_HEAD = (b'<link rel="manifest" href="/app.webmanifest">'
               b'<link rel="apple-touch-icon" href="/icon.png">'
               b'<script src="/notices.js" defer></script>')
 IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
-REPORT = re.compile(r"/api/mornings/[0-9]{4}-[0-9]{2}-[0-9]{2}\.txt")
+DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
+CORRECTION = re.compile(rf"/api/mornings/({DAY})/correction")
+CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 JSON = "application/json"
 MAX_REPLY = 16 * 1024 * 1024
 
@@ -121,7 +125,7 @@ def route(target, images):
         return JSON
     if REPORT.fullmatch(target):
         return "text/plain"
-    if re.fullmatch(r"/api/mornings/[0-9]{4}-[0-9]{2}-[0-9]{2}/context", target):
+    if re.fullmatch(rf"/api/mornings/{DAY}/context", target):
         return JSON
     if images and IMAGE.fullmatch(target):
         return "image/jpeg"
@@ -137,7 +141,30 @@ def assets():
     return files
 
 
-def fetch(target, mime, images, key_file, worker_file):
+def correction_body(day, body):
+    """Only the hub can check the report version and which rows belong to this week."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate field")
+        return result
+
+    date.fromisoformat(day)
+    change = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if (not isinstance(change, dict) or set(change) != {"date", "version", "bedtime", "start"}
+            or not isinstance(change["date"], str) or not re.fullmatch(DAY, change["date"])
+            or not isinstance(change["version"], str) or not re.fullmatch(r"[0-9a-f]{64}", change["version"])):
+        raise ValueError("Invalid correction")
+    date.fromisoformat(change["date"])
+    for value in (change["bedtime"], change["start"]):
+        if value is not None and (not isinstance(value, str) or not CLOCK.fullmatch(value)):
+            raise ValueError("Invalid time")
+    return json.dumps(change, separators=(",", ":")).encode()
+
+
+def fetch(target, mime, images, key_file, worker_file, *, correction=None):
+    if correction is not None and (not CORRECTION.fullmatch(target) or mime != JSON):
+        raise ValueError("Invalid correction target")
     upstream = HTTPConnection(LOCAL, HUB_PORT, timeout=10)
     try:
         upstream.connect()
@@ -147,10 +174,15 @@ def fetch(target, mime, images, key_file, worker_file):
         if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{32,256}", token):
             raise ValueError("Invalid viewer configuration")
         # No incoming request headers, cookies, redirects or methods are relayed.
-        upstream.request("GET", target, headers={"Authorization": "Bearer " + token})
+        headers = {"Authorization": "Bearer " + token}
+        if correction is None:
+            upstream.request("GET", target, headers=headers)
+        else:
+            upstream.request("POST", target, body=correction, headers={**headers, "Content-Type": JSON})
         response = upstream.getresponse()
         if response.status != 200:
-            return (response.status if response.status in (400, 404, 422) else 503), b""
+            allowed = (400, 403, 404, 409) if correction is not None else (400, 404, 422)
+            return (response.status if response.status in allowed else 503), b""
         if response.headers.get_content_type() != mime:
             raise ValueError("Unexpected reply type")
         data = response.read(MAX_REPLY + 1)
@@ -180,8 +212,9 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        phone_page = mime == "text/html" and PHONE_HEAD in data
-        self.send_header("Referrer-Policy", "same-origin" if phone_page else "no-referrer")
+        # Preserve the same-origin Origin header for approved POSTs even without phone notices.
+        writable = mime == "text/html" and (PHONE_HEAD in data or b" data-routine-editor>" in data)
+        self.send_header("Referrer-Policy", "same-origin" if writable else "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY")
@@ -194,16 +227,45 @@ class Viewer(BaseHTTPRequestHandler):
         self.respond(code)
 
     def do_POST(self):
-        # Only the opted-in phone may manage its own notification destination.
-        # No POST, subscription or browser-controlled URL goes to the hub.
+        match = CORRECTION.fullmatch(self.path)
+        # Drain small rejected requests too. On Windows unread bytes can reset
+        # the connection before the browser receives a 400 or 405 response.
         size = self.headers.get("Content-Length", "")
-        valid = re.fullmatch(r"[1-9][0-9]{0,4}", size) and int(size) <= 8192
-        body = self.rfile.read(int(size)) if valid else b""
-        if self.path != "/api/notice" or not getattr(self.server, "notice", None):
+        bounded = re.fullmatch(r"[1-9][0-9]{0,4}", size) and int(size) <= 8192
+        body = self.rfile.read(int(size)) if bounded else b""
+        if not match and (self.path != "/api/notice" or not getattr(self.server, "notice", None)):
             return self.respond(405)
-        if not valid or len(body) != int(size) or self.headers.get_all("Content-Type") != ["application/json"]:
+        if (not bounded or len(body) != int(size) or (match and len(body) > 1024)
+                or self.headers.get_all("Content-Type") != [JSON]):
             return self.respond(400)
+        if match:
+            return self.correct(match[1], body)
+        # The opted-in phone manages its own notification destination entirely here.
         self.notice_status(body)
+
+    def approved_request(self, policy, body):
+        return (self.headers.get_all("X-Guardian-Viewer") == ["1"]
+                and self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) == ["same-origin"]
+                and (not body or self.headers.get_all("Origin") == ["https://" + policy["host"]]))
+
+    def correct(self, day, body):
+        try:
+            if not serve_peer(self.connection):
+                return self.respond(403)
+            policy = read(self.server.policy)
+            device = grant(self.headers, policy, whois, body_size=len(body))
+            if not device or device.get("corrections") is not True or not self.approved_request(policy, body):
+                return self.respond(403)
+            try:
+                change = correction_body(day, body)
+            except (ValueError, RecursionError):
+                return self.respond(400)
+            status, data = fetch(f"/api/mornings/{day}/correction", JSON, False,
+                                 self.server.key, self.server.worker, correction=change)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
+                subprocess.SubprocessError, HTTPException):
+            return self.respond(503)
+        self.respond(status, data, JSON)
 
     def notice_status(self, body=None):
         try:
@@ -213,9 +275,7 @@ class Viewer(BaseHTTPRequestHandler):
             policy = read(self.server.policy)
             device = grant(self.headers, policy, whois, body_size=len(body or b""))
             if (not device or not notice.approved(policy, device["id"])
-                    or self.headers.get_all("X-Guardian-Viewer") != ["1"]
-                    or self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) != ["same-origin"]
-                    or (body and self.headers.get_all("Origin") != ["https://" + policy["host"]])):
+                    or not self.approved_request(policy, body)):
                 return self.respond(403)
             change = json.loads(body) if body else None
             if body and not isinstance(change, dict):
@@ -245,6 +305,8 @@ class Viewer(BaseHTTPRequestHandler):
                 return self.respond(404)
             if self.path in STATIC:
                 content = self.server.files[self.path]
+                if self.path == "/" and device.get("corrections") is True:
+                    content = content.replace(b" data-tailnet-viewer>", b" data-tailnet-viewer data-routine-editor>", 1)
                 if self.path == "/" and getattr(self.server, "notice", None):
                     try:
                         if self.server.notice.approved(policy, device["id"]):
@@ -252,8 +314,7 @@ class Viewer(BaseHTTPRequestHandler):
                     except (OSError, ValueError, KeyError, TypeError):
                         pass  # An unreadable notice policy must not interrupt viewing.
                 return self.respond(200, content, mime)
-            if (self.headers.get_all("X-Guardian-Viewer", []) != ["1"] or
-                    self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) != ["same-origin"]):
+            if not self.approved_request(policy, None):
                 return self.respond(403)
             status, data = fetch(self.path, mime, images, self.server.key, self.server.worker)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,

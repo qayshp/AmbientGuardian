@@ -22,6 +22,8 @@ HEADERS = {"Host": HOST, "Tailscale-User-Login": LOGIN, "X-Forwarded-Host": HOST
 IDENTITY = {"Node": {"StableID": "test-device", "User": 123},
             "UserProfile": {"ID": 123, "LoginName": LOGIN}}
 IMAGE = "/api/events/" + "a"*24 + "/image"
+CORRECTION = "/api/mornings/2030-02-01/correction"
+CHANGE = {"date": "2030-01-31", "version": "a"*64, "bedtime": "23:37", "start": None}
 
 
 def headers(**changes):
@@ -114,6 +116,117 @@ class TailnetViewerTest(unittest.TestCase):
                                                "events": [{"has_image": False}]})
             client.request.assert_called_once_with("GET", "/api/state", headers={"Authorization": "Bearer " + "X"*43})
             self.assertEqual(viewer.fetch("/api/state", viewer.JSON, True, key, None), (200, body))
+
+    def test_correction_worker_identity_and_private_errors(self):
+        key = Mock()
+        key.read_text.return_value = "X"*43
+        body = json.dumps(CHANGE).encode()
+        with patch.object(viewer, "HTTPConnection") as http, patch.object(viewer, "worker_peer") as worker:
+            def post(path=CORRECTION):
+                return viewer.fetch(path, viewer.JSON, False, key, None, correction=body)
+            with self.assertRaises(ValueError):
+                post("/api/settings")
+            http.assert_not_called()
+            worker.return_value = False
+            with self.assertRaises(OSError):
+                post()
+            client = http.return_value
+            client.request.assert_not_called()
+            key.read_text.assert_not_called()
+            worker.return_value = True
+            response = client.getresponse.return_value
+            response.status, response.headers = 200, Message()
+            response.headers["Content-Type"] = viewer.JSON
+            response.headers["Content-Length"] = "2"
+            response.read.return_value = b"{}"
+            self.assertEqual(post(), (200, b"{}"))
+            client.request.assert_called_once_with("POST", CORRECTION, body=body,
+                                                   headers={"Authorization": "Bearer " + "X"*43,
+                                                            "Content-Type": viewer.JSON})
+            response.read.return_value = b"private error"
+            for code in (400, 403, 404, 409, 503, 302, 500):
+                response.status = code
+                self.assertEqual(post(), (code if code in (400, 403, 404, 409) else 503, b""))
+
+    def test_http_corrections_opt_in_validation_and_revocation(self):
+        with (tempfile.TemporaryDirectory() as tmp,
+              ThreadingHTTPServer((viewer.LOCAL, 0), viewer.Viewer) as server,
+              patch.object(viewer, "serve_peer", return_value=True) as trusted,
+              patch.object(viewer, "whois", return_value=IDENTITY) as identity,
+              patch.object(viewer, "fetch", return_value=(200, b"{}")) as fetch):
+            server.policy = Path(tmp) / "policy.json"
+            server.key, server.worker = None, None
+            server.files = viewer.assets()
+            server.notice = Mock()
+            server.notice.approved.return_value = True
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            fields = {**HEADERS, "Origin": "https://" + HOST, "Content-Type": viewer.JSON}
+            payload = json.dumps(CHANGE).encode()
+
+            def policy(**options):
+                device = {**POLICY["addresses"][ADDRESS], **options}
+                server.policy.write_text(json.dumps({**POLICY, "addresses": {ADDRESS: device}}))
+
+            def request(status, path=CORRECTION, method="POST", headers=fields, body=payload, referrer=None):
+                client = HTTPConnection(viewer.LOCAL, server.server_port, timeout=3)
+                try:
+                    client.request(method, path, headers=headers, body=body if method == "POST" else None)
+                    response = client.getresponse()
+                    self.assertEqual(response.status, status)
+                    self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                    if referrer:
+                        self.assertEqual(response.getheader("Referrer-Policy"), referrer)
+                    return response.read()
+                finally:
+                    client.close()
+            try:
+                for options in ({}, {"corrections": False}, {"corrections": 1}, {"corrections": "true"}):
+                    policy(**options)
+                    self.assertNotIn(b"data-routine-editor", request(200, "/", "GET"))
+                    request(403)
+                policy(corrections=True, images=False)
+                page = request(200, "/", "GET")
+                self.assertIn(b"data-tailnet-viewer data-routine-editor", page)
+                self.assertIn(viewer.PHONE_HEAD, page)
+                server.notice.approved.return_value = False
+                self.assertNotIn(viewer.PHONE_HEAD, request(200, "/", "GET", referrer="same-origin"))
+                request(404, method="GET")
+                for path in ("/api/settings", "/api/session", CORRECTION + "?x", CORRECTION + "/"):
+                    request(405, path)
+                for name in ("Origin", "X-Guardian-Viewer"):
+                    request(403, headers={k: v for k, v in fields.items() if k != name})
+                for bad in ({"Origin": "https://other.test"}, {"Sec-Fetch-Site": "cross-site"},
+                            {"Transfer-Encoding": "identity", "Content-Length": str(len(payload))},
+                            {"Authorization": "Bearer test"}, {"origin": fields["Origin"]}):
+                    request(403, headers={**fields, **bad})
+                request(400, headers={**fields, "Content-Type": "text/plain"})
+                request(400, headers={**fields, "content-type": viewer.JSON})
+                request(400, CORRECTION.replace("02-01", "02-30"))
+                for invalid in (b"", b"null", b"\xff", b"{}", payload.ljust(1025),
+                                payload[:-1] + b',"start":null}'):
+                    request(400, body=invalid)
+                for edit in ({"extra": True}, {"date": "2030-02-29"}, {"date": "20300131"},
+                             {"bedtime": "24:00"}, {"start": 7}, {"start": "7:60"},
+                             {"version": "a"*63}, {"version": "F"*64}):
+                    request(400, body=json.dumps({**CHANGE, **edit}).encode())
+                trusted.return_value = False
+                request(403)
+                trusted.return_value = True
+                identity.side_effect = OSError()
+                request(503)
+                identity.side_effect = None
+                fetch.assert_not_called()
+                self.assertEqual(request(200, body=payload.ljust(1024)), b"{}")
+                fetch.assert_called_once_with(CORRECTION, viewer.JSON, False, None, None,
+                                              correction=json.dumps(CHANGE, separators=(",", ":")).encode())
+                policy()
+                request(403)
+                self.assertNotIn(b"data-routine-editor", request(200, "/", "GET", referrer="no-referrer"))
+                self.assertEqual(fetch.call_count, 1)
+            finally:
+                server.shutdown()
+                thread.join()
 
     def test_http_read_only_and_revocation_on_next_request(self):
         with (tempfile.TemporaryDirectory() as tmp,
