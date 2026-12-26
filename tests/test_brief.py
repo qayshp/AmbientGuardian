@@ -120,6 +120,35 @@ class BriefTests(unittest.TestCase):
         self.assertEqual(result.rooms, (("Hall", 0, 2, 2, 2),))
         self.assertNotIn("0 possible", text(result))
         self.assertNotIn("patio", text(result))
+        self.assertIn("Hall · Brightened at 10:39 PM.", result.scenes)
+        self.assertIn("Motion at 10:45 PM. Dimmed at 10:46 PM.", html(result))
+
+    def test_unpaired_changes_appear_in_order_without_joining_different_rooms(self):
+        night = example(pairs=0, readings=False)
+        for i, (minute, room, kind) in enumerate([(8, "a", DIM), (7, "b", BRIGHT), (2, "a", BRIGHT),
+                                                  (9, "a", "doorway_motion"), (12, "b", BRIGHT)]):
+            night.report["events"].append(dict(id=str(i), room_id=room, source_id=room,
+                                                at=iso(A + minute * 60_000), type=kind))
+        row = brief(night)
+        self.assertEqual(row.scenes, ("Study · Brightened at 10:02 PM.",
+                                      "Hall · Brightened · 2 records, first at 10:07 PM, last at 10:12 PM.",
+                                      "Study · Dimmed at 10:08 PM. Motion at 10:09 PM."))
+        self.assertFalse(row.moments)
+        self.assertEqual(row.headline, "Trip estimate unavailable")
+
+    def test_pair_reports_broader_checks_without_crediting_the_exact_time(self):
+        # Sighting endpoints span the boundary between the first two readings.
+        boundary = A + 43 * 60_000
+        checks = (Checks("c", A, boundary, 800, 1, 791),
+                  Checks("c", boundary, A + 60 * 60_000, 250, 2, 180),
+                  Checks("c", A + 60 * 60_000, B, 3000, 2790, 3000))
+        result = brief(replace(example(), checks=checks))
+        note = result.moments[0].checks
+        self.assertIn("3 of 1,050 checks", note)
+        self.assertIn("10:00:00 PM – 11:00:00 PM", note)
+        self.assertIn("cannot pinpoint", note)
+        self.assertIn(note, html(result))
+        self.assertIn(note, text(result))
 
     def test_alternative_person_at_nearest_endpoints_vs_outside(self):
         # First Hall group is 22:40:00–22:40:30. Other room detections

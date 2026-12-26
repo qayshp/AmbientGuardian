@@ -107,7 +107,7 @@ python -m experiments.brief_preview --html ../sample-morning.html
 python -m unittest discover -s tests -p test_brief.py -v
 ```
 
-The brief opens with known check limitations and possible routes. Then it compares recorded activity and shows the times, motion, lighting and competing evidence. Expand an interval for precise observations. A short paragraph for an appointment keeps uncertainty visible. The HTML needs no network, images, scripts or login, so protect it like the archive itself.
+The brief opens with known check limitations and possible routes. Then it compares recorded activity and shows the times, motion, lighting and competing evidence. Check totals beside a pair describe the surrounding measurement window. They cannot tell which exact samples succeeded. Expand a pair for precise observations. Motion and light times remain available by room even without a person detection. A gap over five minutes starts a new scene group within that room. A short paragraph for an appointment keeps uncertainty visible. The HTML needs no network, images, scripts or login, so protect it like the archive itself.
 
 **Integration boundary.** Only an authorized caller with a verified private connection should supply real observations. No new reader, credential or permission is required by the builder. See the [example inputs](../experiments/brief_preview.py) and [boundary tests](../tests/test_brief.py).
 
@@ -118,7 +118,7 @@ The brief opens with known check limitations and possible routes. Then it compar
 
 Do not compare route counts across nights as a change in behavior without checking missing samples and room placement. Validate against independent observations before relying on the estimates. [Delivery options and limits](../docs/privacy.md#morning-notice-proposal)
 
-**December 25, 2026 · Windows, Python 3.12, `59ad73f` plus this prototype.** The 13 brief tests and all 168 host tests passed. Chrome with scripts and networking disabled verified navigation, expansion and fit at 320, 390 and 1280 px on invented examples, including an empty night. The live scheduler, notification delivery and accuracy against independently marked visits are outside these checks.
+**December 25, 2026 · Windows, Python 3.12, `59ad73f` plus this prototype.** All 15 brief tests and the full 170-test host suite passed. Chrome with scripts and networking disabled verified navigation, expansion and fit at 320, 390 and 1280 px on invented examples, including an empty night. The live scheduler, notification delivery and accuracy against independently marked visits are outside these checks.
 
 ### Offline sources
 

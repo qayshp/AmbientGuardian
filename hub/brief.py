@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from itertools import pairwise
 
 from .history import millis
-from .morning import _label, window
+from .morning import _label, group_records, window
 from .passage import BRIGHT, DIM, MOTION, PERSON, Route, analyze, describe
 
 
@@ -85,6 +85,7 @@ class Moment:
     context: str
     outcome: str
     note: str
+    checks: str
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,7 @@ class Review:
     rooms: tuple[tuple, ...]
     measurements: tuple[tuple, ...]
     limits: tuple[str, ...]
+    scenes: tuple[str, ...] = ()
     quality: tuple[tuple, ...] = ()
     detail_notes: tuple[str, ...] = ()
     changes: tuple[str, ...] = ()
@@ -195,6 +197,22 @@ def _route_check(pair, hits, series, name):
                      "A missed check or a different route could look the same.")
 
 
+def _nearby_checks(pair, series, name, zone):
+    start, end = pair["first"][1], pair["second"][0]
+    touching = [s for s in series if s.start < end and start < s.end]
+    if not touching or any(s.interrupted for s in touching):
+        return ""
+    if any(x.end != y.start for x, y in pairwise(touching)):
+        return ""
+    total = sum(s.total for s in touching)
+    if not total:
+        return ""
+    usable = sum(s.person for s in touching)
+    span = _interval(touching[0].start, touching[-1].end, zone)
+    return (f"{name} · {span}. Usable person results on {usable:,} of {total:,} checks. "
+            "The readings cannot pinpoint which checks fell between the sightings.")
+
+
 def _room_totals(events, rooms):
     totals = defaultdict(Counter)
     for event in events:
@@ -203,10 +221,37 @@ def _room_totals(events, rooms):
                   row[BRIGHT], row[DIM]) for key, row in totals.items())
 
 
+def _at(ms, zone, offsets):
+    fmt = "%I:%M %p" + (" %z" if offsets else "")
+    return _local(ms, zone).strftime(fmt).lstrip("0")
+
+
+def _scene_groups(events, rooms, zone, offsets):
+    """Keep motion and light evidence even on nights without person sightings."""
+    signals, lines = defaultdict(list), []
+    for row in events:
+        if row["type"] in (*MOTION, BRIGHT, DIM):
+            signals[row["room_id"]].append(row)
+    for key, rows in signals.items():
+        label = _label(rooms.get(key, "Unnamed room"))
+        for group in group_records(sorted(rows, key=lambda r: millis(r["at"])), 5):
+            kinds = defaultdict(list)
+            for row in group:
+                kind = {BRIGHT: "Brightened", DIM: "Dimmed"}.get(row["type"], "Motion")
+                kinds[kind].append(_at(millis(row["at"]), zone, offsets))
+            words = []
+            for name, times in kinds.items():
+                if len(times) == 1:
+                    words.append(f"{name} at {times[0]}.")
+                else:
+                    words.append(f"{name} · {len(times)} records, first at {times[0]}, last at {times[-1]}.")
+            lines.append((millis(group[0]["at"]), f"{label} · " + " ".join(words)))
+    return tuple(words for _, words in sorted(lines))
+
+
 def _scene(pair, label, zone, show_offsets):
     def at(ms):
-        fmt = "%I:%M %p" + (" %z" if show_offsets else "")
-        return _local(ms, zone).strftime(fmt).lstrip("0")
+        return _at(ms, zone, show_offsets)
     words = [f"{label} brightened around {at(pair['brighter'])}."]
     movement = [at(t) for t in (pair["early_motion"], pair["late_motion"]) if t is not None]
     if movement:
@@ -233,13 +278,17 @@ def _review(night, route, rooms, aliases, other, zone):
                        for t in (a, b))
     result = analyze(source, a, b, route, rooms, aliases)
     story = describe(result, a, b, zone)
+    offsets = _local(a, zone).utcoffset() != _local(b, zone).utcoffset()
+    rows = source["events"] if "groups" in result else ()
+    totals = _room_totals(rows, rooms)
+    scenes = _scene_groups(rows, rooms, zone, offsets)
     limits = ["The cameras cannot confirm identity, direction, destination or time spent away.",
               "Motion lights, switches and light from another room can affect the result."]
+    shared = dict(morning=night.morning, window=when, rooms=totals, measurements=measured,
+                  scenes=scenes, quality=quality, detail_notes=notes)
     if result["reason"]:
-        # Preserve scene counts when a valid window has no passage sightings.
-        rows = _room_totals(source["events"], rooms) if result.get("groups") == 0 else ()
-        return Review(night.morning, when, tuple(warnings), "Trip estimate unavailable",
-                      story["reason"], None, (), (), rows, measured, tuple(limits), quality, notes)
+        return Review(**shared, headline="Trip estimate unavailable", explanation=story["reason"],
+                      warnings=tuple(warnings), counts=None, moments=(), extra=(), limits=tuple(limits))
 
     key = None
     if other is not None:
@@ -253,16 +302,16 @@ def _review(night, route, rooms, aliases, other, zone):
     hits = sorted(millis(e["at"]) for e in source["events"]
                   if e["room_id"] == key and e["type"] == PERSON)
     moments = []
-    offsets = _local(a, zone).utcoffset() != _local(b, zone).utcoffset()
     for pair, entry in zip(result["pairs"], story["entries"], strict=True):
-        outcome, note = "pair", ""
+        outcome, note, checks = "pair", "", ""
         if key is not None:
             outcome, note = _route_check(pair, hits, by_room[key], _label(rooms[key]))
+            checks = _nearby_checks(pair, by_room[key], _label(rooms[key]), zone)
             if measured and not by_room[key] and outcome == "match":
                 outcome, note = "unknown", f"No check totals available for {_label(rooms[key])}."
         scene = _scene(pair, result["passage"], zone, offsets)
         moments.append(Moment(entry["clocks"], entry["gap"], scene, entry["observed"],
-                              entry["context"], outcome, note))
+                              entry["context"], outcome, note, checks))
 
     groups, n = result["groups"], result["count"]
     headline = story["headline"] if n else "No matching passage pairs"
@@ -302,9 +351,9 @@ def _review(night, route, rooms, aliases, other, zone):
     if result["unpaired"]:
         limits.append(f"Unpaired groups in {result['passage']} · {result['unpaired']}. "
                       "A missed return can change the count.")
-    return Review(night.morning, when, tuple(warnings), headline, explanation, (groups, n, matches),
-                  tuple(moments), tuple(story["single"]), _room_totals(source["events"], rooms),
-                  measured, tuple(limits), quality, notes)
+    return Review(**shared, headline=headline, explanation=explanation.strip(),
+                  warnings=tuple(warnings), counts=(groups, n, matches), moments=tuple(moments),
+                  extra=tuple(story["single"]), limits=tuple(limits))
 
 
 def _middle(night, route, rooms, aliases, zone):

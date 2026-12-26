@@ -72,12 +72,14 @@ def text(review: Review):
         body.extend(["", "What changed", *review.changes])
     for moment in review.moments:
         body.extend(["", f"{moment.times} · {moment.gap} apart", moment.observation])
-        body.extend(line for line in (moment.context, moment.note) if line)
+        body.extend(line for line in (moment.context, moment.note, moment.checks) if line)
     if review.extra:
         body.extend(["", "Other sequences outside the count", *review.extra])
     if review.rooms:
         body.extend(["", "Room · Person detections · Motion · Brighter · Dimmer"])
         body.extend(" · ".join(map(str, row)) for row in review.rooms)
+    if review.scenes:
+        body.extend(["", "Motion and light by room · New group after a gap over 5 minutes", *review.scenes])
     if review.history:
         body.extend(["", "Ending morning · Groups · Pairs · Route matches"])
         for label, counts, reason in review.history:
@@ -145,6 +147,8 @@ def html(review: Review):
     links = []
     if review.moments or review.extra:
         links.append('<a href="#moments">Review the times ↓</a>')
+    if review.scenes:
+        links.append('<a href="#scenes">Motion and light ↓</a>')
     if review.history:
         links.append('<a href="#history">Compare nights ↓</a>')
     links.append('<a href="#short">For an appointment ↓</a>')
@@ -157,15 +161,23 @@ def html(review: Review):
             page.append(f'<article><div class="row"><h3>{_e(m.times)}</h3>'
                         f'<span class="{_e(m.outcome)}">{_e(_title(m))}</span></div>')
             page.append(f'<p>{_e(m.scene)}</p><p><strong>{_e(m.gap)} apart.</strong> {_e(m.note)}</p>')
+            if m.checks:
+                page.append(f'<p class="hint">{_e(m.checks)}</p>')
             page.append('<details><summary>See the observations</summary>')
             page.extend([_paragraphs([m.observation, m.context]), '</details></article>'])
         if review.extra:
             page.extend(['<h3>Other sequences outside the count</h3>', _paragraphs(review.extra)])
         page.append('</section>')
     if review.rooms:
-        page.extend(['<section><h2>Room activity</h2>',
+        page.extend(['<section id="scenes"><h2>Room activity</h2>',
                      '<p>Individual detections can repeat. Motion and light can change without a person.</p>',
-                     _table(("Room", "Person", "Motion", "Brighter", "Dimmer"), review.rooms), '</section>'])
+                     _table(("Room", "Person", "Motion", "Brighter", "Dimmer"), review.rooms)])
+        if review.scenes:
+            page.append('<details><summary>Motion and light times by room</summary>')
+            page.append('<p class="hint">A gap over five minutes starts a new group in each room. '
+                        'This includes changes shown with the passage pairs.</p>')
+            page.extend([_paragraphs(review.scenes), '</details>'])
+        page.append('</section>')
     if review.history:
         page.append('<section id="history"><h2>Compare nights</h2>')
         page.append('<p>Dates show the ending morning. A dash means there was no usable comparison. '
