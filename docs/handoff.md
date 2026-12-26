@@ -42,7 +42,7 @@ Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://
 
 ## Pick up the next task
 
-**December 25, 2026 · [#19](https://github.com/qayshp/AmbientGuardian/issues/19).** The [foreground supervisor](dashboard-supervision.md) now has a camera-free rehearsal and durable Stop. The live Windows pilot retains its own launcher. Continue with per-user startup examples and separately approved host acceptance.
+**December 25, 2026 · [#19](https://github.com/qayshp/AmbientGuardian/issues/19).** The [foreground supervisor](dashboard-supervision.md) now has a camera-free rehearsal and durable Stop. The live Windows pilot retains its own launcher. [Per-user examples](dashboard-supervision.md#per-user-startup-examples) cover Windows and macOS. The Windows action ran directly against a disposable profile. Registration, sign-in and OS recovery remain separate acceptance work on approved test hosts.
 
 **Caregiver review.** Start with [passage cases](../tests/test_passage.py) for the deployed review. Compare results across thresholds, overlapping activity, missing sightings and light spill. Lead with times and observed rooms. Keep interpretations and unknowns visible beside totals. A saved report predating a change retains its original wording. The separate [worked night](../tests/fixtures/overnight/README.md) and [candidate tests](../tests/test_episodes.py) explore stronger evidence that the pilot archive lacks.
 

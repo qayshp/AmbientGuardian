@@ -330,6 +330,43 @@ class ProcessRecovery(ProfileTest):
         self.assertEqual(result["history"]["status"], "ok")
         return result["sample_checks"]["demo-a"]["person_usable"]
 
+    def test_rendered_watch_command_obeys_stop_without_registration(self):
+        from tools.dashboard_startup import macos, windows
+        if sys.platform == "win32":
+            import xml.etree.ElementTree as ET
+            exe = Path(sys.executable).with_name("pythonw.exe")
+            task = ET.fromstring(windows(exe, ROOT, self.home, "S-1-5-21-123-456-789-1003"))
+            action = task.find("{*}Actions/{*}Exec")
+            command = '"{}" {}'.format(action.findtext("{*}Command"), action.findtext("{*}Arguments"))
+            cwd = action.findtext("{*}WorkingDirectory")
+        else:
+            import plistlib
+            job = plistlib.loads(macos(Path(sys.executable), ROOT, self.home))
+            command, cwd = job["ProgramArguments"], job["WorkingDirectory"]
+
+        def invoke():
+            proc = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.addCleanup(proc.wait, 15)
+            self.addCleanup(self.host.change, False)
+            return proc
+
+        self.assertEqual(invoke().wait(15), 0)
+        self.assertFalse(self.host.status()["writer"])
+        self.host.change(True)
+        watch = invoke()
+        self.wait_for(lambda: self.host.status()["state"] == "running")
+        child = self.owned(watch, self.host.ready, "pid", "worker")
+        self.wait_for(lambda: self.counts(child) > 0)
+        self.assertEqual(invoke().wait(15), DUPLICATE)
+        self.host.change(False)
+        self.assertEqual(watch.wait(15), 0)
+        self.assertEqual(invoke().wait(15), 0)
+        self.assertEqual(self.host.status()["state"], "paused")
+        self.assertFalse(self.host.status()["writer"])
+        self.assertFalse(self.host.status()["watching"])
+        self.preserved()
+
     def test_process_loss_replacement_adoption_and_durable_stop(self):
         put(self.home / HOST, dict(mode="demo", port=self.port, morning_reports=True, passage_review=True))
         put(self.home / PASSAGE, dict(origin="Room A", passage="Room B", since="2026-01-01T00:00:00Z"))
