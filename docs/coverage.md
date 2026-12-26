@@ -52,6 +52,21 @@ Feed only justified half-open spans to [measure_coverage](../hub/coverage.py) pe
 
 **Before persistence**, agree on consent and Stop behavior, eligible denominators, maximum validity, time uncertainty, replay and correction limits, retention and deletion. Avoid storing images or identity for coverage. Next, replay a scheduler outage across a restart with explicit loss reasons and check that no elapsed coverage is invented.
 
+## Missing checks in the morning story
+
+**Caregiver preference, December 25, 2026.** Lead with affected rooms and local times. Show observed activity next. Give possible trips with a warning and repeat the relevant warning on an affected pair. Actual time away remains unknown. If the only evidence is two counter readings, say “between these checks” and report counts. Never present those boundaries as the start and end of an outage. A dark view can return scene samples while providing no usable person checks.
+
+Run `python -m experiments.night_replay` from the repository root for a [synthetic preview](../experiments/night_replay.py). Run `python -m unittest discover -s tests -p test_night_replay.py -v` for the [comparisons](../tests/test_night_replay.py). The exercise introduces explicit losses in a fixed UTC night. It uses the current [pairing rule](#passage-pairs) without reading or writing any private profile. The running dashboard still has only session counters and cannot reconstruct historical outages.
+
+| Evidence removed from the same invented night | Pairs reported | Sum of gaps | What changed |
+| --- | --- | --- | --- |
+| None | 2 | 14 min | Both staged trips matched. |
+| Hall return | 1 | 6 min | A real return went unseen. |
+| Conflicting Study detection | 3 | 23 min | Two different visitors looked like one more trip. |
+| Both | 2 | 15 min | The total looked correct. Only one of the two pairs was correct. |
+
+These four counterexamples illustrate failure modes. They cannot measure field accuracy. On Windows ARM64 with Python 3.12, the four replay tests and the full 159-test host suite passed on `3eac2d6` plus this exercise. Check individual pair times against independent annotations. An event-free stretch cannot supply the missing-check times. Before live use resolve [storage and consent](#when-to-report-elapsed-time), then test restart, room reassignment, repeated local hours and unknown spans. Missing checks on one capability must never erase available lighting evidence. Keep warnings in saved text as well as the paired view.
+
 ## Activity grouping
 
 The [overnight page](../hub/README.md#overnight-activity) groups by room, hour or time proximity. It preserves individual records and never feeds those display groups into a trip estimate.
