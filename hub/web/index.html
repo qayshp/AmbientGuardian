@@ -107,6 +107,16 @@
           <button id="morning-close" type="button">Close saved report</button>
         </div>
       </section>
+      <section id="morning-notices" aria-labelledby="notice-heading" hidden>
+        <h2 id="notice-heading">Morning notifications</h2>
+        <p class="sub">Get a reminder around 9 AM Pacific when your report is ready. The reminder can appear on your Lock Screen. Connect to Tailscale to read the report.</p>
+        <p id="notice-status" role="status"></p>
+        <div id="notice-actions">
+          <button type="button" id="notice-enable" class="primary" hidden>Turn on notifications</button>
+          <button type="button" id="notice-disable" hidden>Turn off</button>
+          <button type="button" id="notice-retry" hidden>Check again</button>
+        </div>
+      </section>
       <form id="night-form">
         <label>Starting date<input id="night-date" type="date" required></label>
         <label>From<input id="night-from" type="time" value="22:00" required></label>

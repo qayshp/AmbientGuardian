@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Morning link
+
+**Separate viewer update on top of `b21a781`.** The deployed [iPhone reminder](../hub/README.md#iphone-morning-reminder) and dated links changed the Windows viewer only. The dashboard worker remained at `56902a0`. Checked all ten staged files against the source, the limited scheduled task with its startup and minute retry triggers, private HTTPS without Funnel, direct loopback denial, the phone grant and laptop enrollment denial. The laptop's local tasks remained disabled. A phone-width Chrome session over Tailscale displayed a saved date matching the original text byte for byte. A pending date cleared that text and showed its own status.
+
+**Offline evidence.** Windows passed 168 host tests with the optional dependencies. Chrome passed the paired and read-only browser cases, including the simulated phone, same-origin enrollment and opt-out. A simulated clock and receiver covered late availability, revocation, expiry, uncertain response and duplicate suppression after restart. The first offline send failed because the library rejected a path in the contact URI. Using the fixed public project contact allowed by [RFC 8292 §2.1](https://www.rfc-editor.org/rfc/rfc8292.html#section-2.1) resolved that. The actual viewer environment signed and encrypted a request for a generated subscription with network I/O blocked.
+
+**Next verification.** No test push was sent. Check enrollment on a physical Home Screen installation and verify one normally scheduled notification opens the right morning through Tailscale. Record provider acceptance and phone receipt separately. [#47](https://github.com/qayshp/AmbientGuardian/issues/47) remains a broader delivery study.
+
 ## December 26, 2026 · Private Windows viewer
 
 The [read-only viewer](../hub/README.md#read-only-tailscale-viewer) ran alongside the private supervisor and hub at `56902a0`. Tailscale Serve 1.106.4 provided private HTTPS. Initially the viewer rejected the approved client because Windows ran the network daemon as a child of the service. Checking the service and its immediate daemon child resolved the denial. The original dashboard worker remained running. Direct viewer loopback access and an unlisted client were denied. The underlying dashboard still required pairing. The HTTPS viewer rejected settings writes, unknown origins and requests for the raw camera route.

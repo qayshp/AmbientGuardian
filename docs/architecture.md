@@ -15,6 +15,8 @@ GuardianClock on each device
 
 The [manual pilot setup](two-room-pilot.md#pair-two-physical-sources) reads credentials from the debug clock and creates ADB forwards. The Python dashboard consumes configuration and environment variables. An operator-specific launcher can automate setup and repair, but the repository dashboard alone cannot recreate a lost forward. Keep the dashboard private. The Portal inference trials used a separate Android lab. The [Portal hub experiment](deployment-proposal.md#proposed-data-flow) still needs a persistent hub, private browser origin, archive migration and offline restart tests.
 
+The optional [Windows viewer](../hub/README.md#read-only-tailscale-viewer) sits behind private Tailscale HTTPS. It authenticates each device and forwards selected reads to the loopback dashboard. Its optional [morning reminder](../hub/README.md#iphone-morning-reminder) checks that the saved report for today's Pacific date is readable and sends a generic encrypted link via Apple Web Push. Subscription changes stay in the viewer. The viewer and Internet can be unavailable without stopping collection or the local export.
+
 ## Android and computer components
 
 **GuardianClock** has a standalone Android prototype (`com.qayshp.ambientguardian.clock`) that shares the GuardianNode capture implementation. Its foreground activity displays the local time, weekday, date and a short time-of-day description. The caregiver can switch between the clock and a full-frame preview inside that activity. One capture session supplies both the preview and the authenticated snapshot endpoint. Camera errors leave the clock available. Day Clock 5.02 (`net.salisburys.dayclock`) remains separately installed and provided the orientation display in the earlier benchmarks. [Build and use the clock](../android/#guardianclock-prototype)
@@ -80,7 +82,7 @@ After validation, the hub could route a sustained concern to a paired caregiver 
 
 The v1 snapshot response provides a source stream generation, increasing sequence and source-local age. A fresh image can have the same pixels as its predecessor. Duplicate generation/sequence, frozen sensor time, old frames, invalid JPEGs, low contrast, missing camera, network errors and model failures have explicit unknown paths. On a restarted stream the generation changes. The hub computes an upper age bound by adding source-local age to its own monotonic request-to-result duration. `sensor-realtime`, `image-delivery` and `fixture-production` have different start points. The delivery basis excludes unknown sensor buffering. Receipt/result wall times are for display and correlation. [Observation contract](../protocol/)
 
-A host process cannot report its own death to a remote caregiver. A separately timed heartbeat observer would be needed for unattended reporting of a failed hub. The interactive diagnostic distinguishes loss of a source, a stalled worker and a negative result while the diagnostic itself is alive. There are no external notifications.
+A host process cannot report its own death to a remote caregiver. A separately timed heartbeat observer would be needed for unattended reporting of a failed hub. The interactive diagnostic distinguishes loss of a source, a stalled worker and a negative result while the diagnostic itself is alive. The report reminder cannot detect or alert on these failures.
 
 ## Transport
 

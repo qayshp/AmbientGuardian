@@ -62,6 +62,11 @@ function ago(seconds) {
 function show(section) {
   if (section !== "timeline") closePreview();
   closeMorning();
+  if (linkedMorning) {
+    linkedMorning = null;
+    el("night-form").hidden = false;
+    el("morning-date").replaceChildren();
+  }
   clearNight();
   for (const id of ["pair", "viewer-status", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
   el("lock").hidden = tailnetViewer || section === "pair";
@@ -77,7 +82,16 @@ function show(section) {
 function showRoute() {
   clearPage();
   if (!tailnetViewer && location.hash === "#settings") { edit(); return; }
-  if (location.hash === "#overnight") {
+  if (location.hash.startsWith("#morning")) {
+    show("overnight");
+    // A saved date is the hub's ending morning. Don't infer a live window
+    // from the phone's time zone or substitute the newest available file.
+    const date = /^#morning=(\d{4}-\d{2}-\d{2})$/.exec(location.hash)?.[1];
+    const valid = date && !date.startsWith("0000") && Number.isFinite(Date.parse(date)) &&
+      new Date(date).toISOString().slice(0, 10) === date;
+    linkedMorning = {date: valid ? date : "", opened: false};
+    el("night-form").hidden = true;
+  } else if (location.hash === "#overnight") {
     show("overnight");
     loadNight();
   } else show(location.hash === "#timeline" ? "timeline" : "overview");
@@ -571,6 +585,7 @@ function showNight(data, start, end) {
   }
 }
 async function loadNight() {
+  if (linkedMorning) return;
   clearNight();
   const version = nightVersion;
   let range;
@@ -597,7 +612,7 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
-let morningRequest = 0;
+let morningRequest = 0, linkedMorning = null;
 function closeMorning() {
   ++morningRequest;
   text("morning-text", "");
@@ -610,8 +625,9 @@ function closeMorning() {
 }
 function renderMornings(lost) {
   const reports = latest.morning_reports, dates = el("morning-date");
-  el("morning").hidden = !reports;
-  if (!reports) { closeMorning(); return; }
+  const available = reports?.mornings || [];
+  el("morning").hidden = !reports && !linkedMorning;
+  if (el("morning").hidden) { closeMorning(); return; }
   const messages = {
     starting: "Checking for saved mornings…",
     catching_up: "Saving missed reports, newest first.",
@@ -619,16 +635,33 @@ function renderMornings(lost) {
     too_large: "Too many records to save a night. Review shorter windows below."
   };
   text("morning-status", lost ? "Connection interrupted. Saved dates may have changed." :
-    messages[reports.status] || "");
-  if (reports.mornings.join() !== Array.from(dates.options, o => o.value).join()) {
-    closeMorning();
-    const previous = dates.selectedIndex > 0 ? dates.value : "";
-    dates.replaceChildren(...reports.mornings.map(date => new Option(date, date)));
-    if (reports.mornings.includes(previous)) dates.value = previous;
+    messages[reports?.status] || "");
+  if (available.join() !== Array.from(dates.options, o => o.value).join()) {
+    if (!linkedMorning) closeMorning();
+    const previous = linkedMorning?.date ?? (dates.selectedIndex > 0 ? dates.value : "");
+    dates.replaceChildren(...available.map(date => new Option(date, date)));
+    if (available.includes(previous)) dates.value = previous;
   }
-  el("morning-actions").hidden = !reports.mornings.length;
+  const missing = linkedMorning && (!linkedMorning.date || !available.includes(linkedMorning.date));
+  el("morning-actions").hidden = !available.length || !!missing;
+  if (!linkedMorning) return;
+  const {date, opened} = linkedMorning;
+  if (missing) {
+    if (opened) closeMorning();
+    linkedMorning.opened = false;
+    dates.selectedIndex = -1;
+    text("morning-feedback", date ? "No saved report for " + date + ". It may be pending or expired." :
+      "This morning report link has an invalid date. Open Overnight activity to choose a saved report.");
+  } else if (!opened && !lost) {
+    linkedMorning.opened = true;
+    dates.value = date;
+    openMorning(true);
+  }
 }
-el("morning-date").addEventListener("change", closeMorning);
+el("morning-date").addEventListener("change", () => {
+  closeMorning();
+  if (linkedMorning) location.hash = "morning=" + el("morning-date").value;
+});
 el("morning-close").addEventListener("click", () => {
   closeMorning();
   el("morning-read").focus();
@@ -658,7 +691,8 @@ async function openMorning(preview) {
       el("morning-copy").hidden = false;
       el("morning-read").setAttribute("aria-expanded", "true");
       text("morning-read", "Close report");
-      text("morning-feedback", "Saved copy for " + date + ". The live review below may have newer information.");
+      text("morning-feedback", "Saved copy for " + date + "." +
+        (linkedMorning ? "" : " The live review below may have newer information."));
       return;
     }
     const link = document.createElement("a");

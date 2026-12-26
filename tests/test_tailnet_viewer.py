@@ -126,11 +126,11 @@ class TailnetViewerTest(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
 
-            def request(path, status, method="GET", fields=HEADERS):
+            def request(path, status, method="GET", fields=HEADERS, body=None):
                 with self.subTest(path=path, status=status):
                     client = HTTPConnection(viewer.LOCAL, server.server_port, timeout=3)
                     try:
-                        client.request(method, path, headers=fields)
+                        client.request(method, path, headers=fields, body=body)
                         response = client.getresponse()
                         self.assertEqual(response.status, status)
                         self.assertEqual(response.getheader("Cache-Control"), "no-store")
@@ -148,6 +148,26 @@ class TailnetViewerTest(unittest.TestCase):
                 report = "/api/mornings/2030-02-01.txt"
                 self.assertEqual(request(report, 200), b"sample text")
                 fetch.assert_called_once_with(report, "text/plain", True, None, None)
+                # The viewer handles this one destination locally, never via the hub.
+                body = b'{"subscription":null}'
+                fields = {**HEADERS, "Origin": "https://" + HOST, "Content-Type": "application/json"}
+                server.notice = Mock()
+                server.notice.approved.return_value = False
+                self.assertNotIn(viewer.PHONE_HEAD, request("/", 200))
+                request("/api/notice", 403)
+                request("/api/notice", 403, "POST", fields, body)
+                server.notice.approved.return_value = True
+                self.assertIn(viewer.PHONE_HEAD, request("/", 200))
+                for bad in ({"Origin": "null"}, {"Origin": "https://other.test"},
+                            {"Sec-Fetch-Site": "cross-site"}, {"X-Guardian-Viewer": ""}):
+                    request("/api/notice", 403, "POST", {**fields, **bad}, body)
+                request("/api/notice", 403, "POST", {k: v for k, v in fields.items() if k != "Origin"}, body)
+                request("/api/notice", 400, "POST", fields, b"null")
+                server.notice.status.assert_not_called()
+                server.notice.status.return_value = {"active": False, "public_key": "test"}
+                self.assertFalse(json.loads(request("/api/notice", 200))["active"])
+                request("/api/notice", 200, "POST", fields, body)
+                server.notice.status.assert_called_with("test-device", {"subscription": None})
                 trusted.return_value = False
                 request(report, 403)
                 trusted.return_value = True

@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import socket
 import subprocess
+import sys
 import threading
 
 import psutil
@@ -20,7 +21,14 @@ VIEWER_PORT = 18765
 TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
 WEB = Path(__file__).resolve().parent / "web"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-          "/style.css": ("style.css", "text/css")}
+          "/style.css": ("style.css", "text/css"),
+          "/notices.js": ("notices.js", "text/javascript"),
+          "/push-worker.js": ("push-worker.js", "text/javascript"),
+          "/app.webmanifest": ("app.webmanifest", "application/manifest+json"),
+          "/icon.png": ("icon.png", "image/png")}
+PHONE_HEAD = (b'<link rel="manifest" href="/app.webmanifest">'
+              b'<link rel="apple-touch-icon" href="/icon.png">'
+              b'<script src="/notices.js" defer></script>')
 IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
 REPORT = re.compile(r"/api/mornings/[0-9]{4}-[0-9]{2}-[0-9]{2}\.txt")
 JSON = "application/json"
@@ -70,7 +78,7 @@ def worker_peer(sock, path):
             and worker["created"] == psutil.Process(pid).create_time())
 
 
-def grant(headers, policy, identify):
+def grant(headers, policy, identify, *, body_size=0):
     """Return an enrolled device's permissions, or None to deny the request."""
     def one(name, value):
         return headers.get_all(name, []) == [value]
@@ -81,7 +89,7 @@ def grant(headers, policy, identify):
             or "Tailscale-Funnel-Request" in headers or "Authorization" in headers
             or ("Origin" in headers and not one("Origin", "https://" + host))
             or "Transfer-Encoding" in headers
-            or ("Content-Length" in headers and not one("Content-Length", "0"))):
+            or (("Content-Length" in headers or body_size) and not one("Content-Length", str(body_size)))):
         return None
     sources = headers.get_all("X-Forwarded-For", [])
     if len(sources) != 1 or "%" in sources[0]:
@@ -165,10 +173,11 @@ class Viewer(BaseHTTPRequestHandler):
     def respond(self, code, data=b"", mime="text/plain"):
         self.send_response_only(code)
         self.send_header("Date", self.date_time_string())
-        self.send_header("Content-Type", mime if mime == "image/jpeg" else mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Referrer-Policy", "no-referrer")
+        phone_page = mime == "text/html" and PHONE_HEAD in data
+        self.send_header("Referrer-Policy", "same-origin" if phone_page else "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Frame-Options", "DENY")
@@ -181,17 +190,49 @@ class Viewer(BaseHTTPRequestHandler):
         self.respond(code)
 
     def do_POST(self):
-        # Drain small rejected bodies before closing on Windows.
+        # Only the opted-in phone may manage its own notification destination.
+        # No POST, subscription or browser-controlled URL goes to the hub.
         size = self.headers.get("Content-Length", "")
-        if re.fullmatch(r"[0-9]{1,5}", size) and int(size) <= 16384:
-            self.rfile.read(int(size))
-        self.respond(405)
+        valid = re.fullmatch(r"[1-9][0-9]{0,4}", size) and int(size) <= 8192
+        body = self.rfile.read(int(size)) if valid else b""
+        if self.path != "/api/notice" or not getattr(self.server, "notice", None):
+            return self.respond(405)
+        if not valid or len(body) != int(size) or self.headers.get_all("Content-Type") != ["application/json"]:
+            return self.respond(400)
+        self.notice_status(body)
+
+    def notice_status(self, body=None):
+        try:
+            notice = getattr(self.server, "notice", None)
+            if not notice or not serve_peer(self.connection):
+                return self.respond(403)
+            policy = read(self.server.policy)
+            device = grant(self.headers, policy, whois, body_size=len(body or b""))
+            if (not device or not notice.approved(policy, device["id"])
+                    or self.headers.get_all("X-Guardian-Viewer") != ["1"]
+                    or self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) != ["same-origin"]
+                    or (body and self.headers.get_all("Origin") != ["https://" + policy["host"]])):
+                return self.respond(403)
+            change = json.loads(body) if body else None
+            if body and not isinstance(change, dict):
+                return self.respond(400)
+            result = notice.status(device["id"], change)
+            if result is None:
+                return self.respond(403)
+            self.respond(200, json.dumps(result).encode(), JSON)
+        except (ValueError, RecursionError):
+            self.respond(400)
+        except (OSError, KeyError, TypeError, AttributeError, psutil.Error, subprocess.SubprocessError):
+            self.respond(503)
 
     def do_GET(self):
+        if self.path == "/api/notice":
+            return self.notice_status()
         try:
             if not serve_peer(self.connection):
                 return self.respond(403)
-            device = grant(self.headers, read(self.server.policy), whois)
+            policy = read(self.server.policy)
+            device = grant(self.headers, policy, whois)
             if device is None:
                 return self.respond(403, b"Access requires an approved Tailscale device.")
             images = device.get("images") is True
@@ -199,7 +240,14 @@ class Viewer(BaseHTTPRequestHandler):
             if mime is None:
                 return self.respond(404)
             if self.path in STATIC:
-                return self.respond(200, self.server.files[self.path], mime)
+                content = self.server.files[self.path]
+                if self.path == "/" and getattr(self.server, "notice", None):
+                    try:
+                        if self.server.notice.approved(policy, device["id"]):
+                            content = content.replace(b"</head>", PHONE_HEAD + b"</head>")
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass  # An unreadable notice policy must not interrupt viewing.
+                return self.respond(200, content, mime)
             if (self.headers.get_all("X-Guardian-Viewer", []) != ["1"] or
                     self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) != ["same-origin"]):
                 return self.respond(403)
@@ -248,8 +296,23 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("policy", "key", "worker"):
         parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--morning-notices", type=Path, help="approved private iPhone notice directory")
     args = parser.parse_args()
-    if os.name != "nt" or not all(p.is_absolute() for p in vars(args).values()):
+    if os.name != "nt" or not all(p.is_absolute() for p in vars(args).values() if p):
         parser.error("Use Windows and absolute private file paths.")
     with Server(args.policy, args.key, args.worker) as viewer:
-        viewer.serve_forever()
+        stop = threading.Event()
+        if args.morning_notices:
+            sys.path.insert(0, str(WEB.parent))
+            from morning_notice import MorningNotice
+
+            def available(day):
+                status, text = fetch("/api/mornings/" + day + ".txt", "text/plain", False, args.key, args.worker)
+                return status == 200 and text.startswith(b"AmbientGuardian | Overnight activity\n")
+
+            viewer.notice = MorningNotice(args.morning_notices, args.policy, whois, available)
+            threading.Thread(target=viewer.notice.run, args=(stop,), daemon=True).start()
+        try:
+            viewer.serve_forever()
+        finally:
+            stop.set()

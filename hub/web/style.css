@@ -101,6 +101,11 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #morning-status { font-weight: 600; }
 #morning-text { white-space: pre-wrap; overflow-wrap: anywhere; background: white; padding: 1rem;
   font: 1rem/1.55 ui-monospace, Consolas, monospace; border-radius: .4rem; }
+#morning-notices { margin-top: .85rem; border: 1px solid var(--line); border-radius: .55rem; padding: 1rem 1.15rem; background: white; }
+#notice-heading { font-size: 1.1rem; margin-bottom: .25rem; }
+#notice-status { color: #10483c; font-weight: 600; margin-top: .5rem; }
+#notice-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+#notice-actions button { margin-top: .7rem; }
 #passage { background: white; border: 1px solid var(--line); border-radius: .7rem;
   overflow-wrap: anywhere; padding: clamp(.9rem, 3vw, 1.65rem); margin-top: 1.1rem; }
 #passage h2 { font-size: 1.35rem; }

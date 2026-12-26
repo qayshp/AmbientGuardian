@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "AmbientGuardian",
+  "short_name": "AmbientGuardian",
+  "start_url": "/#overnight",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f8f5",
+  "theme_color": "#075e57",
+  "icons": [{"src": "/icon.png", "type": "image/png", "sizes": "180x180"}]
+}

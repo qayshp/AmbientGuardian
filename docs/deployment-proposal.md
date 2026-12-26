@@ -44,7 +44,7 @@ flowchart TB
     R -.->|"Published Home APK"| U
 ```
 
-This diagram includes future functions. The [current path](architecture.md#running-pilot) already saves [local morning reports](../hub/README.md#automatic-morning-reports). It has no non-imaging adapter, continuous coverage archive, automatic deployments or external delivery. A hub can sample newest frames or ingest compact results from capable sources. A viewer needs no camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
+This diagram includes future functions. The [current path](architecture.md#running-pilot) already saves [local morning reports](../hub/README.md#automatic-morning-reports). It has no non-imaging adapter, continuous coverage archive, automatic deployments or external delivery of reports. The optional viewer can send a [generic report link](../hub/README.md#iphone-morning-reminder). A hub can sample newest frames or ingest compact results from capable sources. A viewer needs no camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
 
 Keep Day Clock installed and preserve its data, launcher and startup configuration. Leave the existing pilot in place during validation. Installing software, granting special access, changing network policies and starting a live session are separate operator decisions.
 
@@ -84,7 +84,7 @@ Tailscale can [maintain existing connections during coordination outages](https:
 
 ### Notices and remote review
 
-The pilot sends no external alerts. [NT-05](AmbientGuardian-Product-Handoff.md#who-gets-what) calls for remote notices without requiring a viewer VPN. Begin with silent rules and a simulated destination. Require an explicit [policy and access review](privacy.md#future-access-and-retention) before external delivery. Remote evidence and dashboard grants are separate, later work.
+Only the generic morning link has a delivery path. [NT-05](AmbientGuardian-Product-Handoff.md#who-gets-what) calls for remote notices without requiring a viewer VPN. Begin with silent rules and a simulated destination. Require an explicit [policy and access review](privacy.md#future-access-and-retention) before any additional delivery. Viewing reports and stills over Tailscale requires separate grants.
 
 ### Dashboard and permissions
 
@@ -204,4 +204,4 @@ Start with public fixtures, then use separately agreed, attended live windows un
 - **Capacity.** Record capture rate separately from sampling rate, age basis, request and inference latency, dashboard response, CPU, memory, thermal behavior and storage growth. Measure the impact of a slow peer. Use public fixtures to test 15-day expiry and eviction without waiting for real household history.
 - **Decision.** If the selected host falls behind, compare staggering requests and local inference triggered by fresh frame publication. Compare the same inputs and deadlines. Shift work only when the alternative improves measured freshness without degrading the clocks. If storage alone fails, adjust still size or frequency with agreement before moving the archive.
 
-This trial evaluates deployment reliability. [Room transitions, prolonged stillness, possible floor-level posture and caregiver notifications](roadmap.md) require separate validation. Keep audio, facial identification, continuous recording, cloud inference and automatic external alerts out of this pilot.
+This trial evaluates deployment reliability. [Room transitions, prolonged stillness, possible floor-level posture and caregiver notifications](roadmap.md) require separate validation. Keep audio, facial identification, continuous recording, cloud inference and activity-triggered external alerts out of this trial.

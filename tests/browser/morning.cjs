@@ -5,12 +5,66 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
+// Exercise Chrome's real fetch headers with a simulated iPhone and a local
+// response for every notice request. No push service or permission dialog.
+async function checkNotices(page, base) {
+  const endpoint = "https://push.invalid/example";
+  const posts = [];
+  const state = {public_key: Buffer.alloc(65, 4).toString("base64url"), active: false};
+  await page.evaluate(endpoint => {
+    Object.defineProperty(navigator, "standalone", {value: true});
+    Object.defineProperty(Notification, "permission", {value: "granted"});
+    let current = null;
+    window.pushManager = {
+      getSubscription: async () => current,
+      subscribe: async options => {
+        if (!navigator.userActivation.isActive || !options.userVisibleOnly ||
+            options.applicationServerKey.length !== 65) throw new Error();
+        current = {endpoint, toJSON: () => ({endpoint}), unsubscribe: async () => { current = null; }};
+        return current;
+      }
+    };
+  }, endpoint);
+  await page.route(base + "notices.js", route => route.fulfill({
+    path: path.resolve(__dirname, "../../hub/web/notices.js"), contentType: "text/javascript"
+  }));
+  await page.route(base + "api/notice", route => {
+    const request = route.request();
+    const headers = request.headers();
+    if (headers["x-guardian-viewer"] !== "1" || headers.authorization) return route.abort();
+    if (request.method() === "POST") {
+      const body = request.postDataJSON();
+      posts.push({origin: headers.origin, body});
+      state.active = !!body.subscription;
+      state.subscription_id = crypto.createHash("sha256").update(endpoint).digest("hex");
+    }
+    return route.fulfill({json: state});
+  });
+  await page.addScriptTag({url: base + "notices.js"});
+  const enable = page.locator("#notice-enable");
+  await enable.waitFor();
+  assert.deepEqual(posts, []);
+  await enable.click();
+  await page.locator("#notice-disable").waitFor();
+  const origin = new URL(base).origin;
+  assert.deepEqual(posts, [{origin, body: {subscription: {endpoint}}}]);
+  state.subscription_id = "0".repeat(64);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.locator("#notice-status").filter({hasText: "Another setup"}).waitFor();
+  await page.locator("#notice-disable").click();
+  await enable.waitFor();
+  assert.deepEqual(posts.slice(1), [{origin, body: {subscription: null}}]);
+  assert.equal(await page.evaluate(() => window.pushManager.getSubscription()), null);
+  console.log("PASS explicit iPhone enrollment, same-origin POSTs, installation mismatch and opt-out");
+}
+
 // Simulate only the transport over the existing disposable dashboard. The
 // gateway's allowlist and application routes have separate Python tests.
-async function checkReadOnly(browser, base, token, ending, digest) {
+async function checkReadOnly(browser, base, token, ending, digest, earlier) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
-  let denied = false, unexpected = 0;
+  let denied = false, unexpected = 0, withhold = false;
+  const reads = [];
   await page.route("**/*", async route => {
     const request = route.request();
     const headers = request.headers();
@@ -22,32 +76,75 @@ async function checkReadOnly(browser, base, token, ending, digest) {
       return route.abort();
     }
     if (api && denied) return route.fulfill({status: 403, body: ""});
-    if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token}});
+    if (api) {
+      const paired = {...headers, authorization: "Bearer " + token};
+      if (request.url().startsWith(base + "api/mornings/")) reads.push(request.url().slice(base.length));
+      if (request.url().startsWith(base + "api/overnight?")) unexpected++;
+      if (withhold && request.url() === base + "api/state") {
+        const response = await route.fetch({headers: paired});
+        const json = await response.json();
+        json.morning_reports.mornings = json.morning_reports.mornings.filter(date => date !== earlier);
+        return route.fulfill({response, json});
+      }
+      return route.continue({headers: paired});
+    }
     if (request.resourceType() !== "document") return route.continue();
     const response = await route.fetch();
     const body = (await response.text()).replace('<html lang="en">', '<html lang="en" data-tailnet-viewer>');
-    await route.fulfill({response, body});
+    // Match the approved phone page's referrer policy.
+    await route.fulfill({response, body, headers: {...response.headers(), "referrer-policy": "same-origin"}});
   });
-  await page.goto(base + "#overnight");
+  await page.goto(base + "#morning=" + ending);
   await page.locator("#viewer-mode").waitFor();
-  await page.locator("#morning-date").selectOption(ending);
-  await page.locator("#morning-read").click();
   await page.locator("#morning-copy").waitFor();
   assert.equal(crypto.createHash("sha256").update(await page.locator("#morning-text").textContent()).digest("hex"), digest);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.waitForResponse(base + "api/state");
+  assert.deepEqual(reads, ["api/mornings/" + ending + ".txt"]);
+  await page.locator("#morning-date").selectOption(earlier);
+  await page.waitForURL(base + "#morning=" + earlier);
+  await page.locator("#morning-copy").waitFor();
+  assert.match(await page.locator("#morning-text").textContent(), /2 possible trips/);
+  withhold = true;
+  await page.locator("#morning-feedback").filter({hasText: "No saved report for " + earlier}).waitFor();
+  assert.equal(await page.locator("#morning-text").textContent(), "");
+  assert.equal(await page.locator("#morning-date").inputValue(), "");
+  withhold = false;
+  await page.locator("#morning-copy").waitFor();
+  assert.match(await page.locator("#morning-text").textContent(), /2 possible trips/);
+  await page.goto(base + "#morning=2030-02-30");
+  await page.locator("#morning-feedback").filter({hasText: "invalid date"}).waitFor();
+  assert.equal(await page.locator("#morning-text").textContent(), "");
+  assert.equal(await page.locator("#morning-date").inputValue(), "");
+  assert.deepEqual(reads.slice(1), Array(2).fill("api/mornings/" + earlier + ".txt"));
+  await page.goto(base + "#morning=" + ending);
+  await page.locator("#morning-copy").waitFor();
   denied = true;
   await page.locator("#viewer-retry").waitFor();
   assert.equal(await page.locator("#morning-text").textContent(), "");
   assert.equal(await page.locator("#key:visible, #lock:visible, #settings-open:visible").count(), 0);
   denied = false;
   await page.locator("#viewer-retry").click();
-  await page.locator("#morning-read").waitFor();
+  await page.locator("#morning-copy").waitFor();
+  assert.equal(await page.locator("#morning-date").inputValue(), ending);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {configurable: true, value: true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  assert.equal(await page.locator("#morning-text").textContent(), "");
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.locator("#morning-copy").waitFor();
+  assert.equal(await page.locator("#morning-date").inputValue(), ending);
+  await checkNotices(page, base);
   await page.evaluate(() => { location.hash = "settings"; });
   await page.locator("#overview").waitFor();
   assert.equal(await page.locator("#settings:visible, #settings-open:visible").count(), 0);
   assert.equal(unexpected, 0);
   await page.close();
-  console.log("PASS read-only morning, access withdrawal, retry and settings suppression");
+  console.log("PASS dated read-only links, missing and invalid mornings, access withdrawal, retry and settings suppression");
 }
 
 async function check() {
@@ -69,9 +166,13 @@ async function check() {
       if (!r.url().startsWith(base) || r.url().endsWith("/image")) errors.push("unexpected request");
     });
     const $ = selector => page.locator(selector);
-    await page.goto(base + "#overnight");
+    await page.goto(base + "#morning=" + starting);
     await $("#key").fill(token);
     await $("#unlock-form button").click();
+    await $("#morning-copy").waitFor();
+    assert.match(await $("#morning-text").textContent(), /2 possible trips/);
+    await $('a[href="#overnight"]').click();
+    await $("#night-form").waitFor();
     await $("#morning-save").waitFor();
     assert.equal(page.url(), base + "#overnight");
     assert.equal(await page.title(), "Overnight activity · AmbientGuardian");
@@ -174,7 +275,7 @@ async function check() {
     }
     assert.deepEqual(errors, []);
     console.log("PASS paired text, passage pairs, preview, saved bytes, filters, groups, paging, layout, lock and console");
-    await checkReadOnly(browser, base, token, ending, digest);
+    await checkReadOnly(browser, base, token, ending, digest, starting);
   } finally {
     await browser.close();
   }

@@ -6,7 +6,7 @@ AmbientGuardian has two independent goals. **A person living with dementia can g
 
 The current pilot uses Android clocks and a computer for local detection and the dashboard. [Overnight activity](hub/README.md#overnight-activity) shows saved person detections, motion and light changes by room or time. [Optional text reports](hub/README.md#automatic-morning-reports) save completed nights without a morning sign-in. [Sample gaps](docs/coverage.md#source-interruptions) describe this session only. With a verified room layout the [experimental passage review](hub/README.md#experimental-passage-review) pairs sightings and sums the gaps between them. Actual trips, time away and historical coverage remain unknown. A reused computer or the Portal Go could host the longer-term household timeline. [Product goals and worked night](docs/AmbientGuardian-Product-Handoff.md#4-a-worked-night) · [Ready assignments and research](docs/tasks.md)
 
-The pilot keeps camera controls and Stop local. No cloud inference, audio, biometric identification, continuous recording, public camera feeds or automatic external alerts. Remote caregiver notices are a future goal with separate consent and policy requirements. [Privacy and data handling](docs/privacy.md)
+The pilot keeps camera controls and Stop local. No cloud inference, audio, biometric identification, continuous recording, public camera feeds or event alerts. The optional Windows viewer can send one enrolled iPhone a [daily reminder linking to the saved report](hub/README.md#iphone-morning-reminder). Reading it requires private Tailscale access. [Privacy and data handling](docs/privacy.md)
 
 ## What exists today
 
@@ -18,7 +18,7 @@ From **Room overview**, open **Event timeline** to see events from all rooms tog
 
 ![Public fixture rehearsal. Both cameras detect a person, so current location is unknown and the dashboard keeps the previous Room A sighting.](docs/room-dashboard-fixture.png)
 
-Motion or a brighter view can appear on the timeline even when the person detector sees no one. Only fresh person detections contribute to the room estimate. Entry and exit direction, person-specific stillness, live floor-level recognition and caregiver notifications remain project goals. The pose prototype classifies selected still photos on a computer. The care use case remains a supervised feasibility study. [Observation protocol](protocol/) · [Pose experiment](experiments/pose/)
+Motion or a brighter view can appear on the timeline even when the person detector sees no one. Only fresh person detections contribute to the room estimate. Entry and exit direction, person-specific stillness, live floor-level recognition and event-triggered caregiver notifications remain project goals. The pose prototype classifies selected still photos on a computer. The care use case remains a supervised feasibility study. [Observation protocol](protocol/) · [Pose experiment](experiments/pose/)
 
 ## Current evidence
 
