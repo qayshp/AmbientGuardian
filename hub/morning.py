@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta, timezone
 import unicodedata
 
 from .history import millis
+from .passage import text_lines
 
 DAY = timedelta(days=1)
 
@@ -79,6 +80,8 @@ def render(report, start_ms, end_ms, zone=None):
     ]
     if report["history"]["status"] != "ok":
         lines.append("Storage reported a problem. Some records may be missing.")
+    if "passage_review" in report:
+        lines.extend(["", *text_lines(report["passage_review"])])
     if not rows:
         lines.append("No records were available for this window. Activity is unknown.")
         return "\n".join(lines) + "\n"

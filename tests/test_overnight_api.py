@@ -12,14 +12,15 @@ from unittest.mock import patch
 from hub.dashboard import Dashboard, DashboardServer
 from hub.events import Event, TTL
 from hub.history import History, iso
+from hub.passage import Route
 
 
 class OvernightApiTests(unittest.TestCase):
-    def start(self, *, persistent=True):
+    def start(self, *, persistent=True, route=None):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "private"
         self.dashboard = Dashboard([("a", "http://127.0.0.1:1/v1/frame", "fixture-secret")],
                                    root / "settings.json", not persistent,
-                                   history_path=root / "events.sqlite3" if persistent else None)
+                                   history_path=root / "events.sqlite3" if persistent else None, morning_route=route)
         self.addCleanup(self.dashboard.state.close)
         self.timeline = self.dashboard.state._timeline
         self.server = self.enterContext(DashboardServer(0, self.dashboard, "k" * 40))
@@ -58,6 +59,7 @@ class OvernightApiTests(unittest.TestCase):
         self.get(valid, 401, paired=False)
         self.get(valid, 403, origin="http://foreign.example")
         report = self.get(valid)
+        self.assertNotIn("passage_review", report)
         self.assertEqual(report["events"], [])
         self.assertEqual(report["coverage"], "Coverage unknown")
         for query in ("", "start=1", "end=2", "start=1&end=1", "start=3&end=2", "start=0&end=1",
@@ -65,6 +67,29 @@ class OvernightApiTests(unittest.TestCase):
                       "start=1&start=2", "start=1&end=2&start=1", "start=1&end=2&group=sightings"):
             with self.subTest(query=query):
                 self.get(query, 400)
+
+    def test_paired_route_review_follows_room_rename_and_move_with_no_image_access(self):
+        self.start(route=Route("origin", "Room A", 0))
+        for seq, (kind, offset) in enumerate([("view_brighter", 0), ("person_detected", 20),
+                                             ("person_detected", 300), ("view_darker", 315)]):
+            self.add(seq, self.base + offset*1000, kind=kind)
+        query = f"start={self.base}&end={self.base + 400000}"
+        self.get(query, 401, paired=False)
+        sources = [dict(id="a", label="Mobile", room="elsewhere", enabled=True, event_images=False)]
+        self.dashboard.set_settings(dict(sources=sources, rooms={"origin": "Den", "Room A": "East corridor",
+                                                                 "elsewhere": "Other"}))
+        db = self.timeline.archive.db
+        db.set_authorizer(lambda op, table, *_: sqlite3.SQLITE_DENY if table == "images" else sqlite3.SQLITE_OK)
+        result = self.get(query)
+        story = result["passage_review"]
+        self.assertEqual(story["headline"], "1 possible trip")
+        self.assertIn("East corridor", story["entries"][0]["title"])
+        self.assertNotIn("Mobile", json.dumps(story))
+        self.assertIn("Den", story["away"])
+        self.assertEqual(len(result["events"]), 4)
+        self.dashboard.set_settings(dict(sources=sources, merge_room={"from": "Room A", "into": "origin"}))
+        self.assertIn("Check the two rooms", self.get(query)["passage_review"]["reason"])
+        self.assertEqual(self.get(query)["events"][0]["room"], "Room A")
 
     def test_archive_and_pending_rows_are_ungrouped_half_open_and_metadata_only(self):
         self.start()

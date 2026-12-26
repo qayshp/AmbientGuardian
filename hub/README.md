@@ -68,6 +68,20 @@ Under **Group records**, switch from rooms to local clock hours or to records ne
 
 The report is an on-demand snapshot through the displayed update time. Select **Show report** again to refresh it. It reads [retained metadata](../protocol/README.md#dashboard-history) without requesting stills or storing another report. A session-only demo has a short history. Storage limits and the rolling retention cutoff apply. **Coverage unknown** means the archive has no reliable intervals of usable observation. An empty report cannot establish inactivity. There is no scheduled delivery.
 
+### Experimental passage review
+
+Use only when an operator has verified that entering or leaving the selected room requires crossing a particular shared passage. Keep the configuration in a private file outside the repository. The two values are **room IDs** from the dashboard settings, never device IDs or inferred from names. Use the first verified time for this layout with an explicit UTC offset. For example, a synthetic layout could use
+
+```json
+{"origin":"room-a","passage":"room-b","since":"2030-05-01T18:00:00+00:00"}
+```
+
+Add `--morning-route /absolute/private/route.json` to the dashboard command with persistent history, or pass `morning_route=Route.load(path)` from [hub.passage](passage.py) in an authorized host. Off by default. This option reviews metadata and cannot enable a camera. Enable [automatic reports](#automatic-morning-reports) independently to include it in **new** snapshots. Existing saved files are immutable. Remove the option to stop generating new reviews. Historical downloads remain private through normal rotation.
+
+Review a completed window under **Overnight activity**. Observed room times come first. Possible trips count [pairs of sightings](../docs/coverage.md#passage-pairs) that fit one experimental rule. The subtotal measures gaps between observations. **Total time away remains unknown.** A longer stay in another room, two people or a missed crossing can change the interpretation. Check the individual events below. Signal filters never change the review.
+
+Renames follow current labels. Moving a camera leaves past events in the original room. Merges use the retained room ID. If a layout changes, stop using the old route and verify both rooms and a new start time before opting in again. A window starting before that time, a missing room, merged endpoints or degraded history withholds an estimate.
+
 ### Automatic morning reports
 
 Opt in by adding `--morning-reports` to a dashboard with persistent history, or by passing `morning_reports=True` to `Dashboard` in a supervised host. Off by default. The running dashboard checks every 30 seconds. No browser, separate scheduler, mail account or Internet connection is needed. Keep the host clock and time zone correct.
