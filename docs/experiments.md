@@ -2,9 +2,19 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Estimated routine
+
+**Implementation.** The Windows pilot runs [6005b28](https://github.com/qayshp/AmbientGuardian/commit/6005b28). A fixed 07:00 boundary can split a period already in progress. The [new rules](coverage.md#estimating-routine-changes) join movement across both reporting boundaries for this estimate while preserving the separate first motion since 07:00. They identify changes in household activity. There is no evidence of who moved or whether someone was asleep.
+
+**Offline and replay checks.** Windows passed 206 tests with optional dependencies and [Windows and Linux CI passed](https://github.com/qayshp/AmbientGuardian/actions/runs/52001882513). Synthetic checks covered clock changes, short excursions, same-room evidence, an unbounded gap, sparse readings versus loss and fallback when the additional evening window is unavailable. Phone-width tests also caught and corrected insufficient contrast in expanded weekly rows. Replayed the retained history without requesting images or changing reports. Varying the required lull from 60 minutes to 45 and 75 minutes changed which estimates were available. Timings remain experimental without independent observations.
+
+**Deployment.** The target checked 235 packaged files and passed four isolated launcher tests and 55 selected host tests. Four cases skipped on the target passed on the development computer. The staged comparison matched the development replay across all seven rows. Preserved the existing supervisor, source settings, archive, notification enrollment and schedule. Backups cover the three launcher files and two viewer assets. One worker started on the first supervised attempt. Verified advancing scene and person checks on all three sources, healthy writes, sleep hold, unchanged saved report bytes and authenticated access. On private HTTPS the selected estimates, reasons and weekly rows matched the replay. Phone-sized Chrome opened an older report and restored the selected week on Back.
+
+**Next check.** Verify the next unattended notification on the enrolled phone. Check the difference between the estimated start and first motion after 07:00, including any unknowns. Before changing thresholds, compare with independently noted routine changes. Keep household observations and captures out of the repository.
+
 ## December 26, 2026 · Seven-night comparison
 
-The Windows hub and private viewer now run [848c024](https://github.com/qayshp/AmbientGuardian/commit/848c024). The [comparison](../hub/README.md#last-7-nights) keeps calendar dates visible even without records. Otherwise gaps in monitoring could look like fewer movement periods or earlier activity. The reference median is descriptive only. The [comparison rules](coverage.md#comparing-nights) separate missing data, movement, morning activity and saved passage decisions.
+The Windows hub and private viewer previously ran [848c024](https://github.com/qayshp/AmbientGuardian/commit/848c024). The [comparison](../hub/README.md#last-7-nights) keeps calendar dates visible even without records. Otherwise gaps in monitoring could look like fewer movement periods or earlier activity. The reference median is descriptive only. The [comparison rules](coverage.md#comparing-nights) separate missing data, movement, morning activity and saved passage decisions.
 
 **Offline checks.** Windows passed 198 tests with the optional dependencies. [Windows and Linux CI](https://github.com/qayshp/AmbientGuardian/actions/runs/51993109094) passed. Synthetic browser checks covered missing dates, clock boundaries, expanded rows, links, malformed responses, lost access, downloads and narrow displays. The target verified 233 packaged files and passed four isolated launcher tests plus 48 selected host tests. Three Node.js tests skipped there passed on the development host.
 
