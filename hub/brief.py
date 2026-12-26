@@ -228,6 +228,9 @@ def _route_check(pair, hits, series, name):
     covered = sum(max(0, min(end, s.end) - max(start, s.start)) for s in series)
     if covered != end - start:
         return "unknown", f"Measurements in {name} do not span this pair."
+    if not any(start <= s.start and s.end <= end and s.person for s in series):
+        return "unknown", (f"The {name} checks were grouped too broadly. All usable results "
+                           "could have fallen outside these sightings. The route is unresolved.")
     return "match", (f"No person detection in {name} between the two closest sightings. "
                      "A missed check or a different route could look the same.")
 
@@ -379,9 +382,9 @@ def _review(night, route, rooms, aliases, other, zone):
             explanation += f"{other_name} also recorded a person during {portion}. "
         if unknown:
             explanation += f"Pairs without enough checks to compare · {unknown}. "
-        limits.append(f"The {destination} estimate needs check totals spanning each pair and no person "
-                      f"detection in {other_name} between sightings. A check may have succeeded outside "
-                      "that gap. A match does not establish a visit.")
+        limits.append(f"The {destination} estimate needs usable {other_name} checks spanning the "
+                      "pair, at least one measured block entirely between sightings and no person "
+                      "detection there during the gap. Even a match can miss a crossing.")
     if n:
         if n == 1:
             explanation += f"The closest sightings were {story['elapsed']} apart. "

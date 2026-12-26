@@ -147,8 +147,25 @@ class BriefTests(unittest.TestCase):
         self.assertIn("3 of 1,050 checks", note)
         self.assertIn("10:00:00 PM – 11:00:00 PM", note)
         self.assertIn("cannot pinpoint", note)
+        self.assertEqual(result.moments[0].outcome, "unknown")
         self.assertIn(note, html(result))
         self.assertIn(note, text(result))
+
+    def test_same_totals_without_a_full_check_block_do_not_support_a_destination(self):
+        fine = example(pairs=1)
+        series = [s for s in fine.checks if s.room == "c"]
+        coarse = Checks("c", A, B, sum(s.total for s in series), sum(s.person for s in series),
+                        sum(s.scene for s in series))
+        other = tuple(s for s in fine.checks if s.room != "c")
+        visible = brief(fine)
+        grouped = brief(replace(fine, checks=(*other, coarse)))
+        self.assertEqual(visible.quality, grouped.quality)
+        self.assertEqual(visible.counts, (2, 1, 1))
+        self.assertEqual(grouped.counts, (2, 1, None))
+        self.assertEqual(visible.moments[0].times, grouped.moments[0].times)
+        for content in (text(grouped), html(grouped)):
+            self.assertIn("grouped too broadly", content)
+            self.assertNotIn("possible patio trip", content.lower())
 
     def test_only_intervals_wholly_inside_a_pair_contribute_to_its_lower_bound(self):
         def block(start, end, usable):

@@ -42,9 +42,10 @@ def example(day=MORNING, *, pairs=2, readings=True):
                   history=dict(persistent=True, status="ok", retention_days=15))
     checks = ()
     if readings:
+        # A fixed two-minute grid independent of the scripted crossings.
         checks = (Checks("a", start, end, 16200, 16200, 16200),
                   Checks("b", start, end, 16200, 16190, 16195),
-                  Checks("c", start, end, 16200, 15900, 16200))
+                  *(Checks("c", t, t + 120_000, 60, 59, 60) for t in range(start, end, 120_000)))
     return Night(day, report, checks)
 
 
