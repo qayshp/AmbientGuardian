@@ -5,6 +5,54 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
+async function checkCleared(page) {
+  for (const id of ["morning-text", "morning-briefing"]) {
+    assert.equal(await page.locator("#" + id).textContent(), "");
+  }
+}
+
+async function checkDownload(page, ending, digest) {
+  const [file] = await Promise.all([page.waitForEvent("download"), page.locator("#morning-save").click()]);
+  assert.equal(file.suggestedFilename(), "overnight-" + ending + ".txt");
+  const bytes = fs.readFileSync(await file.path());
+  assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), digest);
+  assert.match(bytes.toString(), /126 records/);
+  assert.match(bytes.toString(), /Coverage unknown/);
+}
+
+async function checkBriefing(page) {
+  const briefing = page.locator("#morning-briefing");
+  await briefing.waitFor();
+  const visible = (await briefing.innerText()).replace(/\s+/g, " ");
+  assert.match(visible, /coverage/i);
+  assert.match(visible, /Study.*10:00(?::15)? PM.*2 possible trips/i);
+  assert.match(visible, /9 min 40 sec/);
+  assert.doesNotMatch(visible, /bathroom/i);
+  assert.equal(await briefing.locator(".brief-room").count(), 3);
+  assert(await briefing.locator(".brief-group").count() > 0);
+  if (process.env.AG_QA_DIR) {
+    await page.screenshot({path: path.join(process.env.AG_QA_DIR, "briefing-top.png")});
+  }
+  const pairs = briefing.locator("details.brief-pair");
+  assert.equal(await pairs.count(), 2);
+  const first = pairs.first();
+  if (!(await first.evaluate(el => el.open))) await first.locator("summary").click();
+  assert.match(await first.innerText(), /Front room also recorded 1 person detection/);
+  assert.match(await first.innerText(), /4 min 50 sec/);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await briefing.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.AG_QA_DIR) {
+      await briefing.screenshot({path: path.join(process.env.AG_QA_DIR, "briefing-" + width + ".png")});
+    }
+  }
+  const original = page.locator("details#morning-original");
+  assert(await original.locator("#morning-text").isHidden());
+  await original.locator("summary").click();
+  assert.match(await original.locator("#morning-text").innerText(), /2 possible trips/);
+}
+
 // Exercise Chrome's real fetch headers with a simulated iPhone and a local
 // response for every notice request. No push service or permission dialog.
 async function checkNotices(page, base) {
@@ -98,30 +146,39 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier) {
   await page.locator("#viewer-mode").waitFor();
   await page.locator("#morning-copy").waitFor();
   assert.equal(crypto.createHash("sha256").update(await page.locator("#morning-text").textContent()).digest("hex"), digest);
+  await page.locator("#morning-briefing").waitFor();
+  assert.match(await page.locator("#morning-briefing").innerText(), /\b126\b/);
+  assert.equal(await page.locator(".brief-group").count(), 1);
+  await page.locator("#morning-briefing select").selectOption("2");
+  assert.equal(await page.locator(".brief-group").count(), 8);
+  await page.getByRole("button", {name: "Show more activity"}).click();
+  assert.equal(await page.locator(".brief-group").count(), 16);
+  await page.locator("#morning-briefing select").selectOption("5");
+  assert.equal(await page.locator(".brief-group").count(), 1);
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.waitForResponse(base + "api/state");
   assert.deepEqual(reads, ["api/mornings/" + ending + ".txt"]);
   await page.locator("#morning-date").selectOption(earlier);
   await page.waitForURL(base + "#morning=" + earlier);
   await page.locator("#morning-copy").waitFor();
-  assert.match(await page.locator("#morning-text").textContent(), /2 possible trips/);
+  await checkBriefing(page);
   withhold = true;
   await page.locator("#morning-feedback").filter({hasText: "No saved report for " + earlier}).waitFor();
-  assert.equal(await page.locator("#morning-text").textContent(), "");
+  await checkCleared(page);
   assert.equal(await page.locator("#morning-date").inputValue(), "");
   withhold = false;
   await page.locator("#morning-copy").waitFor();
   assert.match(await page.locator("#morning-text").textContent(), /2 possible trips/);
   await page.goto(base + "#morning=2030-02-30");
   await page.locator("#morning-feedback").filter({hasText: "invalid date"}).waitFor();
-  assert.equal(await page.locator("#morning-text").textContent(), "");
+  await checkCleared(page);
   assert.equal(await page.locator("#morning-date").inputValue(), "");
   assert.deepEqual(reads.slice(1), Array(2).fill("api/mornings/" + earlier + ".txt"));
   await page.goto(base + "#morning=" + ending);
   await page.locator("#morning-copy").waitFor();
   denied = true;
   await page.locator("#viewer-retry").waitFor();
-  assert.equal(await page.locator("#morning-text").textContent(), "");
+  await checkCleared(page);
   assert.equal(await page.locator("#key:visible, #lock:visible, #settings-open:visible").count(), 0);
   denied = false;
   await page.locator("#viewer-retry").click();
@@ -131,16 +188,18 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier) {
     Object.defineProperty(document, "hidden", {configurable: true, value: true});
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  assert.equal(await page.locator("#morning-text").textContent(), "");
+  await checkCleared(page);
   await page.evaluate(() => {
     delete document.hidden;
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await page.locator("#morning-copy").waitFor();
   assert.equal(await page.locator("#morning-date").inputValue(), ending);
+  await checkDownload(page, ending, digest);
   await checkNotices(page, base);
   await page.evaluate(() => { location.hash = "settings"; });
   await page.locator("#overview").waitFor();
+  await checkCleared(page);
   assert.equal(await page.locator("#settings:visible, #settings-open:visible").count(), 0);
   assert.equal(unexpected, 0);
   await page.close();
@@ -171,8 +230,10 @@ async function check() {
     await $("#unlock-form button").click();
     await $("#morning-copy").waitFor();
     assert.match(await $("#morning-text").textContent(), /2 possible trips/);
+    assert(await $("#morning-briefing").isVisible());
     await $('a[href="#overnight"]').click();
     await $("#night-form").waitFor();
+    await checkCleared(page);
     await $("#morning-save").waitFor();
     assert.equal(page.url(), base + "#overnight");
     assert.equal(await page.title(), "Overnight activity · AmbientGuardian");
@@ -182,19 +243,36 @@ async function check() {
     await $("#morning-copy").waitFor();
     assert.match(await $("#morning-text").textContent(), /2 possible trips/);
     assert.equal(await $("#morning-read").getAttribute("aria-expanded"), "true");
+    const saved = await $("#morning-text").textContent();
     await $("#morning-close").click();
-    assert.equal(await $("#morning-text").textContent(), "");
+    await checkCleared(page);
+    // Earlier exports have the same tables but no passage analysis.
+    const oldCopy = saved.replace(/Passage review \|[\s\S]*?(?=Rooms with records)/, "");
+    await page.route(base + "api/mornings/" + starting + ".txt",
+      route => route.fulfill({contentType: "text/plain", body: oldCopy}), {times: 1});
+    await $("#morning-read").click();
+    await $("#morning-briefing").waitFor();
+    assert.match(await $("#morning-briefing").innerText(), /no passage review/i);
+    assert.equal(await $(".brief-pair").count(), 0);
+    assert.equal(await $(".brief-room").count(), 3);
+    assert.equal(await $("#morning-text").textContent(), oldCopy);
+    await $("#morning-close").click();
+    // Unrecognized snapshot text stays readable and is never interpreted as markup.
+    const legacy = "AmbientGuardian | Overnight activity\nEarlier format\n<b>Study</b>\n";
+    await page.route(base + "api/mornings/" + starting + ".txt",
+      route => route.fulfill({contentType: "text/plain", body: legacy}), {times: 1});
+    await $("#morning-read").click();
+    await $("#morning-text").waitFor();
+    assert.equal(await $("#morning-text").textContent(), legacy);
+    assert.equal(await $("#morning-text b").count(), 0);
+    assert.equal(await $(".brief-pair").count(), 0);
     await $("#morning-date").selectOption(ending);
+    await checkCleared(page);
     await $("#morning-read").click();
     await $("#morning-copy").waitFor();
     assert.equal(crypto.createHash("sha256").update(await $("#morning-text").textContent()).digest("hex"), digest);
     await $("#morning-read").click();
-    const [download] = await Promise.all([page.waitForEvent("download"), $("#morning-save").click()]);
-    assert.equal(download.suggestedFilename(), "overnight-" + ending + ".txt");
-    const bytes = fs.readFileSync(await download.path());
-    assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), digest);
-    assert.match(bytes.toString(), /126 records/);
-    assert.match(bytes.toString(), /Coverage unknown/);
+    await checkDownload(page, ending, digest);
     await $("#night-date").fill(starting);
     await $("#night-form button").click();
     await $("#night-rooms details").first().waitFor();
@@ -243,7 +321,7 @@ async function check() {
     await $("#morning-read").click();
     await $("#morning-copy").waitFor();
     await $("#morning-date").selectOption(starting);
-    assert.equal(await $("#morning-text").textContent(), "");
+    await checkCleared(page);
     await $('a[href="#overview"]').click();
     await $("#check-panel summary").waitFor();
     assert.equal(await $("#passage").textContent(), "");
@@ -270,11 +348,12 @@ async function check() {
     assert.equal(await $("#morning-date option").count(), 0);
     assert.equal(await $(".sample-gap, .sample-return").count(), 0);
     assert.equal(await $("#checks").innerText(), "");
-    for (const id of ["morning-status", "morning-feedback", "morning-text", "passage", "night-rooms", "night-counts"]) {
+    await checkCleared(page);
+    for (const id of ["morning-status", "morning-feedback", "passage", "night-rooms", "night-counts"]) {
       assert.equal(await $("#" + id).innerText(), "");
     }
     assert.deepEqual(errors, []);
-    console.log("PASS paired text, passage pairs, preview, saved bytes, filters, groups, paging, layout, lock and console");
+    console.log("PASS paired briefing, legacy text, passage pairs, saved bytes, filters, groups, paging, layout, lock and console");
     await checkReadOnly(browser, base, token, ending, digest, starting);
   } finally {
     await browser.close();

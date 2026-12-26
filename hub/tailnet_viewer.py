@@ -22,6 +22,8 @@ TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
 WEB = Path(__file__).resolve().parent / "web"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
+          "/snapshot.js": ("snapshot.js", "text/javascript"),
+          "/briefing.js": ("briefing.js", "text/javascript"),
           "/notices.js": ("notices.js", "text/javascript"),
           "/push-worker.js": ("push-worker.js", "text/javascript"),
           "/app.webmanifest": ("app.webmanifest", "application/manifest+json"),

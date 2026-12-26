@@ -6,6 +6,8 @@
   <meta name="color-scheme" content="light">
   <title>Room overview · AmbientGuardian</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/snapshot.js" defer></script>
+  <script src="/briefing.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -103,7 +105,11 @@
         <p class="sub" id="morning-status" role="status"></p>
         <p class="sub" id="morning-feedback" role="status"></p>
         <div id="morning-copy" hidden>
-          <pre id="morning-text"></pre>
+          <article id="morning-briefing" aria-label="Saved morning briefing" hidden></article>
+          <details id="morning-original">
+            <summary>Original report text</summary>
+            <pre id="morning-text" tabindex="0" aria-label="Original report text"></pre>
+          </details>
           <button id="morning-close" type="button">Close saved report</button>
         </div>
       </section>

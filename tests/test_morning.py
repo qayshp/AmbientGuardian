@@ -1,5 +1,9 @@
 """Synthetic examples only. Never read a paired household archive here."""
 from datetime import date, timezone
+import json
+from pathlib import Path
+import shutil
+import subprocess
 import unittest
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -63,3 +67,50 @@ class TextTests(unittest.TestCase):
         self.assertIn("01:00 -0800", text)
         self.assertIn("01:59:00 -0700 - 01:00:00 -0800", text)
         self.assertIn("Only person detections", text)
+
+
+@unittest.skipUnless(shutil.which("node"), "Install Node.js to check saved briefing compatibility")
+class BriefingTests(unittest.TestCase):
+    def parse(self, text, day=MORNING):
+        # Run the production browser parser on the real export format, offline.
+        source = Path(__file__).resolve().parents[1] / "hub" / "web" / "snapshot.js"
+        script = source.read_text(encoding="utf-8") + """
+const input = require("node:fs").readFileSync(0, "utf8");
+process.stdout.write(JSON.stringify(parseMorningSnapshot(input, process.argv[1])));
+"""
+        result = subprocess.run(["node", "-e", script, day.isoformat()], input=text.encode(),
+                                stdout=subprocess.PIPE, timeout=10, check=True)
+        return json.loads(result.stdout)
+
+    def test_pre_passage_snapshot_matches_and_malformed_copies_fall_back(self):
+        rows = [event(START + 180_000 * i) for i in range(3)]
+        text = render(report(rows), START, END, timezone.utc)
+        data = self.parse(text)
+        self.assertIsNone(data["passage"])
+        self.assertEqual(data["rooms"][0]["label"], "Hall Orders")
+        self.assertEqual([len(data[key]) for key in ("groups", "fineGroups")], [1, 3])
+        self.assertIsNone(self.parse(text.replace("3 records", "4 records")))
+        self.assertIsNone(self.parse(text, date(2026, 1, 5)))
+        self.assertIsNone(self.parse(text + "Unknown new section\n"))
+
+    def test_missing_coverage_and_no_activity_inferences(self):
+        empty = report([])
+        empty["history"]["status"] = "degraded"
+        empty["passage_review"] = {"reason": "No records. Trip count and time away are unknown."}
+        data = self.parse(render(empty, START, END, timezone.utc))
+        self.assertTrue(data["storageProblem"])
+        self.assertEqual(data["groups"], [])
+        self.assertEqual(data["passage"]["reason"], empty["passage_review"]["reason"])
+        self.assertFalse(data["passage"]["headline"])
+
+    def test_repeated_hour_keeps_offsets(self):
+        try:
+            zone = ZoneInfo("America/Los_Angeles")
+        except ZoneInfoNotFoundError:
+            self.skipTest("Pacific zone data not available")
+        day = date(2026, 11, 1)
+        start, end = window(day, zone)
+        repeat = start + 4 * 3_600_000
+        data = self.parse(render(report([event(repeat - 60_000), event(repeat)], end), start, end, zone), day)
+        self.assertEqual([hour["label"] for hour in data["hours"]], ["11-01 01:00 -0700", "11-01 01:00 -0800"])
+        self.assertEqual(data["groups"][0]["label"], "01:59:00 -0700 - 01:00:00 -0800")

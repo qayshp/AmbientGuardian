@@ -140,6 +140,8 @@ class TailnetViewerTest(unittest.TestCase):
                         client.close()
             try:
                 self.assertIn(b"data-tailnet-viewer", request("/", 200))
+                for path in ("/snapshot.js", "/briefing.js"):
+                    self.assertEqual(request(path, 200), server.files[path])
                 request("/api/settings", 405, "POST")
                 request("/api/session", 404)
                 request("/api/state", 403, fields={**HEADERS, "X-Guardian-Viewer": ""})

@@ -99,8 +99,68 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 #morning-date { min-height: 2.7rem; color: var(--teal); background: white; border: 1px solid #7c928a; border-radius: .4rem; padding: .45rem; }
 #morning-status:not(:empty), #morning-feedback:not(:empty) { margin-top: .5rem; }
 #morning-status { font-weight: 600; }
-#morning-text { white-space: pre-wrap; overflow-wrap: anywhere; background: white; padding: 1rem;
-  font: 1rem/1.55 ui-monospace, Consolas, monospace; border-radius: .4rem; }
+#morning-text { white-space: pre; overflow-x: auto; background: white; padding: 1rem;
+  font: .95rem/1.55 ui-monospace, Consolas, monospace; border-radius: .4rem; }
+#morning-original { padding-block: .85rem; }
+#morning-original summary { cursor: pointer; font-weight: 650; color: var(--teal); }
+#morning-close { margin-top: .4rem; }
+
+/* A dated link opens the saved copy directly. Keep its date and download
+   alongside the briefing even when the corresponding live history is gone. */
+#overnight.dated { max-width: 46rem; margin-inline: auto; }
+.dated #morning { padding: 0; background: transparent; margin-top: .85rem; }
+.dated .morning-row > div:first-child, .dated #morning-read[aria-expanded=true] { display: none; }
+.dated #morning-actions { width: 100%; display: flex; gap: .5rem; justify-content: flex-start; }
+.dated #morning-actions select { flex: 1 1 8rem; }
+.dated #morning-actions > * { min-width: 0; padding-inline: .6rem; }
+#morning-briefing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem;
+  overflow-wrap: anywhere; margin-block: .9rem .4rem; }
+.brief-period { display: flex; align-items: baseline; flex-wrap: wrap; gap: .1rem .5rem;
+  justify-content: space-between; color: #37584e; font-size: .94rem; }
+.brief-period strong { color: #10483c; font-size: 1.05rem; }
+.brief-caution { background: #fff1d2; border-left: .27rem solid #aa650a; border-radius: .3rem;
+  padding: .7rem 1rem; line-height: 1.42; color: #613906; font-size: .96rem; }
+.brief-caution strong { display: block; margin-bottom: .15rem; }
+.brief-caution p + strong { margin-top: .6rem; }
+.brief-section { background: white; border: 1px solid var(--line); border-radius: .8rem;
+  padding: clamp(1rem, 3vw, 1.6rem); }
+.brief-section h3 { margin: 0 0 .65rem; line-height: 1.2; font-size: 1.35rem; letter-spacing: -.035em; }
+.brief-section p + p { margin-top: .45rem; }
+.brief-note, .brief-section small { color: #435e56; font-size: .92rem; line-height: 1.45; }
+.brief-estimate { background: #10483c; color: white; margin-block: .9rem; border-radius: .6rem; padding: 1rem; }
+.brief-kicker { display: block; font-weight: 600; color: #c4ebe1; font-size: .88rem; }
+.brief-estimate strong { display: block; font-size: 1.6rem; margin: .2rem 0 .4rem;
+  line-height: 1.14; letter-spacing: -.03em; }
+.brief-estimate p + p { color: #e1f2ed; font-size: .94rem; }
+.brief-section details { border-top: 1px solid #d9e1dc; }
+.brief-section details:first-of-type { margin-top: .85rem; }
+.brief-section details:last-child:not([open]) { margin-bottom: -.65rem; }
+.brief-section details[open] { padding-bottom: .8rem; }
+.brief-section summary { list-style: none; display: flex; justify-content: space-between; align-items: center;
+  cursor: pointer; padding: .8rem .15rem .8rem 0; gap: .7rem; color: var(--teal); font-weight: 650;
+  line-height: 1.35; font-variant-numeric: tabular-nums; }
+.brief-section summary::-webkit-details-marker { display: none; }
+.brief-section summary::after { content: ""; width: .48rem; height: .48rem; flex: none;
+  border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-.1rem) rotate(45deg); }
+.brief-section details[open] > summary::after { transform: translateY(.1rem) rotate(225deg); }
+.brief-section summary span { min-width: 0; flex: 1; }
+.brief-section small { display: block; font-weight: 450; margin-top: .2rem; }
+.brief-section label { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin-bottom: .6rem; }
+.brief-section select { min-height: 2.65rem; border-radius: .4rem; padding: .4rem .5rem;
+  color: var(--teal); background: white; border: 1px solid var(--teal); }
+.brief-timeline + button { margin-top: 1rem; }
+.brief-group summary::before { content: ""; width: .52rem; height: .52rem; background: #187363;
+  border-radius: 50%; flex: none; align-self: flex-start; margin-top: .4rem; }
+.brief-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .75rem 0; }
+.brief-counts div { background: #eef5f2; color: #10483c; border-radius: .48rem; padding: .6rem .75rem;
+  display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.brief-counts dt { font-size: .9rem; line-height: 1.28; }
+.brief-counts dd { font-size: 1.55rem; font-weight: 650; line-height: 1.25; margin: 0 0 .2rem;
+  font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+details .brief-counts { display: block; margin: .2rem 0 0; }
+details .brief-counts div { flex-direction: row; justify-content: space-between; align-items: baseline;
+  margin-bottom: .15rem; padding-block: .38rem; gap: .6rem; }
+details .brief-counts dd { margin: 0; font-size: 1rem; }
 #morning-notices { margin-top: .85rem; border: 1px solid var(--line); border-radius: .55rem; padding: 1rem 1.15rem; background: white; }
 #notice-heading { font-size: 1.1rem; margin-bottom: .25rem; }
 #notice-status { color: #10483c; font-weight: 600; margin-top: .5rem; }
@@ -182,7 +242,14 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
   #morning-actions { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #morning-date { grid-column: 1 / -1; }
   #morning-actions button { font-size: .9rem; padding-inline: .25rem; line-height: 1.2; }
-  #morning-text { font: .95rem/1.5 "Segoe UI", Roboto, sans-serif; padding: .7rem; }
+  #morning-text { padding: .7rem; }
+  #morning { padding: .75rem; }
+  .dated #morning-actions > * { padding-inline: .38rem; font-size: 1rem; }
+  #morning-briefing { gap: .75rem; }
+  #overnight:not(.dated) .brief-section { padding: .85rem; }
+  .brief-counts div { padding-inline: .55rem; }
+  .brief-counts dt { font-size: .85rem; }
+  .brief-section summary { gap: .5rem; }
   #passage { font-size: .95rem; }
   #passage .passage-seen td, #passage .passage-seen th { padding: .5rem .32rem; font-size: .85rem; }
   #passage summary span { display: block; margin-left: 1.15rem; }

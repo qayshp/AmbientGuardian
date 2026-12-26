@@ -62,6 +62,8 @@ function ago(seconds) {
 function show(section) {
   if (section !== "timeline") closePreview();
   closeMorning();
+  el("overnight").classList.remove("dated");
+  text("night-title", "Overnight activity");
   if (linkedMorning) {
     linkedMorning = null;
     el("night-form").hidden = false;
@@ -90,6 +92,9 @@ function showRoute() {
     const valid = date && !date.startsWith("0000") && Number.isFinite(Date.parse(date)) &&
       new Date(date).toISOString().slice(0, 10) === date;
     linkedMorning = {date: valid ? date : "", opened: false};
+    el("overnight").classList.add("dated");
+    text("night-title", "Morning briefing");
+    document.title = "Morning briefing · AmbientGuardian";
     el("night-form").hidden = true;
   } else if (location.hash === "#overnight") {
     show("overnight");
@@ -615,6 +620,9 @@ el("night-form").addEventListener("submit", event => { event.preventDefault(); l
 let morningRequest = 0, linkedMorning = null;
 function closeMorning() {
   ++morningRequest;
+  el("morning-briefing").replaceChildren();
+  el("morning-briefing").hidden = true;
+  el("morning-original").open = false;
   text("morning-text", "");
   el("morning-copy").hidden = true;
   el("morning-read").setAttribute("aria-expanded", "false");
@@ -639,7 +647,9 @@ function renderMornings(lost) {
   if (available.join() !== Array.from(dates.options, o => o.value).join()) {
     if (!linkedMorning) closeMorning();
     const previous = linkedMorning?.date ?? (dates.selectedIndex > 0 ? dates.value : "");
-    dates.replaceChildren(...available.map(date => new Option(date, date)));
+    // The file date is a calendar label from the hub. Never shift it to the phone's time zone.
+    const format = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"});
+    dates.replaceChildren(...available.map(date => new Option(format.format(new Date(date)), date)));
     if (available.includes(previous)) dates.value = previous;
   }
   const missing = linkedMorning && (!linkedMorning.date || !available.includes(linkedMorning.date));
@@ -677,7 +687,7 @@ async function openMorning(preview) {
   const version = ++morningRequest;
   el("morning-read").disabled = true;
   el("morning-save").disabled = true;
-  text("morning-feedback", "Preparing text…");
+  text("morning-feedback", preview ? "Opening report…" : "Preparing text…");
   try {
     const data = await request("/api/mornings/" + date + ".txt", "GET", null, true);
     const copy = preview ? await data.text() : null;
@@ -688,11 +698,21 @@ async function openMorning(preview) {
     }
     if (preview) {
       text("morning-text", copy);
+      const brief = el("morning-briefing");
+      // Keep the exact text usable even with older exports or an unavailable script.
+      try {
+        const saved = parseMorningSnapshot(copy, date);
+        if (saved) brief.replaceChildren(morningBriefing(saved));
+      } catch {
+        brief.replaceChildren();
+      }
+      brief.hidden = !brief.childElementCount;
+      el("morning-original").open = brief.hidden;
       el("morning-copy").hidden = false;
       el("morning-read").setAttribute("aria-expanded", "true");
       text("morning-read", "Close report");
-      text("morning-feedback", "Saved copy for " + date + "." +
-        (linkedMorning ? "" : " The live review below may have newer information."));
+      text("morning-feedback", brief.hidden ? "Showing the original text. A formatted view is unavailable." :
+        linkedMorning ? "" : "Saved copy. The live review below may have newer information.");
       return;
     }
     const link = document.createElement("a");
