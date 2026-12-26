@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 25, 2026 · Automatic reports and source gaps
+
+Windows computer pilot, local date. The [#26 merge](https://github.com/qayshp/AmbientGuardian/commit/c6c2d5e) includes [#25](https://github.com/qayshp/AmbientGuardian/pull/25). The staged export matched the reviewed tree. The host passed 130 repository tests and 12 private launcher and archive checks before switching. Both [CI host jobs](https://github.com/qayshp/AmbientGuardian/actions/runs/51867729657) passed. A three-source synthetic outage preserved the healthy peers, settings, historical IDs and authorized image bytes. The separate Chrome rehearsal covered 320, 390 and 1200 px widths, lock, download bytes, gap and recovery messages. No live camera fault was injected.
+
+The existing limited startup task resumed one writer with a sleep hold in about 4.6 seconds. The supervised child explicitly enables morning reports. Each of the three source counters advanced for person results and scene replies. The paired API matched read-only event metadata over 14 retained overnight windows. The exporter saved the most recent morning without a viewer. The authenticated download matched the on-disk text and a render from the checked metadata. Anonymous access was rejected. The laptop remained a loopback viewer. This establishes first-run catch-up. A subsequent unattended morning, restart with missed nights and expiry on the live host require separate evidence. No email or push was sent.
+
+Preserve the entire data folder including the report index. Software rollback to `6fffc03` would stop report rotation. The previous launcher and checker were retained. Use [the operator guide](../hub/README.md#automatic-morning-reports) and the private runbook for host-specific checks.
+
 ## December 25, 2026 · Dashboard update
 
 Windows computer pilot at [6fffc03](https://github.com/qayshp/AmbientGuardian/commit/6fffc03), replacing `d14ea42`. Staged a verified source export outside the private data directory. On that host 113 repository tests and 12 separate operator fixture tests passed. Those additional checks depend on the private launcher. Use [#19](https://github.com/qayshp/AmbientGuardian/issues/19) for portable supervision and [archive safety](../hub/README.md#archive-safety) for roster and consent requirements.

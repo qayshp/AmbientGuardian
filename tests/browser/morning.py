@@ -37,6 +37,13 @@ def check():
             assert reports.check(dashboard.overnight, end + 60_000) == "ready"
             reports.check(dashboard.overnight, int(time.time()*1000))
             digest = hashlib.sha256(reports.download(str(yesterday))).hexdigest()
+            for _ in range(3):
+                dashboard.state.begin_round(set())
+            cycle, _ = dashboard.state.begin_round({"1"})
+            dashboard.state.observe("1", dict(session="trial", sequence=1, capture_elapsed_ms=100,
+                                    time_basis="fixture-production", age_upper_ms=90, freshness="fresh",
+                                    health="unusable_frame", error="low_contrast", scene_supported=True),
+                                    poll_round=cycle)
             token = secrets.token_urlsafe(32)
             with DashboardServer(0, dashboard, token) as server:
                 worker = threading.Thread(target=server.serve_forever, daemon=True)

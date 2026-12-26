@@ -58,9 +58,26 @@ async function check() {
         await page.screenshot({path: path.join(process.env.AG_QA_DIR, "morning-" + width + ".png")});
       }
     }
+    await $('a[href="#overview"]').click();
+    await $("#check-panel summary").click();
+    await $("#checks > div").first().waitFor();
+    assert.match(await $(".sample-gap").innerText(), /4 checks without a usable reply/);
+    assert.match(await $(".sample-return").innerText(), /Signal returned after 3 checks/);
+    assert.match(await $("#checks").innerText(), /Gaps ended 1/);
+    assert.equal(await $("#location").innerText(), "Current location unknown");
+    for (const width of [320, 390, 1200]) {
+      await page.setViewportSize({width, height: 925});
+      await page.evaluate(() => scrollTo(0, 0));
+      assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
+      if (process.env.AG_QA_DIR) {
+        await page.screenshot({path: path.join(process.env.AG_QA_DIR, "gap-" + width + ".png")});
+      }
+    }
     await $("#lock").click();
     await $("#key").waitFor();
     assert.equal(await $("#morning-date option").count(), 0);
+    assert.equal(await $(".sample-gap, .sample-return").count(), 0);
+    assert.equal(await $("#checks").innerText(), "");
     for (const id of ["morning-status", "morning-feedback", "night-rooms", "night-counts"]) {
       assert.equal(await $("#" + id).innerText(), "");
     }

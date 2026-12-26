@@ -38,6 +38,7 @@ class OfflineDashboardTests(unittest.TestCase):
         self.enterContext(patch("hub.dashboard.RETRY_BASE", .1))
         self.enterContext(patch.dict(os.environ))
         self.online = threading.Event()
+        self.offline = {name: threading.Event() for name in "abc"}
         self.queried = {name: threading.Event() for name in "abc"}
         self.routes, settings = [], []
         self.original = {}
@@ -45,7 +46,7 @@ class OfflineDashboardTests(unittest.TestCase):
             for i, name in enumerate("abc"):
                 def index(key=name):
                     self.queried[key].set()  # The fixture checked its bearer credential.
-                    return 0 if self.online.is_set() else None
+                    return 0 if self.online.is_set() and not self.offline[key].is_set() else None
 
                 photo = "upright" if name == "a" else "chelsea"
                 url, token = self.enterContext(fixture_node((photo,), index_at=index))
@@ -141,6 +142,47 @@ class OfflineDashboardTests(unittest.TestCase):
             self.verify_history()
             self.online.set()
             self.wait_for(["positive", "negative", "negative"], "now-a")
+            self.verify_history()
+
+    def test_lost_source_healthy_peers_and_verified_recovery_keep_roster_and_stills(self):
+        self.online.set()
+        self.token_file.write_text(self.token, encoding="ascii")
+        self.token_file.chmod(0o600)
+        settings = self.settings.read_bytes()
+
+        def snapshot():
+            return json.loads(self.get("/api/state"))
+
+        def wait_until(ready):
+            deadline = time.monotonic() + 8
+            while time.monotonic() < deadline:
+                data = snapshot()
+                if ready(data):
+                    return data
+                time.sleep(.03)
+            self.fail("Expected source transition was not observed")
+
+        with self.running():
+            self.wait_for(["positive", "negative", "negative"], "now-a")
+            self.offline["a"].set()
+            self.wait_for(["unknown", "negative", "negative"], None)
+            start = snapshot()
+            failed = wait_until(lambda s: s["source_health"]["a"]["gap"] and
+                                all(s["sample_checks"][peer]["person_usable"] >=
+                                    start["sample_checks"][peer]["person_usable"] + 3 for peer in "bc"))
+            self.assertIsNone(failed["current"]["room"])
+            self.assertEqual(failed["last_seen"]["at"], start["last_seen"]["at"])
+            self.assertEqual(failed["sources"][0]["reason"], "Camera unavailable")
+            self.assertEqual(failed["source_health"]["a"]["recoveries"], 0)
+            self.verify_history()
+            self.offline["a"].clear()
+            recovered = wait_until(lambda s: s["source_health"]["a"]["recoveries"] >= 1 and
+                                   s["current"]["room"] == "now-a")
+            self.assertGreaterEqual(recovered["source_health"]["a"]["last_gap_checks"], 3)
+            self.assertFalse(recovered["source_health"]["a"]["gap"])
+            self.assertGreater(recovered["last_seen"]["at"], failed["last_seen"]["at"])
+            self.assertEqual(recovered["settings_version"], start["settings_version"])
+            self.assertEqual(self.settings.read_bytes(), settings)
             self.verify_history()
 
     def test_missing_environment_and_wrong_pin_leave_other_source_working(self):

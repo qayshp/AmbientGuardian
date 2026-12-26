@@ -1,12 +1,12 @@
 # Dashboard supervision checkpoint
 
-**December 25, 2026 · In progress on `feat/portable-dashboard-host` based on [57aba49](https://github.com/qayshp/AmbientGuardian/commit/57aba49).** See [#19](https://github.com/qayshp/AmbientGuardian/issues/19) for acceptance. This branch has no production sign-off. Do not use it to replace a working launcher yet.
+**December 25, 2026 · In progress on `feat/portable-dashboard-host` based on [1a23b85](https://github.com/qayshp/AmbientGuardian/commit/1a23b85).** See [#19](https://github.com/qayshp/AmbientGuardian/issues/19) for acceptance. This branch has no production sign-off. Do not use it to replace a working launcher yet.
 
 ## Resume here
 
-- [#24](https://github.com/qayshp/AmbientGuardian/pull/24) at `6fffc03` was installed in the existing Windows pilot. [Deployment evidence](experiments.md#december-25-2026--dashboard-update) covers the three inputs, verified metadata and intermittent missed checks. Preserve the existing supervised writer, sleep hold and loopback viewer.
-- [#25](https://github.com/qayshp/AmbientGuardian/pull/25) at `57aba49` adds opt-in [morning text snapshots](../hub/README.md#automatic-morning-reports). The equivalent PR tree passed 125 local tests and synthetic browser verification. [Main checks](https://github.com/qayshp/AmbientGuardian/actions/runs/51866393387) passed. Deployment and a real morning boundary remain unverified.
-- [#26](https://github.com/qayshp/AmbientGuardian/pull/26) is a separate open branch at `b32d4eb`. It passed 130 local tests, synthetic browser verification and [Windows and Linux checks](https://github.com/qayshp/AmbientGuardian/actions/runs/51866737376). Recheck its merge state before integrating. No production outage was injected.
+- The [Windows pilot](experiments.md#december-25-2026--automatic-reports-and-source-gaps) was upgraded through [#26](https://github.com/qayshp/AmbientGuardian/pull/26) at `c6c2d5e`. Preserve the separate supervised writer, sleep hold and loopback viewer. Neither this development branch nor its locks run that pilot.
+- [#25](https://github.com/qayshp/AmbientGuardian/pull/25) automatic text reports are enabled on the pilot. First-run catch-up and paired download passed. Confirm unattended operation across a morning boundary separately.
+- The [source recovery tests](../tests/test_offline_dashboard.py) retained prior events and stills through a simulated peer outage. No production outage was injected.
 - This checkpoint prototypes [operator controls](../hub/supervisor.py), the [dashboard child](../hub/managed.py) and [process locks](../hub/leases.py). It also adds an existing-archive open mode and shares the writer lock with the dashboard CLI. The private pilot uses a different launcher and lock. Never start both against the same archive.
 
 ## Disposable baseline

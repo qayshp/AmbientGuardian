@@ -581,7 +581,18 @@ el("morning-save").addEventListener("click", async () => {
     if (session === id) el("morning-save").disabled = false;
   }
 });
-function renderChecks(lost) {
+function gapMessage(health, elapsed) {
+  if (!health) return "";
+  if (!health.gap) {
+    if (health.last_recovery_s === null || health.last_recovery_s + elapsed >= 60) return "";
+    return "Signal returned after " + health.last_gap_checks + " checks";
+  }
+  const when = health.last_reply_s === null ? "" : " Last usable reply " + ago(health.last_reply_s + elapsed) + ".";
+  const delay = Math.ceil((health.retry_in_s || 0) - elapsed);
+  return health.consecutive + " checks without a usable reply." + when +
+    (delay > 0 ? " Retry in about " + delay + " s." : "");
+}
+function renderChecks(lost, elapsed) {
   const panel = el("check-panel");
   panel.hidden = !latest.sample_checks;
   if (panel.hidden || !panel.open) return;
@@ -600,6 +611,16 @@ function renderChecks(lost) {
       info.interrupted ? "Interrupted by settings " + info.interrupted.toLocaleString() : ""
     ].filter(Boolean).join(" · ") : "Waiting for first check";
     row.append(element("span", counts, "sub"));
+    const health = latest.source_health?.[source.id];
+    if (health) {
+      const history = [
+        "Checks waiting for retry " + health.backoff,
+        "Longest run without a usable reply " + health.longest,
+        "Gaps ended " + health.recoveries,
+        !lost && health.last_recovery_s !== null ? "Last gap ended " + ago(health.last_recovery_s + elapsed) : ""
+      ].filter(Boolean).join(" · ");
+      row.append(element("span", history, "sub"));
+    }
     devices.push(row);
   }
   el("checks").replaceChildren(...(devices.length ? devices : [element("p", "No enabled devices")]));
@@ -615,7 +636,7 @@ function render() {
   if (!el("overnight").hidden) renderMornings(lost);
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
-  renderChecks(lost);
+  renderChecks(lost, elapsed);
   const seen = latest.last_seen;
   text("last-room", seen ? roomLabel(seen.room) : "No sighting yet");
   text("last-time", seen ? dateFormat.format(new Date(seen.at)) : "");
@@ -637,14 +658,18 @@ function render() {
     if (!source.enabled) scene = "Excluded";
     else if (!lost && !expired && source.scene_supported === true) scene = "Reporting";
     else if (!lost && !expired && source.scene_supported === false) scene = "Unsupported by source";
-    rows.push([roomLabel(source.room), source.label, status, status === "unknown" ? detail : "", scene]);
+    const health = latest.source_health?.[source.id];
+    const gap = source.enabled && !lost ? gapMessage(health, elapsed) : "";
+    rows.push([roomLabel(source.room), source.label, status, status === "unknown" ? detail : "", scene,
+               gap, Boolean(health?.gap)]);
   }
   const rowKey = JSON.stringify(rows);
   if (displayedRows !== rowKey) {
     displayedRows = rowKey;
-    el("sources").replaceChildren(...rows.map(([name, device, status, detail, scene]) => {
+    el("sources").replaceChildren(...rows.map(([name, device, status, detail, scene, gap, interrupted]) => {
       const tr = document.createElement("tr"), room = document.createElement("td"), evidence = document.createElement("td");
       room.append(element("strong", name), element("span", device, "sub"));
+      if (gap) room.append(element("span", gap, interrupted ? "sample-gap" : "sample-return"));
       evidence.append(element("span", label[status], "status " + status));
       if (detail) evidence.append(element("span", detail, "sub"));
       tr.append(room, evidence, element("td", scene));
