@@ -2,6 +2,16 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Automatic route review
+
+The supervised Windows pilot and private viewer now use [de0c023](https://github.com/qayshp/AmbientGuardian/commit/de0c023) for the [opt-in three-room report](coverage.md#overnight-camera-checks). The existing alert still contains only a generic dated link. The private launcher and room map were backed up before the one-writer switch. No new scheduler, camera controls, image collection, durable point log or archive migration. Older installs in this journal describe the earlier state.
+
+**Verification.** [Windows and Linux CI](https://github.com/qayshp/AmbientGuardian/actions/runs/51943490339) passed. The local Windows suite passed 179 tests. Chrome passed four groups with synthetic paired and read-only snapshots, including 320 and 390 pixel widths, malformed data, older formats, downloads and routing. The target checked 225 bundled files, dependencies, 12 isolated launcher tests and 53 of 56 selected host tests. Three Node.js parser cases were skipped on the target and passed on the development host. The [new tests](../tests/test_night_checks.py) cover equal totals with different gaps, repeated positives, aliasing, scheduler stalls, disappearing checks, immutable export and a partial night.
+
+**Live verification.** The original supervisor started the replacement worker on its first attempt. After two minutes all three overnight slot counts and scene replies were still advancing. Verified the roster, archive health, sleep request, active profile, approved subscription, notification task, private access and all 12 viewer files. The previous report and its download matched the pre-deployment bytes over private HTTPS. No new test notification was sent. These checks do not establish detection accuracy, overnight continuity or an unattended delivery.
+
+**Next check.** Verify the first automatic report after the morning cutoff. Expect an unmeasured prefix on the installation night. Verify the next full window independently and compare decisions against labelled examples under [#42](https://github.com/qayshp/AmbientGuardian/issues/42). The retention study [#43](https://github.com/qayshp/AmbientGuardian/issues/43) remains open. Earlier check outcomes cannot be reconstructed after a restart.
+
 ## December 26, 2026 · Morning link
 
 **Separate viewer update at [`e8573a9`](https://github.com/qayshp/AmbientGuardian/commit/e8573a9).** The deployed [iPhone reminder](../hub/README.md#iphone-morning-reminder) and dated links changed the Windows viewer only. The dashboard worker remained at `56902a0`. Checked all ten staged files against the source, the limited scheduled task with its startup and minute retry triggers, private HTTPS without Funnel, direct loopback denial, the phone grant and laptop enrollment denial. The laptop's local tasks remained disabled. A phone-width Chrome session over Tailscale displayed a saved date matching the original text byte for byte. A pending date cleared that text and showed its own status.
