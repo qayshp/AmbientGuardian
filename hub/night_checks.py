@@ -1,0 +1,197 @@
+"""Short-lived, scheduled camera checks for the opt-in morning review.
+
+One slot per source per hub round. No new requests or disk journal. RoomState
+owns the lock. Take a shallow snapshot there and do all reporting outside it.
+"""
+from bisect import bisect_left, bisect_right
+from collections import deque
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import pairwise
+
+from .history import millis
+from .passage import EDGE_MOTION, MINUTE, MOTION, PERSON, _label
+
+HORIZON = 12 * 60 * MINUTE
+# Guardrails for this two-second pilot, not calibrated coverage estimates.
+MIN_RESULTS = 15
+MAX_BREAK = 10_000
+SCENE_ONLY = "Scene replies only. Person detection unavailable."
+LIMITED_PERSON = "Limited person checks."
+
+
+@dataclass(frozen=True, slots=True)
+class Point:
+    slot: int
+    person: bool = False
+    scene: bool = False
+    positive: int | None = None
+    changed: bool = False
+
+
+class NightChecks:
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.points = {}
+        self.sessions = {}
+        self.anchor = None
+        self.collecting = False
+
+    def begin(self, settings, now, wall):
+        # Invalidate on a wall-clock correction. A scheduler stall leaves holes.
+        if self.anchor:
+            mono, utc = self.anchor
+            if now <= mono or wall <= utc or abs((wall - utc) - (now - mono)) > 1:
+                self.clear()
+        self.anchor = now, wall
+        hour = datetime.fromtimestamp(wall).hour
+        self.collecting = hour >= 22 or hour < 7
+        if not self.collecting:
+            # Keep the last night briefly for the automatic writer to retry.
+            if hour >= 9:
+                self.clear()
+            return
+        slot = int(wall * 1000)
+        for key, item in settings.items():
+            if item["enabled"]:
+                series = self.points.setdefault(key, deque(maxlen=24_000))
+                while series and series[0].slot <= slot - HORIZON:
+                    series.popleft()
+                # Missed, busy and deferred slots cannot contribute a result.
+                series.append(Point(slot))
+
+    def settle(self, key, reading, scene, cursor, wall):
+        if not self.collecting or reading.status == "unknown" and scene is not True:
+            return
+        series = self.points[key]
+        slot = series[-1].slot
+        session = (cursor[0], cursor[3])
+        changed = self.sessions.get(key, session) != session
+        self.sessions[key] = session
+        # Match the event clock, including repeated positives suppressed by
+        # the timeline. Never use positive onsets alone to certify an absence.
+        positive = int((wall - reading.age) * 1000) if reading.status == "positive" else None
+        series[-1] = Point(slot, reading.status in ("positive", "negative"), scene is True, positive, changed)
+
+    def snapshot(self, settings, start, end):
+        by_room = {}
+        for key, item in settings.items():
+            if item["enabled"]:
+                room = item["room"]
+                # Do not pool devices or silently pick one when placement is ambiguous.
+                by_room[room] = None if room in by_room else tuple(
+                    p for p in self.points.get(key, ()) if start <= p.slot < end)
+        return by_room
+
+
+def _long_break(times, start, end):
+    return any(b - a > MAX_BREAK for a, b in pairwise([start, *times, end]))
+
+
+def _quality(points, minute, previous):
+    if not points:
+        return "No checks measured."
+    if any(p.changed for p in points):
+        return "Camera session or timing changed."
+    def sparse(times, field):
+        if _long_break(times, minute, minute + MINUTE):
+            return True
+        # A short loss can straddle a minute boundary and evade both
+        # per-minute tests. Flag the resuming minute when that happens.
+        last = next((p.slot for p in reversed(previous) if field is None or getattr(p, field)), None)
+        return last is not None and minute - last <= MAX_BREAK and times[0] - last > MAX_BREAK
+
+    if (len(points) < 24 or (not previous and points[0].slot > minute + 2000)
+            or sparse([p.slot for p in points], None)):
+        return "Incomplete sampling schedule."
+    person = [p.slot for p in points if p.person]
+    scene = [p.slot for p in points if p.scene]
+    good_scene = len(scene) >= MIN_RESULTS and not sparse(scene, "scene")
+    if not person:
+        if good_scene:
+            return SCENE_ONLY
+        return ("Few scene replies and no usable person checks." if scene else
+                "No usable person checks or scene replies.")
+    if len(person) < MIN_RESULTS or sparse(person, "person"):
+        return LIMITED_PERSON if good_scene else "Limited person and scene checks."
+    if not good_scene:
+        return "Limited scene replies." if scene else "Person checks available. No scene replies."
+    return ""
+
+
+def _blocks(points, index, start, end):
+    buckets = {}
+    for p in points:
+        buckets.setdefault(p.slot // MINUTE * MINUTE, []).append(p)
+    gaps = []
+    for minute in range(start, end, MINUTE):
+        reason = _quality(buckets.get(minute, []), minute, buckets.get(minute - MINUTE, []))
+        if not reason:
+            continue
+        if gaps and gaps[-1]["end"] == minute and gaps[-1]["reason"] == reason:
+            gaps[-1]["end"] += MINUTE
+        else:
+            gaps.append(dict(index=index, start=minute, end=minute + MINUTE, reason=reason))
+    return gaps
+
+
+def review_checks(report, review, route, rooms, aliases, series, start, end):
+    """Assess the alternative route only for valid, already selected passage pairs."""
+    keys = [aliases.get(k, k) for k in (route.origin, route.passage, route.other_room)]
+    if (len(set(keys)) != 3 or any(k not in rooms for k in keys)
+            or start < route.since_ms or start % MINUTE or end % MINUTE):
+        return None
+    origin, passage, other = keys
+    labels = [_label(rooms[k]) for k in keys]
+    totals, gaps = [], []
+    for i, key in enumerate(keys, 1):
+        points = series.get(key) or ()
+        totals.append(dict(label=labels[i-1], total=len(points), person=sum(p.person for p in points),
+                           scene=sum(p.scene for p in points)))
+        gaps.extend(_blocks(points, i, start, end))
+    # Positive evidence wins even during a gap. Keep the inclusive inner
+    # interval separate from an approach to, or return from, another room.
+    signals = [(millis(e["at"]), e["room_id"], e["type"]) for e in report["events"]
+               if e["type"] in (PERSON, *MOTION)]
+    for key in keys:
+        signals.extend((p.positive, key, PERSON) for p in series.get(key) or () if p.positive is not None)
+    signals.sort()
+    times = [s[0] for s in signals]
+
+    def classify(pair):
+        a, b = pair["first"][1], pair["second"][0]
+        inside = signals[bisect_left(times, a):bisect_right(times, b)]
+        if any(room == other and kind == PERSON for _, room, kind in inside):
+            return "Excluded", f"{labels[2]} recorded a person between sightings."
+        if any(room == other and kind in MOTION for _, room, kind in inside):
+            return "Unresolved", f"{labels[2]} recorded motion. Its cause is unknown."
+        if any(room == origin and kind == PERSON or
+               room == passage and kind == PERSON and a + EDGE_MOTION < t < b - EDGE_MOTION
+               for t, room, kind in inside):
+            return "Unresolved", "Additional person checks conflict with a return through the passage."
+        if any(room not in keys for _, room, _ in inside):
+            return "Unresolved", "Another room also recorded activity."
+        # Timestamped blocks must span the pair. Require a whole measured
+        # minute strictly inside it, not a positive total from elsewhere.
+        weaker = set()
+        for gap in gaps:
+            if gap["start"] >= b or gap["end"] <= a:
+                continue
+            i = gap["index"]
+            if i == 3 or gap["reason"] not in (LIMITED_PERSON, SCENE_ONLY):
+                return "Unresolved", f'{labels[i-1]} · {gap["reason"]}'
+            weaker.add(i)
+        checks = [p.slot for p in series[other] if p.person and a < p.slot < b]
+        if ((a + MINUTE - 1) // MINUTE * MINUTE + MINUTE > b or _long_break(checks, a, b)):
+            return "Unresolved", f"Too few comparable person checks in {labels[2]} between sightings."
+        note = (f"{labels[2]} had {len(checks)} usable person checks and no person or motion "
+                "recorded between the closest sightings. A crossing could have been missed.")
+        if weaker:
+            note += " Limited person checks in " + " and ".join(labels[i-1] for i in sorted(weaker)) + "."
+        return "Possible", note
+
+    outcomes = [dict(status=status, note=note)
+                for status, note in map(classify, review.get("pairs", ()))]
+    return dict(rooms=totals, gaps=gaps, other=labels[2], outcomes=outcomes)

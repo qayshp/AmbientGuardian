@@ -27,6 +27,7 @@ from .leases import lease, writer_path
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
+from .night_checks import review_checks
 from .report_store import MorningReports
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
@@ -225,8 +226,9 @@ class Dashboard:
         for source in initial.values():
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
+        self.measure_night = bool(morning_reports and morning_route and morning_route.other_room)
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
-                               expected_archive=expected_archive)
+                               expected_archive=expected_archive, measure_night=self.measure_night)
         self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
@@ -251,16 +253,24 @@ class Dashboard:
         with self.lock:
             return self.state.event_page(**filters, room_aliases=self.room_aliases)
 
-    def overnight(self, start_ms, end_ms):
+    def morning_snapshot(self, start_ms, end_ms):
+        return self.overnight(start_ms, end_ms, automatic=True)
+
+    def overnight(self, start_ms, end_ms, *, automatic=False):
         with self.lock:
-            rows, history, as_of_ms = self.state.event_window(start_ms, end_ms)
+            rows, history, as_of_ms, *checks = self.state.event_window(
+                start_ms, end_ms, with_checks=automatic and self.measure_night)
             labels = {key: item["label"] for key, item in self.settings.items()}
             rooms, aliases, version = self.rooms.copy(), self.room_aliases.copy(), self.version
         report = dict(legacy_report(rows, labels, rooms, aliases), history=history,
                       settings_version=version, as_of_ms=as_of_ms)
         if self.morning_route:
             review = analyze(report, start_ms, end_ms, self.morning_route, rooms, aliases)
-            report["passage_review"] = describe(review, start_ms, end_ms)
+            if checks:
+                extra = review_checks(report, review, self.morning_route, rooms, aliases, checks[0], start_ms, end_ms)
+                if extra:
+                    report["bathroom_review"] = extra
+            report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
 
     def set_settings(self, document):
@@ -406,7 +416,7 @@ class Dashboard:
     def poll(self, stop):
         if self.reports is None:
             return self._sample_loop(stop)
-        writer = threading.Thread(target=self.reports.run, args=(self.overnight, stop), daemon=True)
+        writer = threading.Thread(target=self.reports.run, args=(self.morning_snapshot, stop), daemon=True)
         writer.start()
         try:
             self._sample_loop(stop)

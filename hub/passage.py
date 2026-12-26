@@ -30,22 +30,25 @@ class Route:
     origin: str
     passage: str
     since_ms: int
+    other_room: str | None = None
 
     def __post_init__(self):
-        for name in (self.origin, self.passage):
+        ids = (self.origin, self.passage) + (() if self.other_room is None else (self.other_room,))
+        for name in ids:
             if (not isinstance(name, str) or not 1 <= len(name) <= 64 or name != name.strip()
                     or any(unicodedata.category(c).startswith("C") for c in name)):
                 raise ValueError("Use stable room IDs.")
-        if self.origin == self.passage or type(self.since_ms) is not int:
-            raise ValueError("Choose two different rooms and a verified start time.")
+        if len(set(ids)) != len(ids) or type(self.since_ms) is not int:
+            raise ValueError("Choose different rooms and a verified start time.")
 
     @classmethod
     def load(cls, path):
         data = json.loads(path.read_text("utf-8-sig"), object_pairs_hook=unique_fields)
-        if (not isinstance(data, dict) or data.keys() != {"origin", "passage", "since"}
+        if (not isinstance(data, dict) or data.keys() - {"other_room"} != {"origin", "passage", "since"}
+                or "other_room" in data and not isinstance(data["other_room"], str)
                 or not isinstance(data["since"], str)):
             raise ValueError("Invalid passage configuration.")
-        return cls(data["origin"], data["passage"], millis(data["since"]))
+        return cls(data["origin"], data["passage"], millis(data["since"]), data.get("other_room"))
 
 
 def _label(value):
@@ -205,7 +208,7 @@ def _elapsed(ms):
     return f"{minutes} min {seconds:02d} sec"
 
 
-def describe(review, start_ms, end_ms, zone=None):
+def describe(review, start_ms, end_ms, zone=None, *, sampled=False):
     """One host-local account for both the paired browser and saved text."""
     def local(ms):
         if zone is None:
@@ -256,7 +259,9 @@ def describe(review, start_ms, end_ms, zone=None):
                 signals.append(_number(item["person"], "person detection"))
             if item["motion"]:
                 signals.append(_number(item["motion"], "motion event"))
-            context.append(f"{item['room']} also recorded {' and '.join(signals)} during this period.")
+            period = ("from the first sighting through the last, including both groups"
+                      if sampled else "during this period")
+            context.append(f"{item['room']} also recorded {' and '.join(signals)} {period}.")
         entries.append(dict(title=f"{hall} at {at(b)} and {at(c)}", clocks=f"{short(b)} and {short(c)}",
                             gap=_elapsed(pair["between_ms"]), observed=" ".join(observed), context=" ".join(context)))
 
@@ -264,7 +269,8 @@ def describe(review, start_ms, end_ms, zone=None):
               "Only one passage group was recorded." for a, b, c, d in review["single_groups"][:3]]
     limits = ["Motion lights, switches and light spilling from nearby rooms can change the view. "
               "Multiple rooms can report activity at once. The cameras cannot link sightings to one person.",
-              "Coverage is unknown. A missed crossing or a trip beyond the window can change the total."]
+              ("The checks above cannot establish continuous coverage. A return may be missed." if sampled else
+               "Coverage is unknown. A missed crossing or a trip beyond the window can change the total.")]
     if others:
         limits.insert(0, f"{_number(others, 'passage group')} " + ("was" if others == 1 else "were") +
                       " left unpaired. A single group can reflect a missed return, "

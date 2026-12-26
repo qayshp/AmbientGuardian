@@ -8,6 +8,7 @@ import unicodedata
 
 from .events import Timeline
 from .history import ArchiveSettingsError
+from .night_checks import NightChecks
 
 
 MAX_AGE_S = 2.0
@@ -165,12 +166,14 @@ def _classify(row, now, cursor):
 
 class RoomState:
     """Each worker supplies its host-monotonic result time. Never compare device clocks."""
-    def __init__(self, settings, now=None, history_path=None, *, confirmed_removals=(), expected_archive=None):
+    def __init__(self, settings, now=None, history_path=None, *, confirmed_removals=(), expected_archive=None,
+                 measure_night=False):
         self._persistent = history_path is not None
         self._settings = validate_settings(settings, settings, persistent=self._persistent)
         self._lock = threading.Lock()
         self._generations = dict.fromkeys(self._settings, 0)
         self._checks = {source: SampleChecks() for source in self._settings}
+        self._night = NightChecks() if measure_night else None
         self._health = {source: SourceHealth() for source in self._settings}
         self._placement_since = {}
         self._readings = {}
@@ -189,6 +192,8 @@ class RoomState:
             updated = validate_settings(settings, self._settings, persistent=self._persistent)
             self._timeline.prepare_settings(updated)
             if updated != self._settings:
+                if self._night:
+                    self._night.clear()
                 for source in self._pending:
                     self._checks[source].cancel()
                 self._pending.clear()
@@ -225,7 +230,7 @@ class RoomState:
         with self._lock:
             return self._generations[source_id] if self._settings[source_id]["enabled"] else None
 
-    def begin_round(self, available, now=None):
+    def begin_round(self, available, now=None, *, wall=None):
         """Start one common sampling interval. A busy source misses this interval."""
         with self._lock:
             now = time.monotonic() if now is None else now
@@ -242,6 +247,8 @@ class RoomState:
                 # unambiguous sighting at its original time before the next round.
                 self._finish_round(now)
             self._round += 1
+            if self._night:
+                self._night.begin(self._settings, now, time.time() if wall is None else wall)
             revisions = {}
             for source, item in self._settings.items():
                 if not item["enabled"]:
@@ -309,6 +316,8 @@ class RoomState:
                        and reading.age is not None and reading.age <= MAX_AGE_S)
             self._scene_support[source_id] = row.get("scene_supported") if trusted else None
             self._checks[source_id].observe(reading, self._scene_support[source_id])
+            if self._night:
+                self._night.settle(source_id, reading, self._scene_support[source_id], cursor, wall)
             if reading.status in ("positive", "negative") or self._scene_support[source_id] is True:
                 self._health[source_id].received(now)
             else:
@@ -325,11 +334,14 @@ class RoomState:
         with self._lock:
             return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases)
 
-    def event_window(self, start_ms, end_ms):
+    def event_window(self, start_ms, end_ms, *, with_checks=False):
         with self._lock:
             as_of_ms = int(time.time() * 1000)
             rows = self._timeline.window(time.monotonic(), start_ms, min(end_ms, as_of_ms + 1))
-            return rows, self._timeline.health(), as_of_ms
+            result = rows, self._timeline.health(), as_of_ms
+            if with_checks and self._night:
+                return (*result, self._night.snapshot(self._settings, start_ms, end_ms))
+            return result
 
     def report_scope(self):
         with self._lock:
@@ -384,6 +396,8 @@ class RoomState:
             last = self._last
             seen = None if last is None else dict(room=last.room, at=last.at, age_s=max(0., now - last.observed))
             return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources,
+                        **({"night_slots": {key: len(points) for key, points in self._night.points.items()}}
+                           if self._night else {}),
                         source_health={key: value.snapshot(now) for key, value in self._health.items()
                                        if self._settings[key]["enabled"]},
                         sample_checks={key: vars(value).copy() for key, value in self._checks.items()

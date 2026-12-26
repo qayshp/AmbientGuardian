@@ -53,6 +53,55 @@ async function checkBriefing(page) {
   assert.match(await original.locator("#morning-text").innerText(), /2 possible trips/);
 }
 
+async function checkBathroom(page, date) {
+  const briefing = page.locator("#morning-briefing");
+  await briefing.waitFor();
+  const visible = (await briefing.innerText()).replace(/\s+/g, " ");
+  assert.match(visible, /Camera coverage gaps.*Front room.*10:10 PM.*10:15 PM.*1 possible bathroom trip/);
+  assert.match(visible, /1 excluded for person detections in Front room.*1 unresolved.*3 passage pairs/);
+  assert.doesNotMatch(visible, /3 possible trips|11:21 PM|Coverage unknown/i);
+  if (process.env.AG_QA_DIR) {
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.screenshot({path: path.join(process.env.AG_QA_DIR, "bathroom-top.png")});
+  }
+  const details = briefing.locator(".brief-caution details");
+  await details.locator("summary").click();
+  assert.match(await details.innerText(), /15,900 of 16,200.*[\s\S]*11:21 PM/);
+  const pairs = briefing.locator("details.brief-pair");
+  assert.equal(await pairs.count(), 3);
+  for (const [i, status] of ["Excluded", "Possible", "Unresolved"].entries()) {
+    const pair = pairs.nth(i);
+    assert.match(await pair.innerText(), new RegExp(status));
+    await pair.locator("summary").click();
+    assert.match(await pair.locator(".brief-decision").innerText(), /Front room/);
+  }
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await briefing.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (process.env.AG_QA_DIR) {
+      await briefing.screenshot({path: path.join(process.env.AG_QA_DIR, "bathroom-" + width + ".png")});
+    }
+  }
+  const checks = await page.evaluate(date => {
+    const copy = document.querySelector("#morning-text").textContent;
+    const unknown = copy.replace("Possible | 1", "Possible | unknown").replace("Unresolved | 1", "Unresolved | 2")
+      .replace("Pair 2 | Possible", "Pair 2 | Unresolved");
+    const view = morningBriefing(parseMorningSnapshot(unknown, date));
+    const malformed = [
+      copy.replace("Possible | 1", "Possible | 2"),
+      copy.replace("Pair 3 |", "Pair 2 |"),
+      copy.replace("Gap | 3 |", "Gap | 4 |"),
+      copy.replace("Room 3 |", "Room 2 |"),
+      copy.replace("22:10", "12:10"),
+      copy.replace("15900 of", "19000 of")
+    ];
+    return [view.querySelector(".brief-estimate strong").textContent, malformed.every(c => !parseMorningSnapshot(c, date))];
+  }, date);
+  assert.deepEqual(checks, ["Bathroom trip count unknown", true]);
+  console.log("PASS timed camera gaps, possible bathroom trips, exclusions, unknowns and malformed snapshots");
+}
+
 // Exercise Chrome's real fetch headers with a simulated iPhone and a local
 // response for every notice request. No push service or permission dialog.
 async function checkNotices(page, base) {
@@ -108,7 +157,7 @@ async function checkNotices(page, base) {
 
 // Simulate only the transport over the existing disposable dashboard. The
 // gateway's allowlist and application routes have separate Python tests.
-async function checkReadOnly(browser, base, token, ending, digest, earlier) {
+async function checkReadOnly(browser, base, token, ending, digest, earlier, measured) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
   let denied = false, unexpected = 0, withhold = false;
@@ -174,6 +223,8 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier) {
   await checkCleared(page);
   assert.equal(await page.locator("#morning-date").inputValue(), "");
   assert.deepEqual(reads.slice(1), Array(2).fill("api/mornings/" + earlier + ".txt"));
+  await page.goto(base + "#morning=" + measured);
+  await checkBathroom(page, measured);
   await page.goto(base + "#morning=" + ending);
   await page.locator("#morning-copy").waitFor();
   denied = true;
@@ -354,7 +405,7 @@ async function check() {
     }
     assert.deepEqual(errors, []);
     console.log("PASS paired briefing, legacy text, passage pairs, saved bytes, filters, groups, paging, layout, lock and console");
-    await checkReadOnly(browser, base, token, ending, digest, starting);
+    await checkReadOnly(browser, base, token, ending, digest, starting, exampleStart);
   } finally {
     await browser.close();
   }

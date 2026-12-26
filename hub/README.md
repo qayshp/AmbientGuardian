@@ -80,6 +80,14 @@ Add `--morning-route /absolute/private/route.json` to the dashboard command with
 
 Review a completed window under **Overnight activity**. Observed room times come first. Possible trips count [pairs of sightings](../docs/coverage.md#passage-pairs) that fit one experimental rule. The subtotal measures gaps between observations. **Total time away remains unknown.** A longer stay in another room, two people or a missed crossing can change the interpretation. Check the individual events below. Signal filters never change the review.
 
+### Bathroom estimate
+
+For an automatic morning report, an operator can add `"other_room":"room-c"` to the private route file above. Use three distinct stable room IDs. Verify that each room has a single enabled camera, that a bathroom trip requires crossing the passage twice, and that the alternative route passes the third camera. Use the date when that layout was verified. Leave the key absent for ordinary two-room reviews. Recheck the map after moves, room merges or camera changes. Remove the key and restart the host to turn off the additional review. Existing snapshots keep their original format.
+
+The **saved briefing** shows the first flagged interval in each room, then the estimate. Expand the warning for every gap and the separate person and scene counts. Expand each passage pair for observations and the reason it was counted, excluded or left unresolved. A person on the alternative route between the closest sightings excludes a pair even if that camera saw no motion. Movement there alone makes the pair uncertain. When no pair qualifies, **unknown** means that these records cannot establish the number of visits. Do not add unresolved pairs to the estimate or interpret a missing report as a quiet night.
+
+This review uses [short-lived checks](../docs/coverage.md#overnight-camera-checks) already made by the dashboard. Restarting the hub loses earlier check results. Earlier events remain, so a positive sighting can still exclude a pair. The manual **Show report** query reads events alone. It cannot reproduce the extra evidence in an automatic snapshot. No camera, schedule, image policy or reminder text changes with this option.
+
 Renames follow current labels. Moving a camera leaves past events in the original room. Merges use the retained room ID. If a layout changes, stop using the old route and verify both rooms and a new start time before opting in again. A window starting before that time, a missing room, merged endpoints or degraded history withholds an estimate.
 
 ### Automatic morning reports

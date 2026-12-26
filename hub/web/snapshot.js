@@ -60,7 +60,54 @@ function parseMorningSnapshot(text, date) {
     check(Number(limit) === minutes && count(size) === rows.length);
     return rows;
   }
-  function review(total) {
+  function bathroomReview(start, end) {
+    function decimal(value) {
+      check(/^(0|[1-9]\d{0,4})$/.test(value));
+      return Number(value);
+    }
+    function gapTime(time) {
+      const [, clock, offset] = /^((?:[01]\d|2[0-3]):[0-5]\d)(?: ([+-]\d{4}))?$/.exec(time);
+      const zone = offset ? offset.slice(0, 3) + ":" + offset.slice(3) : start.slice(-6);
+      check([start, end].some(stamp => stamp.endsWith(zone)));
+      check(offset || start.slice(-6) === end.slice(-6));
+      const day = clock >= "22:00" ? start : end;
+      return Date.parse(day.slice(0, 10) + "T" + clock + ":00" + zone);
+    }
+    expect("");
+    expect("Camera checks | Hub local time");
+    const rooms = [], gaps = [], outcomes = [];
+    for (let i = 0; i < 3; i++) {
+      const [, id, p, n, s, label] = read(/^Room ([123]) \| (\d+) of (\d+) person checks usable \| (\d+) scene replies \| (.{1,100})$/u);
+      check(Number(id) === i + 1);
+      const [person, total, scene] = [p, n, s].map(decimal);
+      check(person <= total && scene <= total);
+      rooms.push({person, total, scene, label});
+    }
+    while (peek()?.startsWith("Gap | ")) {
+      const [, id, first, last, reason] = read(/^Gap \| ([123]) \| ([^|]+) to ([^|]+) \| (.+)$/);
+      const a = gapTime(first), b = gapTime(last);
+      check(a >= Date.parse(start.replace(" ", "T")) && a < b && b <= Date.parse(end.replace(" ", "T")));
+      gaps.push({index: Number(id), first, last, reason});
+    }
+    expect("Bathroom estimate | Experimental");
+    const other = read(/^Other route \| (.{1,100})$/u)[1];
+    check(rooms.some(room => room.label === other));
+    const possibleText = read(/^Possible \| (unknown|[1-9]\d*)$/)[1];
+    const possible = possibleText === "unknown" ? null : decimal(possibleText);
+    const excluded = decimal(read(/^Excluded \| (\d+)$/)[1]);
+    const unresolved = decimal(read(/^Unresolved \| (\d+)$/)[1]);
+    const limits = read(/^Limits \| (.+)$/)[1];
+    const counts = {Possible: 0, Excluded: 0, Unresolved: 0};
+    while (peek()?.startsWith("Pair ")) {
+      const [, id, status, note] = read(/^Pair (\d+) \| (Possible|Excluded|Unresolved) \| (.+)$/);
+      check(decimal(id) === outcomes.length + 1);
+      outcomes.push({status, note});
+      counts[status]++;
+    }
+    check(counts.Possible === (possible ?? 0) && counts.Excluded === excluded && counts.Unresolved === unresolved);
+    return {rooms, gaps, other, possible, excluded, unresolved, limits, outcomes};
+  }
+  function review(total, bathroom) {
     const result = {reason: "", sightings: [], groups: "", headline: "", away: "", explanation: "",
       meaning: "", limits: [], entries: [], single: [], rule: "", elapsed: ""};
     if (peek()?.endsWith("Trip count and time away are unknown.")) {
@@ -77,7 +124,9 @@ function parseMorningSnapshot(text, date) {
     check(result.sightings.length && result.sightings.reduce((sum, s) => sum + s.count, 0) === total.person);
     result.groups = take();
     expect("");
-    const [headline, number] = read(/^(?:([1-9][\d,]*) possible trips?|No matching pairs)$/);
+    const [headline, number] = read(bathroom
+      ? /^(?:([1-9][\d,]*) passage pairs?|No matching pairs)$/
+      : /^(?:([1-9][\d,]*) possible trips?|No matching pairs)$/);
     result.headline = headline;
     result.away = read(/^Total time out of .+ is unknown\.$/)[0];
     result.explanation = take();
@@ -125,17 +174,20 @@ function parseMorningSnapshot(text, date) {
     const second = read(/^([\d,]+) brightenings? \| ([\d,]+) dimmings?$/);
     const total = counts([...first.slice(1), ...second.slice(1)]);
     expect("");
-    expect("Coverage unknown. Missing records can mean missing observations.");
+    const sampled = peek() === "Camera checks are samples. Activity between checks may be missed.";
+    if (sampled) index++;
+    else expect("Coverage unknown. Missing records can mean missing observations.");
     expect("One person can trigger many detections. Motion and light can have other causes.");
     expect("These records cannot establish who was there, sleep, trips or time in a room.");
     const storageProblem = peek() === "Storage reported a problem. Some records may be missing.";
     if (storageProblem) index++;
     const result = {date, start, end, saved, storageProblem, total, rooms: [], hours: [],
-      groups: [], fineGroups: [], passage: null};
+      groups: [], fineGroups: [], passage: null, bathroom: sampled ? bathroomReview(start, end) : null};
     if (peek() === "" && lines[index + 1] === "Passage review | Experimental | Hub local time") {
       index += 2;
-      result.passage = review(total);
+      result.passage = review(total, result.bathroom);
     }
+    if (sampled) check(result.passage?.entries.length === result.bathroom.outcomes.length);
     if (!total.total) {
       expect("No records were available for this window. Activity is unknown.");
     } else {

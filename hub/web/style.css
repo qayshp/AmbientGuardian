@@ -122,6 +122,10 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
   padding: .7rem 1rem; line-height: 1.42; color: #613906; font-size: .96rem; }
 .brief-caution strong { display: block; margin-bottom: .15rem; }
 .brief-caution p + strong { margin-top: .6rem; }
+.brief-caution p + p { margin-top: .4rem; }
+.brief-caution summary { font-weight: 650; cursor: pointer; padding-block: .7rem; }
+.brief-caution details:not([open]) { margin-bottom: -.6rem; }
+.brief-decision { border-left: .2rem solid var(--teal); padding-left: .65rem; font-weight: 600; }
 .brief-section { background: white; border: 1px solid var(--line); border-radius: .8rem;
   padding: clamp(1rem, 3vw, 1.6rem); }
 .brief-section h3 { margin: 0 0 .65rem; line-height: 1.2; font-size: 1.35rem; letter-spacing: -.035em; }
@@ -130,7 +134,7 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .brief-estimate { background: #10483c; color: white; margin-block: .9rem; border-radius: .6rem; padding: 1rem; }
 .brief-kicker { display: block; font-weight: 600; color: #c4ebe1; font-size: .88rem; }
 .brief-estimate strong { display: block; font-size: 1.6rem; margin: .2rem 0 .4rem;
-  line-height: 1.14; letter-spacing: -.03em; }
+  line-height: 1.14; letter-spacing: -.03em; text-wrap: balance; }
 .brief-estimate p + p { color: #e1f2ed; font-size: .94rem; }
 .brief-section details { border-top: 1px solid #d9e1dc; }
 .brief-section details:first-of-type { margin-top: .85rem; }

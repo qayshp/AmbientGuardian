@@ -3,7 +3,7 @@
 // This view depends only on the verified, dated text. Room names and every
 // other part of the report are plain text, never markup or links.
 function morningBriefing(report) {
-  const {date, total, rooms, hours, groups, fineGroups, passage} = report;
+  const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
   const fragment = document.createDocumentFragment();
   const node = (tag, content, css) => {
     const item = document.createElement(tag);
@@ -63,11 +63,40 @@ function morningBriefing(report) {
 
   const caution = node("div", "", "brief-caution");
   if (report.storageProblem) caution.append(node("strong", "Storage problem"), node("p", "Some records may be missing."));
-  caution.append(node("strong", "Coverage unknown"),
-    node("p", "Cameras may have missed activity. This report can’t identify gaps."));
+  if (bathroom) {
+    const {gaps, rooms} = bathroom;
+    const gapLine = gap => clock(gap.first) + " – " + clock(gap.last) + ". " + gap.reason;
+    caution.append(node("strong", gaps.length ? "Camera coverage gaps" : "No gaps flagged in camera checks"));
+    // Preview one interval for each affected room. Never combine intervals
+    // with different reasons or use a name as a room identifier.
+    const preview = new Map();
+    for (const [i, room] of rooms.entries()) {
+      const first = gaps.find(gap => gap.index === i + 1);
+      if (!first) continue;
+      const line = gapLine(first);
+      if (!preview.has(line)) preview.set(line, []);
+      preview.get(line).push(room);
+    }
+    for (const [line, group] of preview) caution.append(node("p", names(group) + " · " + line));
+    if (!gaps.length) caution.append(node("p", "Cameras can miss activity between checks."));
+    const details = fold(gaps.length ? "All gaps (" + number(gaps.length) + ") and camera checks" : "Camera checks by room");
+    for (const [i, room] of rooms.entries()) {
+      details.append(node("strong", room.label),
+        node("p", number(room.person) + " of " + number(room.total) + " person checks usable · " +
+          number(room.scene) + (room.scene === 1 ? " scene reply" : " scene replies")));
+      for (const gap of gaps) {
+        if (gap.index === i + 1) details.append(node("p", gapLine(gap)));
+      }
+    }
+    caution.append(details);
+  } else {
+    caution.append(node("strong", "Coverage unknown"),
+      node("p", "Cameras may have missed activity. This report can’t identify gaps."));
+  }
   fragment.append(caution);
 
   const story = section("What the cameras saw");
+  const activity = document.createDocumentFragment();
   if (!total.total) {
     story.append(node("p", "No records were available for this night. Activity is unknown."));
   } else {
@@ -80,8 +109,7 @@ function morningBriefing(report) {
         sightings.push(extra + (extra === 1 ? " other room" : " other rooms"));
       }
       const list = new Intl.ListFormat("en", {type: "conjunction"}).format(sightings);
-      account = sightings.length === 1 ? "The first person detection was in " + list + "." :
-        "The first person detections by room were in " + list + ".";
+      account = "First person " + (sightings.length === 1 ? "detection" : "detections") + " · " + list + ".";
     } else {
       const start = clock(groups[0].label.split(" - ")[0]);
       const end = clock(groups[groups.length - 1].label.split(" - ").pop());
@@ -94,11 +122,12 @@ function morningBriefing(report) {
     const moving = rooms.filter(row => row.motion);
     const light = rooms.filter(row => row.up || row.down);
     if (moving.length && moving.length === light.length && moving.every((row, i) => row === light[i])) {
-      story.append(node("p", "Cameras recorded both motion and light changes in " + names(moving) + "."));
+      activity.append(node("p", "Cameras recorded both motion and light changes in " + names(moving) + "."));
     } else if (moving.length || light.length) {
-      story.append(node("p", [moving.length ? "Cameras recorded motion in " + names(moving) + "." : "",
+      activity.append(node("p", [moving.length ? "Cameras recorded motion in " + names(moving) + "." : "",
         light.length ? "Light levels changed in " + names(light) + "." : ""].filter(Boolean).join(" ")));
     }
+    if (!bathroom?.outcomes.length) story.append(activity);
     // A snapshot without passage pairs still has a chronological hour table.
     // Describe a unique peak in motion events without inferring an occupant.
     const peak = hours.reduce((max, row) => Math.max(max, row.motion), 0);
@@ -108,12 +137,22 @@ function morningBriefing(report) {
         " had the most recorded motion events (" + number(peak) + ")."));
     }
   }
+  if (bathroom) {
+    const {possible, excluded, unresolved, other, limits} = bathroom;
+    const estimate = node("div", "", "brief-estimate");
+    estimate.append(node("span", "Experimental estimate", "brief-kicker"),
+      node("strong", possible ? number(possible) + " possible bathroom trip" + (possible === 1 ? "" : "s") :
+        "Bathroom trip count unknown"),
+      node("p", number(excluded) + " excluded for person detections in " + other + " · " + number(unresolved) + " unresolved"),
+      node("p", limits));
+    story.append(estimate);
+  }
   if (!passage || passage.reason) {
     story.append(note(passage?.reason || "This snapshot has no passage review. Trip count and time away are unknown."));
   } else {
-    const estimate = node("div", "", "brief-estimate");
-    estimate.append(node("span", "Experimental passage review", "brief-kicker"),
-      node("strong", passage.headline));
+    const estimate = node("div", "", bathroom ? "brief-note" : "brief-estimate");
+    if (!bathroom) estimate.append(node("span", "Experimental passage review", "brief-kicker"));
+    estimate.append(node("strong", passage.headline));
     if (passage.elapsed) {
       estimate.append(node("p", passage.elapsed + " in total between paired sightings."),
         node("p", "The destination and direction are unknown. " + passage.away));
@@ -126,11 +165,13 @@ function morningBriefing(report) {
         story.append(note(line));
       }
     }
-    for (const pair of passage.entries) {
+    for (const [i, pair] of passage.entries.entries()) {
+      const outcome = bathroom?.outcomes[i];
       const detail = fold(pair.title.replace(/(\d:\d\d) ([AP]M)/g, "$1\u00a0$2"),
-        pair.gap + " between sightings", "brief-pair");
+        pair.gap + " between sightings" + (outcome ? " · " + outcome.status : ""), "brief-pair");
       detail.append(node("p", pair.observed));
       if (pair.context) detail.append(node("p", pair.context));
+      if (outcome) detail.append(node("p", outcome.note, "brief-decision"));
       story.append(detail);
     }
     if (passage.single.length) {
@@ -147,7 +188,7 @@ function morningBriefing(report) {
 
   if (total.total) {
     const totals = section("Recorded signals");
-    totals.append(note(records(total) + " across " + number(rooms.length) + (rooms.length === 1 ? " room" : " rooms")),
+    totals.append(activity, note(records(total) + " across " + number(rooms.length) + (rooms.length === 1 ? " room" : " rooms")),
       counts(total), note("One person can trigger many detections. Motion and light changes can have other causes."));
 
     const timeline = section("Activity through the night");
