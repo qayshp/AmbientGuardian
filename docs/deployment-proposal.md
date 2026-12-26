@@ -172,6 +172,8 @@ The [reviewed M0 lab](../android/m0test/README.md) isolates the original experim
 
 ### Clock recovery
 
+Review the [device-by-interruption comparison](clock-return.md) before selecting a route. It distinguishes the ordinary launcher entry, existing startup integrations and a possible default Home role.
+
 **[M0C](https://github.com/qayshp/AmbientGuardian/issues/4) is the first implementation task.** The [Portal incident](experiments.md#portal-clock-interruption) shows why a working camera endpoint or a running process alone cannot verify the display. Investigate the crash cause separately from restoring the clock.
 
 1. Test opt-in recovery after boot, wake, process loss, launcher takeover and caregiver exit. Bound retries. Keep capture off unless an interrupted live session was opted in for recovery. A deliberate Stop must persist.
