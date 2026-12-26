@@ -48,6 +48,8 @@ Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://
 
 **Operations.** The current pilot runs an existing private Windows launcher. Check source counter changes over multiple rounds, verify that an authenticated text download matches the managed host copy and confirm rotation after an unattended night. The latest observed state is a dated checkpoint. Recheck the live host and [open deployment work](https://github.com/qayshp/AmbientGuardian/issues/19) separately.
 
+**Updates after merge.** [DEV-8](https://github.com/qayshp/AmbientGuardian/issues/33) can start offline. Read the [release and host responsibilities](deployment-proposal.md#updates-after-a-merge) before changing a workflow. Check branch rules, current CI, published assets and installed versions separately. Merging does not currently deploy. The [Windows host](experiments.md#december-26-2026--archive-comparison-and-update-readiness) already owns collection, history and process recovery. Automatic rollout and Android management remain proposed.
+
 Use [Contributing](../CONTRIBUTING.md) for setup and checks. Choose one row. The [roadmap](roadmap.md) gives the agreed sequence. The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the gates.
 
 | Work | First step without hardware | What still requires an operator |

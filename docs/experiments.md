@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Archive comparison and update readiness
+
+**Windows pilot, checked in UTC.** After the one-time move, the former computer held a retired copy and the always-on host ran [56902a0](https://github.com/qayshp/AmbientGuardian/commit/56902a0) under the private supervisor. A read-only [same-cutoff comparison](deployment-proposal.md#moving-history-without-losing-events) matched every retained event field, still count, byte count and event-to-image association. Compute separate SHA-256 digests in timestamp and ID order on each machine. Include each still's ID, length and content hash. Read in short batches and verify that the historical bounds and counts stay fixed. The source settings, room mappings and image choices also matched. Newer records were present only on the active host.
+
+This establishes preservation of the retained timeline at the comparison time. It cannot establish uninterrupted coverage, matching diagnostic logs or ongoing backup. The retired copy is outside automatic rotation. Keep it protected pending an owner decision. Never restart it as a second writer. Reconcile later events and current consent before any restore.
+
+**Update readiness.** At [59ad73f](https://github.com/qayshp/AmbientGuardian/commit/59ad73f), inspection of both workflows, branch rules, published assets and the pilot found no automatic path from merge to installation. Verify review and required-check enforcement before trusting a branch update. Existing local startup, supervision and previous software copies are useful for [rollout tests](deployment-proposal.md#updates-after-a-merge). Unattended version selection, verification and rollback remain untested. Start with [#33](https://github.com/qayshp/AmbientGuardian/issues/33).
+
 ## December 25, 2026 · Passage review and Portal interruption
 
 **Dashboard.** The [#28 merge](https://github.com/qayshp/AmbientGuardian/commit/56902a0) passed [host CI](https://github.com/qayshp/AmbientGuardian/actions/runs/51870907663). On the Windows pilot, 206 extracted files matched the export. All 141 host tests and 14 private adapter tests passed in isolation. The existing limited task resumed one writer and a sleep hold in about 4.8 seconds. The authorized read-only comparison matched retained metadata across 14 overnight windows, reproduced the opt-in [passage review](../hub/README.md#experimental-passage-review) and confirmed that the earlier saved text was unchanged. Anonymous access failed as expected. This checked arithmetic and presentation. We have no independent ground truth for routes, exact time away or missed trips.

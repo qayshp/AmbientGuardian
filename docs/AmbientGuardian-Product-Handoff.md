@@ -249,6 +249,8 @@ A provider may learn metadata even from generic content. Communicate that before
 
 **AR-05 · Installation.** A technically capable installer is acceptable initially. Daily caregiver use should need little administration. Work toward guided installation by a nontechnical caregiver. Aim for deliberate pairing with capture off, human-readable room names, source replacement, reconnect after address changes, clear last-good status, configuration backup and restore, and safe upgrades that preserve settings, permissions and history. Avoid hardcoded secrets, recurring manual logins and routine dependence on a development computer. Preserve the distinction between the household's chosen hub and a developer's tools.
 
+**Ongoing updates.** Once reviewed work reaches `main`, an enrolled household should be able to receive compatible hub updates without depending on the original contributor, computer or coding tool. An owner should be able to see the running version, any pending approval, why an update failed and whether monitoring recovered. Preserve local Stop, records and permissions. See [rollout and exceptions](deployment-proposal.md#updates-after-a-merge), including attended clock updates.
+
 ### Proposed minimum data contract
 
 Extend [the existing protocol](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/protocol/README.md) compatibly. This is a conceptual model for the next design review, with no mandated database schema or transport.

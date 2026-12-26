@@ -1,6 +1,6 @@
 # AmbientGuardian deployment plan
 
-**December 21, 2026 · M0 in progress · Host selection open**
+**December 26, 2026 · M0 in progress · Windows pilot host, long-term host selection open**
 
 [Current pilot](architecture.md) · [Roadmap](roadmap.md) · [Product decisions AR-01–05](AmbientGuardian-Product-Handoff.md#8-devices-hub-and-offline-operation)
 
@@ -21,7 +21,7 @@ Prioritize [M0C clock recovery](#clock-recovery). The camera-free installer lab 
 | Hub | Compare Portal and an existing computer with identical fixture deadlines, viewer and archive load. | Record the selection before M3. Test distributed inference where it improves freshness or privacy. |
 | Network | Carry camera frames over authenticated home Wi-Fi. Use Tailscale for private caregiver access and diagnostics. | Compare a Tailscale-only route with fixtures. Require offline recovery and an acceptable traffic path before changing the default. |
 | Installation | Publish one signed GuardianClock Home APK. Evaluate Obtainium on both manufacturers’ devices. | Build a separate camera-free GuardianUpdater only if the system installer works and existing tools cannot meet a specific requirement. |
-| Release control | Use a reviewed commit, isolated signing and deliberate publication. Update one device at a time. | Add a Portal-hosted cache if direct downloads are unsuitable. Keep software publication independent of the home network. |
+| Release control | [Build after a reviewed merge](#updates-after-a-merge). Let the household computer manage compatible hub updates under local policy. Keep Android installation attended. | Consider a local APK cache if direct downloads are unsuitable. Keep publication independent of the home network. |
 | Recovery | Restore a usable clock first. Default capture off and honor Stop and updates. | Test opt-in camera recovery separately with consent. |
 | History | Preserve individual events, historical assignments and consent through migration. | The pilot’s 15 days is a baseline. Agree on retention by data class before adding holds or longer-lived reports. |
 
@@ -34,12 +34,17 @@ flowchart TB
         S["Non-imaging sensor"] -->|"Local adapter"| H
         H["One local hub on computer or Portal"] --> D["Timeline, coverage and reports"]
         D --> V["Authorized caregiver view"]
+        T["Local update manager"] -.->|"Scheduled switch and health check"| D
+        U["Attended updater on each Android device"]
     end
     D -.->|"Future approved notice only"| N["Selected recipient"]
-    G["GitHub Releases"] -.->|"Signed APK pulled on demand"| U["Updater on each Android device"]
+    M["Reviewed merge to main"] --> B["Hosted build and tests"]
+    B --> R["Authorized signed release"]
+    R -.->|"Computer pulls verified hub bundle"| T
+    R -.->|"Published Home APK"| U
 ```
 
-This diagram includes future functions. The [current path](architecture.md#running-pilot) has no non-imaging adapter, coverage archive, reports or external delivery. A hub can sample newest frames or ingest compact results from capable sources. A viewer needs no camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
+This diagram includes future functions. The [current path](architecture.md#running-pilot) already saves [local morning reports](../hub/README.md#automatic-morning-reports). It has no non-imaging adapter, continuous coverage archive, automatic deployments or external delivery. A hub can sample newest frames or ingest compact results from capable sources. A viewer needs no camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
 
 Keep Day Clock installed and preserve its data, launcher and startup configuration. Leave the existing pilot in place during validation. Installing software, granting special access, changing network policies and starting a live session are separate operator decisions.
 
@@ -98,11 +103,29 @@ Add a **Network health** view showing display visibility and minute advancement,
 
 ## Release and update process
 
+### Updates after a merge
+
+**Goal.** A contributor using any computer, coding assistant or model opens a pull request. Once reviewed work merges to `main`, GitHub builds and tests the resulting commit. An enrolled household computer can automatically deploy eligible hub and dashboard changes, verify recovery and show the result. The contributor can close the laptop after merging. Use the always-on Windows pilot host as the first target. [Comparing future hubs](#capacity-experiment) remains independent.
+
+**Today.** At [59ad73f](https://github.com/qayshp/AmbientGuardian/commit/59ad73f) the [host workflow](../.github/workflows/guardianhub.yml) tests PRs and pushes to `main` on Windows and Linux. [Android CI](../.github/workflows/android.yml) runs on selected paths or manual dispatch. Neither workflow updates a household. The [Windows installation](experiments.md#december-25-2026--passage-review-and-portal-interruption) uses operator-verified exports and a private launcher. [Supervision](dashboard-supervision.md) recovers an installed version. It does not select or install a successor.
+
+| Proposed responsibility | Required behavior |
+| --- | --- |
+| GitHub builds | Require a reviewed PR, [protected branch and required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches). Recheck the exact merged commit, including shared protocol changes. A branch update alone is insufficient. Skip rollout for docs-only changes. Build once on hosted runners. Never run PR code on the household computer. |
+| Separate release authority | Promote those same tested bytes. Bind the repository, approved workflow, full source revision, component, channel, increasing release number, expiry, dependency hashes, bundle digest and compatible versions to a signed manifest. Check [provenance](https://docs.github.com/en/actions/concepts/security/artifact-attestations) separately from permission to deploy. Hold failed, missing or superseded builds. Keep signing keys away from build scripts and the home. |
+| Household update manager | Request releases over an outbound connection. Verify the pinned signer, provenance, freshness and local policy before staging. No inbound webhook, live Git checkout or [self-hosted CI runner](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners). Isolate the updater from camera credentials and private data. Expose controls only to the authorized local owner. Show installed, offered and last healthy versions, pending approvals, pause, retry and failure reasons locally. Keep working offline on the last healthy version. |
+| Local supervisor | In an approved window check available space, baseline health and a tested backup. Defer during monitoring gaps or report generation. Stage the verified bundle and its dependencies while the current version runs. Preserve Stop through restarts. Transfer the writer lock once. Verify the running commit, authenticated dashboard, archive, reporting and advancing checks from previously healthy sources. A dark scene need not contain a detection. |
+| Recovery | If verification fails, stop the candidate, restore the prior compatible software and verify it against the current archive. Never restore an older database over new events. Keep a failed version quarantined across reboots until an explicit retry. Block incompatible Android updates. Halt and report locally if recovery fails. Ignore duplicates and late older builds. Keep the viewer and clocks informed of gaps. |
+
+**Enable in stages.** Begin with [DEV-8](https://github.com/qayshp/AmbientGuardian/issues/33) on invented evidence. Next rehearse two releases, interruption, a bad bundle and failed health checks on disposable data. Verify one writer, preserved event IDs and photo bytes, no repeated install and a working Stop with the laptop offline. Start real updates with explicit approval per version. Only a separately approved policy could later allow routine compatible updates automatically. Keep changes to the updater, signing trust, schema, permissions, privacy, retention or incompatible protocols attended. Hold unclassified changes for review.
+
+**Android remains separate.** A merge can prepare a candidate. The host can track versions and offer verified packages after publication. Signing, release approval and Android installer prompts still apply. No remote camera Start. See the [Home release contract](guardianclock-updates.md#release-contract).
+
 ### Publish one Android package
 
 The proposed GuardianClock Home embeds the node service. Include an Android hub role only if the Portal path is selected. Keep the standalone Node, Lab and installer experiment out of the household release. Use the [release contract and Obtainium settings](guardianclock-updates.md#release-contract) for exact names, filters and signing checks.
 
-1. **Build a reviewed commit.** Dispatch from protected `main`, record the full commit and associate it with a unique release tag. Require an increasing [version code](https://developer.android.com/studio/publish/versioning), including test releases distributed in the field. Run read-only PR checks without signing secrets. Build and test a non-debuggable APK covering API 28 and 29 and both ARM architectures on hosted runners. Keep CI outside the home network.
+1. **Build a reviewed commit.** For the initial attended release, dispatch from protected `main`, record the full commit and associate it with a unique release tag. A future merge build must meet these same checks before promotion. Require an increasing [version code](https://developer.android.com/studio/publish/versioning), including test releases distributed in the field. Run read-only PR checks without signing secrets. Build and test a non-debuggable APK covering API 28 and 29 and both ARM architectures on hosted runners. Keep CI outside the home network.
 2. **Approve and sign.** A separate protected job verifies the digest, package, version, permissions and reviewed source before signing. Use a dedicated Home key, isolated from project build scripts, and test restoration from encrypted offline backups. A sole maintainer can explicitly approve where policy permits. With [prevent self-review](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers) enabled, a different eligible reviewer must approve. If the required approval is unavailable, hold publication.
 3. **Publish verified bytes.** Check the final signer with [apksigner](https://developer.android.com/tools/apksigner). Only the publishing job needs release write access. Record the file size, SHA-256, version, source commit, supported hub protocol and recovery instructions. Test one candidate before making those identical bytes stable. Check redistribution rights, including the Portal SDK. Keep credentials, configuration, captures and household information out of public assets.
 4. **Install with a person present.** Verify the updater and Home signer fingerprints independently during setup. Use [Obtainium](https://github.com/ImranR98/Obtainium) with the stable release filter and expected signer. Start with manual checks. Enable periodic checks only by choice. A verified file transfer is the alternative if a browser or picker is unavailable. An ordinary [trusted installer](https://developer.android.com/reference/android/content/pm/PackageManager#canRequestPackageInstalls()) can still require [Android confirmation](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)). Count prompts per changed package. Never promise silent installation or a single tap across packages.
@@ -118,11 +141,9 @@ The [verified updater packages](guardianclock-updates.md#evidence-before-a-devic
 
 ### Conditional alternatives
 
-**Local software cache.** If internet-isolated clocks need updates, import the verified APK to the Portal from a phone or let an authorized Portal fetch it. A separate camera-free updater may fetch a signed catalog over pinned HTTPS. Bind the channel, package, version, minimum SDK, size and digest to the exact file. Reject unexpected paths, redirects, oversized files, wrong signers and replay. Keep the last good set during a failed sync. An offline check can only offer releases already present.
+**Local software cache.** If internet-isolated clocks need updates, import the verified APK to the selected host from a phone or let an authorized host fetch it. A separate camera-free updater may fetch a signed catalog over pinned HTTPS. Bind the channel, package, version, minimum SDK, size and digest to the exact file. Reject unexpected paths, redirects, oversized files, wrong signers and replay. Keep the last good set during a failed sync. An offline check can only offer releases already present.
 
-**Computer host.** Qualify an existing always-on machine against the same criteria as the Portal. Keep any Python deployment manual initially. Android signatures cannot authenticate Python code. Before automating, sign a separate manifest covering an immutable hub bundle, dependency hashes, version and commit. Verify with an independently pinned key. Never run a fresh download of an unverified tag archive.
-
-Stage all dependencies while the old service runs. Back up private state, switch versions and check the actual running commit and polling health. On failure, stop the candidate, restart and verify the previous service, withhold the device feed and quarantine the failed version until explicit retry. Keep dashboard data in owner-only writable storage separate from the deployment account. Keep schema changes attended.
+**Computer host.** Use the [separate hub release process](#updates-after-a-merge). An Android signature cannot authenticate Python code. Keep credentials and writable household state outside software directories. Let the existing data owner perform backups. A deployment account needs no archive access.
 
 ## Moving history without losing events
 

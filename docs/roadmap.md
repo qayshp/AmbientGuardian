@@ -36,6 +36,10 @@ These three workstreams reflect the agreed priorities. The [later sequence and e
 
 ## Deployment sequence
 
+**Goal for updates.** Work can come from any developer, coding tool or model. Open a PR on GitHub. After review and merge to `main`, GitHub should build and test that exact commit. The always-on household computer should automatically deploy eligible hub and dashboard updates, check the running version and feeds, and recover the previous version if needed. No developer laptop, local checkout or open chat should be required.
+
+**Current gap.** Builds and tests run today. Deployment still needs an operator. Start with the Windows pilot host and an [offline rehearsal in #33](https://github.com/qayshp/AmbientGuardian/issues/33). The [rollout plan](deployment-proposal.md#updates-after-a-merge) separates trusted releases, household opt-in, maintenance windows and rollback. Android package delivery can be prepared centrally. Installation remains attended on each clock.
+
 [Milestone M0](https://github.com/qayshp/AmbientGuardian/milestone/1) tracks deployment feasibility. The [M0–M6 gates](deployment-proposal.md#implementation-and-acceptance) apply to the selected topology. They do not block offline product work.
 
 - **M0C first.** Preserve Day Clock. Do not infer display recovery from a camera endpoint or VPN reconnect.

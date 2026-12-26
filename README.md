@@ -50,7 +50,7 @@ Use the [task-specific checks](CONTRIBUTING.md#host-baseline) or [Android build 
 | [Project handoff](docs/handoff.md) | Current milestone, next tasks, known limits and how to resume without the chat |
 | [Product handoff](docs/AmbientGuardian-Product-Handoff.md) | Goals, requirement IDs, worked examples and decisions still open |
 | [Roadmap](docs/roadmap.md) and [assignments](docs/tasks.md) | Product priorities, development briefs, research questions and dependencies |
-| [Deployment plan](docs/deployment-proposal.md) and [release design](docs/guardianclock-updates.md) | Host selection, network and update decisions, migration and acceptance checks |
+| [Deployment plan](docs/deployment-proposal.md), [updates after merge](docs/deployment-proposal.md#updates-after-a-merge) and [Android releases](docs/guardianclock-updates.md) | Host selection, proposed rollout from `main`, network, migration, recovery and acceptance checks |
 | [Architecture](docs/architecture.md) and [protocol](protocol/) | Component roles, transport, polling, stale frames, health and experimental activity |
 | [Dashboard](hub/README.md#local-room-dashboard) and [two-room pilot](docs/two-room-pilot.md) | Viewer access, history, manual pairing and field verification |
 | [Android apps](android/README.md) and [installer lab](android/m0test/README.md) | Modules, fixture benchmarks and attended tests |
