@@ -86,6 +86,8 @@ Review [the trial](experiments.md#december-18-2026--portal-recovery-trial), [Rec
 
 ### SPIKE-2 · Trace loss of the live-camera marker separately from display recovery
 
+[Source review and simulated boundaries](camera-recovery.md) record what can clear the marker. The reboot cause remains unresolved. Keep the original acceptance criteria below for review.
+
 [Issue #12](https://github.com/qayshp/AmbientGuardian/issues/12) · GC-06, PV-02 · [#4](https://github.com/qayshp/AmbientGuardian/issues/4)
 
 Trace [CaptureService](../android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java), [ClockActivity](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java) and [Recovery](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/Recovery.java) against the [two physical outcomes](experiments.md#december-18-2026--portal-recovery-trial). Coordinate with DEV-1 without editing its tests.
