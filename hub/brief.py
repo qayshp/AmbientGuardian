@@ -133,6 +133,29 @@ def _fraction(n, total):
     return f"{100*n/total:.0f}%"
 
 
+def _missing_blocks(series):
+    """Join adjacent measurement blocks with the same missing capability."""
+    blocks = []
+    for s in series:
+        if s.interrupted:
+            continue  # Already labelled as a reset, never bridge it.
+        if not s.total:
+            reason = "No settled checks were reported."
+        elif not s.person and not s.scene:
+            reason = "No usable person checks or scene replies."
+        elif not s.person:
+            reason = "No usable person checks. Motion or light readings still arrived."
+        elif not s.scene:
+            reason = "Person checks returned but no scene replies arrived."
+        else:
+            continue
+        if blocks and blocks[-1][1:] == (s.start, reason):
+            blocks[-1] = blocks[-1][0], s.end, reason
+        else:
+            blocks.append((s.start, s.end, reason))
+    return blocks
+
+
 def _observations(checks, rooms, a, b, zone):
     """Keep overlapping capabilities separate. Never turn counts into minutes."""
     by_room = defaultdict(list)
@@ -162,18 +185,29 @@ def _observations(checks, rooms, a, b, zone):
         label = _label(rooms[key])
         if all(s.interrupted for s in series):
             continue
-        if not total:
-            warnings.append(f"{label} · {bounds}. No completed checks in the supplied readings.")
-        else:
+        blocks = _missing_blocks(series)
+        # Bound the opening section. Keep every interval in the details.
+        for first, last, reason in blocks[:2]:
+            warnings.append(f"{label} · {_interval(first, last, zone)}. {reason}")
+        if len(blocks) > 2:
+            count = len(blocks) - 2
+            unit = "block" if count == 1 else "blocks"
+            warnings.append(f"{label} · See the check details for {count} more "
+                            f"measurement {unit} with missing results.")
+            notes.extend(f"{label} · {_interval(first, last, zone)}. {reason}"
+                         for first, last, reason in blocks[2:])
+        if total:
             quality.append((label, bounds, _fraction(person, total), _fraction(scene, total)))
-            if len(series) > 1 and 0 < person < total:
+            if len(series) > 1 and 0 < person < total and all(s.person for s in series):
                 weak = min((s for s in series if s.total), key=lambda s: s.person / s.total)
                 if weak.person < weak.total:
                     notes.append(f"{label} · Lowest share of usable person results · "
                                  f"{_interval(weak.start, weak.end, zone)} "
                                  f"({weak.person:,} of {weak.total:,}).")
-        if any(x.end != y.start for x, y in zip(series, series[1:])):
-            warnings.append(f"{label} has breaks between measurements. Totals omit those breaks.")
+        for x, y in pairwise(series):
+            if x.end != y.start:
+                warnings.append(f"{label} · {_interval(x.end, y.start, zone)}. Totals omit breaks "
+                                "between measurements.")
     return by_room, tuple(measurements), tuple(quality), warnings, tuple(notes)
 
 
@@ -210,8 +244,14 @@ def _nearby_checks(pair, series, name, zone):
         return ""
     usable = sum(s.person for s in touching)
     span = _interval(touching[0].start, touching[-1].end, zone)
-    return (f"{name} · {span}. Usable person results on {usable:,} of {total:,} checks. "
-            "The readings cannot pinpoint which checks fell between the sightings.")
+    summary = f"{name} · {span}. Usable person results on {usable:,} of {total:,} checks. "
+    inner = [s for s in touching if start <= s.start and s.end <= end]
+    inside = sum(s.person for s in inner)
+    if inside:
+        unit = "result" if inside == 1 else "results"
+        return (summary + f"Readings wholly between the sightings account for {inside:,} usable {unit}. "
+                "These are check times. The camera could still miss a crossing.")
+    return summary + "The readings cannot pinpoint which checks fell between the sightings."
 
 
 def _room_totals(events, rooms):
@@ -343,8 +383,11 @@ def _review(night, route, rooms, aliases, other, zone):
                       f"detection in {other_name} between sightings. A check may have succeeded outside "
                       "that gap. A match does not establish a visit.")
     if n:
-        which = f"Across all {n} passage pairs" if n > 1 else "For the passage pair"
-        limits.insert(0, f"{which} · {story['elapsed']} between sightings. Actual time away is unknown.")
+        if n == 1:
+            explanation += f"The closest sightings were {story['elapsed']} apart. "
+        else:
+            explanation += f"The gaps between closest sightings across all {n} pairs total {story['elapsed']}. "
+        explanation += "Actual time away is unknown."
     else:
         explanation += "Trip count and time away are unknown."
     if result["unpaired"]:

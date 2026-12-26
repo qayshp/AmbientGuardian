@@ -150,6 +150,19 @@ class BriefTests(unittest.TestCase):
         self.assertIn(note, html(result))
         self.assertIn(note, text(result))
 
+    def test_only_intervals_wholly_inside_a_pair_contribute_to_its_lower_bound(self):
+        def block(start, end, usable):
+            return Checks("c", A + start*60_000, A + end*60_000, 300, usable, 300)
+        checks = (block(0, 41, 200), block(41, 43, 12), block(43, 45, 6), block(45, 60, 202))
+        review = brief(replace(example(pairs=1), checks=checks))
+        note = review.moments[0].checks
+        self.assertIn("420 of 1,200", note)
+        self.assertIn("wholly between the sightings account for 18 usable results", note)
+        self.assertIn("closest sightings were 5 min 30 sec apart", review.explanation)
+        summary = brief(example()).explanation
+        self.assertIn("across all 2 pairs total 11 min", summary)
+        self.assertIn("Actual time away is unknown", summary)
+
     def test_alternative_person_at_nearest_endpoints_vs_outside(self):
         # First Hall group is 22:40:00–22:40:30. Other room detections
         # before departure or after a return can be expected.
@@ -200,6 +213,30 @@ class BriefTests(unittest.TestCase):
         after = replace(night, checks=(Checks("c", A + 3_600_000, B, 500, 400, 480),))
         self.assertEqual(brief(after).moments[0].outcome, "unknown")
         self.assertEqual(brief(after).moments[1].outcome, "overlap")
+
+    def test_join_adjacent_blocks_without_hiding_recovery_or_missing_scene_results(self):
+        unit = 30 * 60_000
+        slots = [(0, 180), (0, 150), (201, 201), (0, 0), (10, 0)]
+        checks = tuple(Checks("c", A + i*unit, A + (i+1)*unit, 201, p, s)
+                       for i, (p, s) in enumerate(slots))
+        row = brief(replace(example(), checks=checks))
+        self.assertEqual(len([w for w in row.warnings if "Motion or light readings" in w]), 1)
+        self.assertTrue(any("Library · 10:00:00 PM – 11:00:00 PM" in w for w in row.warnings))
+        self.assertTrue(any("No usable person checks or scene replies" in w for w in row.warnings))
+        for content in (html(row), text(row)):
+            self.assertLess(content.index("Motion or light readings"), content.index(row.headline))
+            self.assertIn("Person checks returned but no scene replies", content)
+        self.assertEqual(row.moments[0].outcome, "unknown")
+
+    def test_unknown_blocks_and_breaks_are_never_joined_as_one_outage(self):
+        unit = 30 * 60_000
+        checks = (Checks("c", A, A+unit, 20, 0, 10),
+                  Checks("c", A+unit, A+2*unit, 0, 0, 0, interrupted=True),
+                  Checks("c", A+3*unit, A+4*unit, 20, 0, 10))
+        row = brief(replace(example(), checks=checks))
+        self.assertEqual(len([w for w in row.warnings if "Motion or light readings" in w]), 2)
+        self.assertTrue(any("Library · 11:00:00 PM – 11:30:00 PM" in w for w in row.warnings))
+        self.assertTrue(any("unknown and excluded" in w for w in row.warnings))
 
     def test_no_counter_time_implied_and_no_double_counting(self):
         s = Checks("c", A, B, 60, 10, 50)
