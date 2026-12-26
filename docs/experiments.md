@@ -2,6 +2,16 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 26, 2026 · Seven-night comparison
+
+The Windows hub and private viewer now run [848c024](https://github.com/qayshp/AmbientGuardian/commit/848c024). The [comparison](../hub/README.md#last-7-nights) keeps calendar dates visible even without records. Otherwise gaps in monitoring could look like fewer movement periods or earlier activity. The reference median is descriptive only. The [comparison rules](coverage.md#comparing-nights) separate missing data, movement, morning activity and saved passage decisions.
+
+**Offline checks.** Windows passed 198 tests with the optional dependencies. [Windows and Linux CI](https://github.com/qayshp/AmbientGuardian/actions/runs/51993109094) passed. Synthetic browser checks covered missing dates, clock boundaries, expanded rows, links, malformed responses, lost access, downloads and narrow displays. The target verified 233 packaged files and passed four isolated launcher tests plus 48 selected host tests. Three Node.js tests skipped there passed on the development host.
+
+**Deployment.** Before switching, compared seven real windows using read-only metadata on the development computer and staged hub. All aggregate fields matched. Retained backups of the three changed viewer assets and launcher files, the existing supervisor and the one-writer archive. The supervised worker came up on its first attempt. Verified three advancing sources, healthy writes, both original reports, viewer access checks, sleep hold and unchanged reminder enrollment and schedule.
+
+**Live viewer.** An initial browser load timed out after restart before requesting report text. Cause undetermined. Repeated private HTTPS checks passed. The deployed comparison in phone-sized Chrome matched the preview pixel for pixel. Opening the earlier saved date cleared the comparison, and Back restored the selected week. Both original texts matched and the current download was unchanged. No new notification or camera commands. Check the next unattended morning on the physical phone and confirm that the week advances exactly one date. Recheck access after a future restart.
+
 ## December 26, 2026 · Narrative briefing
 
 **Scheduled reminder.** Before the upgrade, the recipient reported receiving the scheduled notification on the iPhone and reading that morning's report. The viewer recorded an accepted send. The earlier [test](#december-26-2026--morning-link) used a different date. The initial measured night had incomplete check history. Zero qualifying pairs obscured useful activity. The [revised briefing](../hub/README.md#automatic-morning-reports) separates movement, passages worth reviewing and possible trips. Missing evidence can leave the count unknown.
