@@ -175,7 +175,7 @@ class VersionConflict(Exception):
 
 class Dashboard:
     def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=(), morning_reports=False,
-                 existing=False):
+                 expected_archive=None):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
@@ -186,7 +186,7 @@ class Dashboard:
         self.retries = {}
         self.bindings = {name: token for name, _, token in sources if isinstance(token, Binding)}
         self.persistent = history_path is not None
-        if existing and not self.persistent:
+        if expected_archive is not None and not self.persistent:
             raise ArchiveSettingsError("A supervised dashboard needs an existing archive.")
         if morning_reports and not self.persistent:
             raise ValueError("Automatic morning reports require a persistent archive.")
@@ -206,7 +206,7 @@ class Dashboard:
                     "Restore valid settings matching every source ID, including explicit enabled "
                     "and event_images booleans. See hub/README.md, Archive safety.") from error
         else:
-            if existing or (self.persistent and history_path.exists() and history_path.stat().st_size):
+            if expected_archive is not None or (self.persistent and history_path.exists() and history_path.stat().st_size):
                 raise ArchiveSettingsError(
                     "Existing history requires its matching settings file. Restore it before restarting.")
             initial = {name: {"label": f"Camera {i+1}", "room": f"Room {chr(65+i)}", "enabled": i < 2,
@@ -220,7 +220,7 @@ class Dashboard:
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
-                               existing=existing)
+                               expected_archive=expected_archive)
         self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 import psutil
 
-from hub.history import History, iso
+from hub.history import ArchiveSettingsError, History, iso
 from hub.leases import lease
 from hub.managed import HOST, KEY, SETTINGS, SOURCES, demo, preflight
 from hub.supervisor import (BUSY_PORT, DUPLICATE, HISTORY, PREREQUISITES, ROOT, STOPPED,
@@ -96,8 +96,47 @@ class Controls(ProfileTest):
         self.assertEqual(self.host.worker(key), PREREQUISITES)
         path.write_bytes(self.original[KEY])
         with self.assertRaises(FileNotFoundError):
-            History(self.home / "missing.sqlite3", existing=True)
+            History(self.home / "missing.sqlite3", expected_archive=b"missing")
         self.assertFalse((self.home / "missing.sqlite3").exists())
+        self.preserved()
+
+    def test_writer_rechecks_archive_and_consent_after_preflight(self):
+        profile = preflight(self.home)
+        for denied, identity in ((True, profile.archive_id), (False, b"other")):
+            decisions = {"demo-a": not denied, "demo-b": True}
+            with self.assertRaises(ArchiveSettingsError):
+                History(self.db, decisions=decisions, expected_archive=identity)
+            self.preserved()
+
+    def test_stop_with_full_disk_drops_only_the_enable_marker(self):
+        self.host.change(True)
+        with patch("hub.supervisor.put", side_effect=OSError("disk full")):
+            self.host.change(False)
+        restarted = Supervisor(self.home)
+        self.assertIsNone(restarted.generation())
+        self.assertEqual(restarted.watch(), 0)
+        self.preserved()
+
+    def test_recover_hot_journal_under_exclusive_lease(self):
+        # Simulate loss of an independent writer mid-transaction. Force dirty
+        # pages to disk before exiting, so recovery really requires rollback.
+        body = """import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA cache_size=1")
+db.execute("BEGIN EXCLUSIVE")
+db.execute("INSERT INTO settings VALUES ('interrupted', zeroblob(300000))")
+os._exit(67)
+"""
+        with lease(self.host.writer) as own:
+            self.assertTrue(own)
+            failed = subprocess.run([sys.executable, "-B", "-c", body, str(self.db)], timeout=10)
+            self.assertEqual(failed.returncode, 67)
+        self.assertTrue(Path(str(self.db)+"-journal").is_file())
+        self.host.change(True)
+        self.assertEqual(self.host.status()["state"], "waiting_for_supervisor")
+        with closing(sqlite3.connect(self.db.as_uri() + "?mode=ro", uri=True)) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM settings WHERE key='interrupted'").fetchone())
+            self.assertEqual(db.execute("PRAGMA quick_check").fetchone(), ("ok",))
         self.preserved()
 
     def test_scope_and_consent_mismatch_preserve_history(self):

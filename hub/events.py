@@ -65,7 +65,7 @@ class WindowTooLarge(ValueError):
 
 
 class Timeline:
-    def __init__(self, sources, now, history_path=None, *, confirmed_removals=(), existing=False):
+    def __init__(self, sources, now, history_path=None, *, confirmed_removals=(), expected_archive=None):
         self.events = {}
         self.since = dict.fromkeys(sources, now)
         self.sessions = {}
@@ -84,7 +84,7 @@ class Timeline:
         if history_path is not None:
             decisions = consent_map([dict(item, id=name) for name, item in sources.items()])
             self.archive = History(history_path, decisions=decisions, confirmed_removals=confirmed_removals,
-                                   existing=existing)
+                                   expected_archive=expected_archive)
             self.cursor = self.archive.cursor
 
     def _maintenance(self, now):

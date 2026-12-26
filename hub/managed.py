@@ -10,7 +10,7 @@ import time
 
 from .dashboard import (Dashboard, DashboardServer, check_token, demo_sources, private_path,
                         room_aliases, room_names, settings_from_document, viewer_token)
-from .history import APP_ID, consent_map, unique_fields
+from .history import consent_map, supervisor_identity, unique_fields
 from .pairing import dashboard_sources
 from .supervisor import (BUSY_PORT, FAILED, HEARTBEAT, HISTORY, PREREQUISITES, STALE, STOPPED, put)
 
@@ -45,10 +45,11 @@ class Profile:
     token: str
     sources: list | None
     scope: str
+    archive_id: bytes
 
 
-def preflight(home):
-    """Read existing inputs without opening a writer, touching nodes or contacting a listener."""
+def preflight(home, *, writer_owned=False):
+    """Inspect existing inputs only. A lease owner may let SQLite roll back a crash."""
     def file(name):
         path = home / name
         require(path.resolve() == path and path.is_file() and path.stat().st_size > 0 and path.stat().st_nlink == 1)
@@ -66,7 +67,8 @@ def preflight(home):
     token = check_token(file(KEY).read_text("ascii").strip())
     routes = None
     if spec["mode"] == "paired":
-        routes = dashboard_sources(file(SOURCES))
+        source_data = file(SOURCES).read_bytes()
+        routes = dashboard_sources(home / SOURCES, data=source_data)
         # This portable child has no way to authenticate a local ADB forward.
         # That transport needs its own identity-checking adapter.
         require(all(url.startswith("https://") and binding.fingerprint for _, url, binding in routes))
@@ -81,28 +83,22 @@ def preflight(home):
     aliases = room_names(settings)
     room_aliases(settings, aliases)
     approved = consent_map(settings["sources"])
-    with closing(sqlite3.connect(file(HISTORY).as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
-        require(db.execute("PRAGMA application_id").fetchone() == (APP_ID,))
-        values = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('cursor','source_roster')"))
-        roster = json.loads(values["source_roster"], object_pairs_hook=unique_fields)
-        require(isinstance(roster, dict) and all(type(active) is bool for active in roster.values()))
-        require({name for name, active in roster.items() if active} == set(ids))
-        require(all(name in roster for name, in db.execute("SELECT DISTINCT source_id FROM events")))
-        # Never trigger automatic deletion by opening an inconsistent transfer.
-        owners = db.execute("SELECT DISTINCT e.source_id FROM images i LEFT JOIN events e ON e.id=i.id")
-        require(all(approved.get(name) for name, in owners))
-        require(isinstance(values["cursor"], bytes) and len(values["cursor"]) == 32)
-        fingerprint = hashlib.sha256(values["cursor"])
+    # A read-only connection cannot recover a hot rollback journal. Open only
+    # the existing file under the writer lease, without provisioning a new DB.
+    mode = "rw" if writer_owned else "ro"
+    with closing(sqlite3.connect(file(HISTORY).as_uri() + "?mode=" + mode, uri=True, timeout=1)) as db:
+        archive_id = supervisor_identity(db, approved)
+    fingerprint = hashlib.sha256(archive_id)
     fingerprint.update(token.encode("ascii"))
     fingerprint.update(json.dumps(spec, sort_keys=True).encode())
     if routes:
-        fingerprint.update(file(SOURCES).read_bytes())
-    return Profile(spec["port"], spec["morning_reports"], token, routes, fingerprint.hexdigest())
+        fingerprint.update(source_data)
+    return Profile(spec["port"], spec["morning_reports"], token, routes, fingerprint.hexdigest(), archive_id)
 
 
 def serve(home, scope, enabled, ready):
     try:
-        profile = preflight(home)
+        profile = preflight(home, writer_owned=True)
         require(profile.scope == scope)
     except (OSError, TypeError, ValueError, KeyError, sqlite3.Error):
         return PREREQUISITES
@@ -119,7 +115,7 @@ def serve(home, scope, enabled, ready):
         if not enabled():
             return STOPPED
         dashboard = Dashboard(sources, home / SETTINGS, is_demo, history_path=home / HISTORY,
-                              morning_reports=profile.reports, existing=True)
+                              morning_reports=profile.reports, expected_archive=profile.archive_id)
         stack.callback(dashboard.state.close)
         server.dashboard = dashboard
         server.timeout = .25

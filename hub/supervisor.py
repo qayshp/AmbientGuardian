@@ -103,8 +103,15 @@ class Supervisor:
                     if not free:
                         raise RuntimeError("Wait for the previous writer to exit")
                     from .managed import preflight
-                    scope = preflight(self.home).scope
-            put(self.intent, dict(enabled=enable, generation=secrets.token_hex(16), scope=scope))
+                    scope = preflight(self.home, writer_owned=True).scope
+            try:
+                put(self.intent, dict(enabled=enable, generation=secrets.token_hex(16), scope=scope))
+            except OSError:
+                if enable:
+                    raise
+                # Even when the disk is full, removing our own enable marker
+                # can still make Stop durable. An absent marker means paused.
+                self.intent.unlink(missing_ok=True)
 
     def status(self):
         # A stale file alone never establishes liveness. Do not display free text
