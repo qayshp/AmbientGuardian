@@ -33,7 +33,7 @@ Agree on the rooms, access and image retention before enabling a household timel
 
 ## Morning snapshots
 
-[Automatic morning reports](../hub/README.md#automatic-morning-reports) require explicit opt-in. Plain text includes times, room names and grouped observations. Keep the index and files in the private archive directory, outside source control and cloud sync. They inherit host storage protection. No images, audio, identifying device fields, credentials or automatic external delivery. Room names can still be sensitive. Every paired viewer can read these reports.
+[Automatic morning reports](../hub/README.md#automatic-morning-reports) require explicit opt-in. Plain text includes times, room names and grouped observations. With a [passage profile](../hub/README.md#experimental-passage-review) it can also expose the home layout, inferred routes and intervals between sightings. Keep the profile private alongside the other settings. Keep the index and files in the private archive directory, outside source control and cloud sync. They inherit host storage protection. No images, audio, identifying device fields, credentials or automatic external delivery. Room names can still be sensitive. Every paired viewer can read these reports.
 
 While enabled, the host checks at startup and periodically, expiring managed reports when their first window boundary reaches the 15-day cutoff. Downloads check expiry independently. Stopping the hub or disabling export stops on-disk rotation. An operator must review leftover files when retiring the host, changing retention or removing consent. Downloaded copies, backups and manually modified files need their own deletion plan. Locking the dashboard cannot retract a copy.
 
