@@ -107,7 +107,17 @@ Under **Overnight activity → Saved morning reports**, choose the ending mornin
 
 **Morning update.** When you open a three-room briefing, the dashboard can also show a separate account of the same morning from 07:00 up to the earlier of the viewing time or 08:45. This is calculated on demand from retained activity. Reopen to refresh. It changes neither the 22:00–07:00 totals nor the downloaded report. A missing supplement leaves the saved text readable. No new photographs or alert content are involved.
 
-**Original and live views.** Expand **Original report text** to inspect the saved text, or choose **Download text** for the unchanged file. The [parser](web/snapshot.js) checks the ending date, section layout and totals before the [briefing](web/briefing.js) displays the snapshot. Unsupported formats open as text. Keep both scripts with the matching viewer and template. A dated link never rebuilds observations from live records. To review later corrections, choose **Overnight activity** and scroll to **Starting date**. If the phone and hub share a time zone, choose the previous evening, 10 PM to 7 AM, then tap **Show report**. This separate view uses the phone's time zone and events still retained.
+#### Last 7 nights
+
+On a measured three-room briefing, compare the selected morning with the six preceding calendar dates in hub time. Tap a date to see the longest gap between recorded movement periods, possible bathroom trips, separate passages to review and the first recorded motion from 07:00 to 08:45. Open an earlier briefing if one was saved. Older reports that predate camera checks keep their original display.
+
+- **Periods** count new movement periods beginning between midnight and 07:00. Motion continuing across midnight can mark a quarter-hour without starting a new period. The gap spans two movement records anywhere in the full 22:00–07:00 night. It cannot establish sleep.
+- **First motion** is limited to the morning window. It cannot establish a wake time. Green marks cover quarter-hours between midnight and 07:00. A clock change can shorten or lengthen that strip.
+- **No records** means the archive had no overnight events. **No data** means the comparison could not use that window. The [comparison rules](../docs/coverage.md#comparing-nights) exclude both from the median. Independent morning activity may still be visible for an empty night.
+
+The comparison is calculated on demand. It can change as retained events expire. The original text download and the generic daily notification stay the same.
+
+**Original and live views.** Expand **Original report text** to inspect the saved text, or choose **Download text** for the unchanged file. The [parser](web/snapshot.js) checks the ending date, section layout and totals before the [briefing](web/briefing.js) displays the snapshot. Unsupported formats open as text. Keep both scripts with the matching viewer and template. The dated link always preserves the original download. Labelled additions use retained metadata. To review later corrections, choose **Overnight activity** and scroll to **Starting date**. If the phone and hub share a time zone, choose the previous evening, 10 PM to 7 AM, then tap **Show report**. This separate view uses the phone's time zone and events still retained.
 
 Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with `test_report_store.py` for synthetic grouping, clock changes, recovery, access control and rotation.
 

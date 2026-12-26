@@ -100,7 +100,10 @@ function morningBriefing(report) {
 
   const activity = document.createDocumentFragment();
   if (report.story) narrative(report.story);
-  else showOriginal();
+  else {
+    showOriginal();
+    comparison(report.week);
+  }
 
   function showOriginal() {
     const story = section("What the cameras saw");
@@ -252,6 +255,7 @@ function morningBriefing(report) {
       morning.classList.add("brief-followup");
       morning.append(node("p", report.morning), note("Separate from the overnight totals."));
     }
+    comparison(report.week);
     if (night.periods.length) {
       const periods = section("Periods of movement");
       periods.append(note("A gap of 15 minutes between motion records starts a new period."));
@@ -272,6 +276,90 @@ function morningBriefing(report) {
         periods.append(pauses);
       }
     }
+  }
+
+  function comparison(week) {
+    // Discard an incomplete or misdated supplement without losing the saved briefing.
+    const last = Date.parse(date);
+    const checks = {sampled: "Checks sampled", limited: "Limited checks", unknown: "Coverage unknown"};
+    const count = value => value === null || (Number.isSafeInteger(value) && value >= 0);
+    const label = value => value === null || typeof value === "string";
+    if (!week || week.end !== date || typeof week.summary !== "string" ||
+        !Array.isArray(week.rows) || week.rows.length !== 7 || !week.rows.every((row, i) =>
+          row?.date === new Date(last - i * 86400000).toISOString().slice(0, 10) &&
+          ["records", "empty", "unavailable"].includes(row.state) && Object.hasOwn(checks, row.coverage) &&
+          [row.periods, row.possible, row.review].every(count) && [row.gap, row.gapRange, row.morning].every(label) &&
+          typeof row.saved === "boolean" && typeof row.morningPending === "boolean" &&
+          typeof row.note === "string" && typeof row.bins === "string" &&
+          /^[.M]*$/.test(row.bins) && [0, 24, 28, 32].includes(row.bins.length))) return;
+
+    const block = section("Last 7 nights");
+    block.classList.add("brief-week");
+    const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
+    const columns = node("div", "", "week-columns");
+    columns.setAttribute("aria-hidden", "true");
+    columns.append(node("span", "Date"), node("span", "Periods"),
+      node("span", "Longest gap", "week-gap"), node("span", "First motion"));
+    block.append(node("p", week.summary, "week-summary"),
+      note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. First motion covers 7–8:45 AM."),
+      columns);
+    for (const row of week.rows) {
+      const dayLabel = shortDate.format(new Date(row.date));
+      const current = row.date === date;
+      const recorded = row.state === "records";
+      const detail = node("details", "", "week-night" + (current ? " current" : ""));
+      Object.assign(detail.dataset, {date: row.date, state: row.state, coverage: row.coverage});
+      const heading = node("summary");
+      const grid = node("span", "", "week-columns");
+      const periods = recorded ? row.periods ?? "—" : row.state === "empty" ? "No records" : "No data";
+      const morning = row.morning || (row.morningPending ? "Pending" : "—");
+      grid.append(node("span", dayLabel, "week-date"), node("span", String(periods), "week-periods"),
+        node("span", row.gap || "—", "week-gap"), node("span", morning, "week-morning"));
+      const legend = [checks[row.coverage]];
+      if (recorded && row.possible) legend.push(number(row.possible) + " possible " + (row.possible === 1 ? "trip" : "trips"));
+      if (recorded && row.review) legend.push(number(row.review) + (row.review === 1 ? " passage" : " passages") + " to review");
+      if (recorded && row.bins) {
+        const strip = node("span", "", "week-strip");
+        strip.setAttribute("aria-hidden", "true");
+        for (const code of row.bins) strip.append(node("span", "", "week-bin" + (code === "M" ? " active" : "")));
+        grid.append(strip);
+        if (current && row.bins.length === 28) {
+          const hours = node("span", "", "week-hours");
+          hours.setAttribute("aria-hidden", "true");
+          for (const hour of ["12 AM", "2", "4", "6", "7"]) hours.append(node("span", hour));
+          grid.append(hours);
+        }
+        if (row.bins.length !== 28) legend.push("Clock change · " + row.bins.length / 4 + " hours shown");
+      }
+      const status = node("small", legend[0], "week-status");
+      if (row.gap) status.prepend(node("span", "Longest gap " + row.gap + " · ", "week-gap-inline"));
+      if (legend.length > 1) status.append(node("br"), legend.slice(1).join(" · "));
+      grid.append(status);
+      heading.setAttribute("aria-label", [dayLabel + (current ? ", selected morning" : ""),
+        recorded ? (row.periods ?? "Unknown") + " movement periods" : periods,
+        "First morning motion " + (row.morning || (row.morningPending ? "pending" : "unknown")), ...legend].join(". "));
+      heading.append(grid);
+      const metrics = node("dl", "", "week-metrics");
+      function metric(name, value) {
+        metrics.append(node("dt", name), node("dd", value));
+      }
+      if (recorded) {
+        metric("Longest gap in motion records", row.gap ? [row.gap, row.gapRange].filter(Boolean).join(" · ") : "Unknown");
+        metric("Possible bathroom trips", row.possible ? number(row.possible) : "Unknown");
+        if (row.review) metric("Other passages to review", number(row.review));
+      }
+      metric("First motion from 7 AM", row.morning || (row.morningPending ? "Pending" : "Unknown"));
+      detail.append(heading, metrics);
+      if (row.note) detail.append(node("p", row.note, "week-note"));
+      if (row.saved && !current) {
+        const link = node("a", "Open " + dayLabel + " briefing", "week-link");
+        link.href = "#morning=" + row.date;
+        detail.append(link);
+      }
+      block.append(detail);
+    }
+    block.append(note("Gaps can reflect missing observations. A dash means unknown. " +
+      "Open a date for gap times and bathroom trip details."));
   }
 
   function activityChart({tracks, labels}) {

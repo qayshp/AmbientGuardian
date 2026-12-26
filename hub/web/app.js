@@ -694,6 +694,7 @@ async function readMorning(copy, date) {
     if (extra.date === date && extra.digest === hex) {
       if (!saved.story && extra.story?.replay === true) saved.story = extra.story;
       if (typeof extra.morning === "string") saved.morning = extra.morning;
+      if (extra.week?.end === date) saved.week = extra.week;
     }
   } catch (error) {
     if ([401, 403].includes(error.status)) throw error;

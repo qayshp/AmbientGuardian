@@ -70,7 +70,10 @@ class StoryTests(unittest.TestCase):
             self.add(self.start+s*1000, signal=signal)
         saved = self.write(legacy=True)
         self.assertNotIn(b"Night in review", saved)
-        story = self.dash.morning_context(str(self.day))["story"]
+        context = self.dash.morning_context(str(self.day))
+        story = context["story"]
+        selected = context["week"]["rows"][0]
+        self.assertEqual((selected["possible"], selected["review"]), (None, 1))
         self.assertTrue(story["replay"])
         self.assertEqual([t["status"] for t in story["trips"]], ["Review"])
         self.assertNotIn("Private name", json.dumps(story))

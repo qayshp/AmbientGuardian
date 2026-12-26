@@ -1,0 +1,111 @@
+"""Synthetic calendar, signal, failure isolation and immutable decision checks."""
+from datetime import date, timezone
+import json
+import unittest
+
+from hub.events import WindowTooLarge
+from hub.history import iso
+from hub.morning import DAY, render, window
+from hub.passage import MINUTE
+from hub.story import build
+from hub.week import comparison, MORNING
+
+
+class WeekTests(unittest.TestCase):
+    def setUp(self):
+        self.day = date(2030, 1, 3)
+        self.bounds = [window(self.day - i*DAY, timezone.utc) for i in range(7)]
+        self.copies = {}
+        self.reports = {}
+        for start, end in self.bounds:
+            self.reports[start] = dict(as_of_ms=self.bounds[0][1]+MORNING, events=[],
+                                       history=dict(status="ok", persistent=True, retention_days=15))
+
+    def add(self, index, minute, kind="motion_in_view"):
+        a, _ = self.bounds[index]
+        rows = self.reports[a]["events"]
+        rows.append(dict(at=iso(a+minute*MINUTE), type=kind, id=str(len(rows)), room_id="b",
+                         room_label="Public test room", source_id="private-id", device_label="hidden name"))
+
+    def week(self):
+        def read(a, b):
+            self.assertIn((a, b-MORNING), self.bounds)
+            if a not in self.reports:
+                raise WindowTooLarge
+            return self.reports[a]
+        result = comparison(self.day, read, self.copies.get, lambda *_: None, zone=timezone.utc)
+        self.assertNotIn("private-id", json.dumps(result))
+        self.assertNotIn("hidden name", json.dumps(result))
+        return result["week"]
+
+    def test_seven_calendar_days_no_fill_or_zero_for_missing(self):
+        for i, count in [(0, 2), (1, 5), (3, 3), (6, 1)]:
+            for j in range(count):
+                self.add(i, 120 + j*15)
+        week = self.week()
+        self.assertEqual(week["end"], str(self.day))
+        self.assertEqual([r["date"] for r in week["rows"]], [str(self.day-i*DAY) for i in range(7)])
+        self.assertEqual([r["periods"] for r in week["rows"]], [2, 5, None, 3, None, None, 1])
+        self.assertIn("median of 3", week["summary"])
+        self.assertIn("4 of 7", week["summary"])
+        self.assertTrue(all(r["possible"] is None for r in week["rows"]))
+        self.assertEqual(week["rows"][2]["state"], "empty")
+        self.assertEqual(week["rows"][2]["bins"], "")
+
+    def test_midnight_continuation_and_separate_first_motion(self):
+        for minute in (118, 121, 136, 152, 539, 540, 645):
+            self.add(0, minute, "doorway_motion")
+        self.add(1, 540, "person_detected")
+        self.add(1, 645)
+        self.add(2, 11, "view_brighter")
+        self.add(3, 540)
+        a, b, c, d = self.week()["rows"][:4]
+        self.assertEqual(a["periods"], 3)
+        self.assertEqual(a["bins"], "MMM" + "."*24 + "M")
+        self.assertEqual((a["gap"], a["gapRange"]), ("6 hr 27 min", "12:32 AM – 6:59 AM"))
+        self.assertEqual(a["morning"], "7:00 AM")
+        self.assertEqual((b["state"], b["morning"]), ("empty", None))
+        self.assertEqual((c["state"], c["periods"]), ("records", None))
+        self.assertEqual((d["state"], d["morning"]), ("empty", "7:00 AM"))
+
+    def test_window_in_progress(self):
+        a, b = self.bounds[0]
+        self.reports[a]["as_of_ms"] = b+MINUTE
+        self.add(0, 542)
+        row = self.week()["rows"][0]
+        self.assertIsNone(row["morning"])
+        self.assertTrue(row["morningPending"])
+
+    def test_expiry_overflow_unhealthy_archive_and_changed_snapshot(self):
+        for i in range(7):
+            self.add(i, 125)
+        del self.reports[self.bounds[1][0]]
+        self.reports[self.bounds[2][0]]["history"]["status"] = "degraded"
+        self.reports[self.bounds[3][0]]["history"]["retention_days"] = 3
+        self.reports[self.bounds[4][0]]["history"]["unsaved_dropped"] = 1
+        a, b = self.bounds[5]
+        self.copies[str(self.day-5*DAY)] = render(self.reports[a], a, b, timezone.utc)
+        self.add(5, 155)
+        week = self.week()
+        self.assertEqual([r["state"] for r in week["rows"]], ["records"]+["unavailable"]*5+["records"])
+        self.assertNotIn("median", week["summary"])
+        self.assertTrue(week["rows"][5]["saved"])
+
+    def test_only_verified_saved_decisions_enter_estimate(self):
+        for i in range(3):
+            self.add(i, 120)
+            if i == 2:
+                continue
+            a, b = self.bounds[i]
+            checks = dict(rooms=[dict(label=k, person=100, total=100, scene=100) for k in "abc"],
+                          other="c", gaps=[], outcomes=[dict(status="Possible", note="saved")])
+            snapshot = dict(self.reports[a], bathroom_review=checks)
+            if not i:
+                story = build(snapshot, a, b, ("a","b","c"), checks, {}, zone=timezone.utc)
+                story["trips"] = [dict(start="1:00 AM", end="1:20 AM", status=s, note="room | Possible |")
+                                  for s in ("Review", "Possible", "Excluded", "Unresolved")]
+                snapshot["story"] = story
+            self.copies[str(self.day-DAY*i)] = render(snapshot, a, b, timezone.utc)
+        rows = self.week()["rows"]
+        self.assertEqual([(r["possible"],r["review"]) for r in rows[:3]], [(1, 1), (1, None), (None, None)])
+        self.assertEqual([r["coverage"] for r in rows[:3]], ["sampled", "sampled", "unknown"])

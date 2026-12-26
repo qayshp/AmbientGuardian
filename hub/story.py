@@ -38,7 +38,8 @@ def _room_list(rows, kinds):
     return _names(_label(row["room_label"]) for row in rows if row["type"] in kinds)
 
 
-def _movement(rows, times, clock):
+def movement_groups(rows, times):
+    """Motion onsets in time order, shared by the nightly and weekly views."""
     periods = []
     for row, t in zip(rows, times):
         if row["type"] not in MOTION:
@@ -46,6 +47,11 @@ def _movement(rows, times, clock):
         if not periods or t - periods[-1][-1] >= QUARTER:
             periods.append([])
         periods[-1].append(t)
+    return periods
+
+
+def _movement(rows, times, clock):
+    periods = movement_groups(rows, times)
     out = []
     for group in periods:
         a, b = group[0], group[-1]

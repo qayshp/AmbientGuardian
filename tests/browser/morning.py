@@ -53,6 +53,18 @@ def check():
                     room="Room " + room, label="Test", direction=None))
             reports = dashboard.reports
             narrative = example - timedelta(days=2)
+            # The comparison spans saved and archive-only nights separated
+            # by a completely empty night. Use the morning cutoff for offsets
+            # so a daylight saving change cannot move these across midnight.
+            for days, minutes in [(3, [-150, -90]), (1, [-120, -80, -30, 19])]:
+                previous = narrative - timedelta(days=days)
+                _, cutoff = window(previous)
+                for i, offset in enumerate(minutes):
+                    dashboard.state._timeline.archive.import_event(dict(
+                        at=iso(cutoff + offset*60_000), id=f"{500+days*10+i:024x}",
+                        type="motion_in_view", source_id="0", room="Room A", label="Test", direction=None))
+                if days == 1:
+                    assert reports.check(dashboard.overnight, cutoff + 60_000) == "ready"
             lo, hi = window(narrative)
             timed = [(100, "A", "motion_in_view"), (200, "C", "person_detected"),
                      (3600, "B", "view_brighter"), (3610, "B", "person_detected"),

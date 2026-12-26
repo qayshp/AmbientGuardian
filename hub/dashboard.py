@@ -28,9 +28,10 @@ from .leases import lease, writer_path
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
-from .morning import period, render, window
+from .morning import period, window
 from .night_checks import camera_checks
-from .story import build, followup, replay
+from .story import build
+from .week import comparison
 from .report_store import MorningReports
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
@@ -287,22 +288,28 @@ class Dashboard:
         copy = data.decode("utf-8")
         if not copy.startswith("AmbientGuardian | Overnight activity\n" + period(start, end) + "\n"):
             return None
-        result = dict(date=key, digest=hashlib.sha256(data).hexdigest())
-        if "\nBathroom estimate | Experimental\n" in copy:
-            with self.lock:
-                report = self.overnight(start, end)
-                extra = camera_checks(self.morning_route, self.rooms, self.room_aliases, {}, start, end)
-            if extra:
-                original = render(report, start, end)
-                story = replay(report, start, end, *extra, original, copy)
-                if story:
-                    result["story"] = story
-        until = end + 105 * 60_000
-        if int(time.time() * 1000) > end:
-            try:
-                result["morning"] = followup(self.overnight(end, until), end, until)
-            except (WindowTooLarge, sqlite3.Error, OSError):
-                result["morning"] = "Morning activity is unavailable. The night is saved separately."
+        with self.lock:
+            rooms, aliases = self.rooms.copy(), self.room_aliases.copy()
+        known = self.reports.status()["mornings"]
+
+        def saved(day):
+            if day == key:
+                return copy
+            if day in known:
+                blob = self.reports.download(day)
+                if not blob:
+                    raise ValueError("Saved report unavailable")
+                return blob.decode("utf-8")
+
+        def read(a, b):
+            rows, health, as_of = self.state.event_window(a, b)
+            return dict(legacy_report(rows, {}, rooms, aliases), history=health, as_of_ms=as_of)
+
+        def layout(a, b):
+            return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
+
+        result = comparison(date.fromisoformat(key), read, saved, layout)
+        result.update(date=key, digest=hashlib.sha256(data).hexdigest())
         return result
 
     def set_settings(self, document):

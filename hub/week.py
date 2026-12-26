@@ -1,0 +1,150 @@
+"""On-demand comparison for a verified morning. No extra persistence or images."""
+from collections import Counter
+from itertools import pairwise
+import re
+import sqlite3
+from statistics import median
+
+from .history import millis
+from .morning import DAY, period, render, window
+from .passage import MINUTE, MOTION
+from .story import QUARTER, _clock, _duration, followup, movement_groups, replay
+
+MORNING = 105 * MINUTE
+UNAVAILABLE = (OSError, ValueError, OverflowError, sqlite3.Error)  # includes WindowTooLarge
+
+
+def _blank(day):
+    return dict(date=str(day), state="unavailable", coverage="unknown", periods=None, gap=None,
+                gapRange=None, morning=None, morningPending=False, possible=None, review=None,
+                saved=False, bins="", note="The archive could not supply a complete window.")
+
+
+def _decisions(row, text, story):
+    """Use only the saved decision fields. A replay can only add review leads."""
+    if "\nCamera checks | Hub local time\n" not in text:
+        return
+    if "\nNight in review | v2\n" in text:
+        header, block = text.split("\nNight in review | v2\n", 1)
+        block, marker, _ = block.partition("\nEnd of review\n")
+        if not marker:
+            return
+        counts = Counter(m[1] for m in re.finditer(
+            r"^Trip \| [^|\n]+ \| (Possible|Review|Excluded|Unresolved) \| ", block, re.M))
+    else:
+        header, marker, block = text.partition("\nBathroom estimate | Experimental\n")
+        if not marker:
+            return
+        counts = Counter(m[1] for m in re.finditer(
+            r"^Pair \d+ \| (Possible|Excluded|Unresolved) \| ", block, re.M))
+        if story and not counts:
+            counts["Review"] = sum(t["status"] == "Review" for t in story["trips"])
+    row["coverage"] = "limited" if "\nGap | " in header else "sampled"
+    row["possible"] = counts["Possible"] or None
+    row["review"] = counts["Review"] or None
+    if counts["Review"] and story:
+        row["note"] = "Reconstructed passages have limited evidence and stay outside the estimate."
+    elif not counts["Possible"]:
+        row["note"] = "The saved report does not establish a bathroom trip count."
+
+
+def _night(row, report, start, end, zone):
+    rows = report["events"]
+    if not rows:
+        row.update(state="empty", note="No overnight records were available. Activity is unknown.")
+        return
+    row.update(state="records", note="")
+    groups = movement_groups(rows, [millis(e["at"]) for e in rows])
+    if not groups:
+        row["note"] = "Only other signals were recorded. Movement is unknown."
+        return
+    midnight = start + 120 * MINUTE
+    row["periods"] = sum(group[0] >= midnight for group in groups)
+    marks = ["."] * len(range(midnight, end, QUARTER))
+    for group in groups:
+        for t in group:
+            if t >= midnight:
+                marks[(t - midnight) // QUARTER] = "M"
+    row["bins"] = "".join(marks)
+    if len(groups) >= 2:
+        gap, a, b = max((right[0] - left[-1], left[-1], right[0]) for left, right in pairwise(groups))
+        clock = _clock(start, end, zone)
+        row.update(gap=_duration(gap), gapRange=f"{clock(a)} – {clock(b)}")
+
+
+def _describe(rows):
+    """Describe what was recorded. Do not pool partial nights into a trip rate."""
+    total = sum(row["state"] == "records" for row in rows)
+    message = f"{total} of 7 nights had records."
+    current = rows[0]["periods"]
+    prior = [r["periods"] for r in rows[1:] if r["periods"] is not None]
+    if current is not None and len(prior) >= 3:
+        noun = "period" if current == 1 else "periods"
+        message += (f" The cameras recorded {current} movement {noun} starting after midnight, "
+                    f"compared with a median of {median(prior):g} on the {len(prior)} earlier nights with motion.")
+    elif current is not None:
+        message += " A comparison needs at least three earlier nights with motion."
+    if total and any(r["coverage"] != "sampled" for r in rows if r["state"] == "records"):
+        message += " Cameras may have missed activity."
+    return message
+
+
+def comparison(day, read, saved, layout, *, zone=None):
+    """One bounded metadata read at a time. Preserve the selected morning's supplements."""
+    rows, result = [], {}
+    for offset in range(7):
+        date = day - offset * DAY
+        row = _blank(date)
+        rows.append(row)
+        try:
+            start, end = window(date, zone)
+            until = end + MORNING
+            copy = saved(str(date))
+            if copy:
+                if not copy.startswith("AmbientGuardian | Overnight activity\n" + period(start, end, zone) + "\n"):
+                    continue
+                row["saved"] = True
+            data = read(start, until)
+            health, now = data["history"], data["as_of_ms"]
+            if (not health.get("persistent") or health["status"] != "ok" or health.get("unsaved_dropped")
+                    or now < end or start <= now - health["retention_days"] * 86_400_000):
+                continue
+            night, morning = [], []
+            for event in data["events"]:
+                at = millis(event["at"])
+                if start <= at < end:
+                    night.append(event)
+                elif end <= at < until and at <= now:
+                    morning.append(event)
+            row["morningPending"] = now < until
+            first = next((e for e in morning if e["type"] in MOTION), None)
+            if first:
+                row["morning"] = _clock(end, until, zone)(millis(first["at"]))
+            if not offset and now > end:
+                result["morning"] = followup(dict(data, events=morning), end, until, zone)
+            report = dict(data, events=night)
+            if copy:
+                original = render(report, start, end, zone)
+                # Late arrivals or partial eviction must never silently change a saved night.
+                marker = "\nClock hours with records\n"
+                if ("\nStorage reported a problem." in copy or
+                        copy.split("\n", 6)[4:6] != original.split("\n", 6)[4:6] or
+                        copy.partition(marker)[2] != original.partition(marker)[2]):
+                    row["note"] = "Retained records differ from the saved night. Open its original briefing."
+                    continue
+            _night(row, report, start, end, zone)
+            if not copy or not night:
+                continue
+            story = None
+            if "\nBathroom estimate | Experimental\n" in copy and "\nNo matching pairs\n" in copy:
+                extra = layout(start, end)
+                if extra:
+                    story = replay(report, start, end, *extra, original, copy)
+                    if story and not offset:
+                        result["story"] = story
+            _decisions(row, copy, story)
+        except UNAVAILABLE:
+            # A single expired or oversized day must not hide the other six.
+            row.update(_blank(date), saved=row["saved"])
+    result["week"] = dict(end=str(day), summary=_describe(rows), rows=rows)
+    return result

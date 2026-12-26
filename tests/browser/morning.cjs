@@ -102,6 +102,61 @@ async function checkBathroom(page, date) {
   console.log("PASS timed camera gaps, possible bathroom trips, exclusions, unknowns and malformed snapshots");
 }
 
+async function checkWeek(page, base, narrative, supplement) {
+  const week = page.locator(".brief-week");
+  await week.waitFor();
+  const days = Array.from({length: 7}, (_, i) => {
+    const day = new Date(narrative + "T00:00:00Z");
+    day.setUTCDate(day.getUTCDate() - i);
+    return day.toISOString().slice(0, 10);
+  });
+  const nights = week.locator("details.week-night");
+  assert.deepEqual(await nights.evaluateAll(rows => rows.map(row => row.dataset.date)), days);
+  // Stale comparisons must leave the saved story readable on its own.
+  assert(await page.evaluate(({date, week}) => {
+    const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
+    const mismatched = {...week, end: week.rows[1].date};
+    const repeated = {...week, rows: week.rows.map((row, i) => i === 2 ? week.rows[1] : row)};
+    return [mismatched, repeated].every(bad => {
+      const fragment = morningBriefing({...report, week: bad});
+      return !fragment.querySelector(".brief-week") && !!fragment.querySelector(".brief-story");
+    });
+  }, {date: narrative, week: supplement.week}));
+  assert.equal(await week.locator(".week-night.current").getAttribute("data-date"), narrative);
+  assert.equal(await nights.first().locator(".week-periods").innerText(), "1");
+  assert.match(await nights.first().locator(".week-morning").innerText(), /7:05 AM/);
+  const earlier = nights.nth(1), missing = nights.nth(2), unsaved = nights.nth(3);
+  assert.equal(await earlier.locator(".week-periods").innerText(), "3");
+  assert.equal(await earlier.locator(".week-bin.active").count(), 3);
+  assert.match(await earlier.locator(".week-morning").innerText(), /7:19 AM/);
+  assert.equal(await missing.getAttribute("data-state"), "empty");
+  assert.match(await missing.locator(".week-periods").innerText(), /No records/i);
+  assert.equal(await missing.locator(".week-bin.active").count(), 0);
+  assert.equal(await unsaved.locator(".week-periods").innerText(), "2");
+  assert.equal(await unsaved.locator(".week-link").count(), 0);
+  if (!await earlier.evaluate(row => row.open)) await earlier.locator("summary").click();
+  assert.match(await earlier.locator(".week-metrics").innerText(), /50 min/);
+  const link = earlier.locator("a.week-link");
+  assert.equal(await link.getAttribute("href"), "#morning=" + days[1]);
+  for (const width of [320, 390, 1200]) {
+    await page.setViewportSize({width, height: 844});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await week.evaluate(card => [card, ...card.querySelectorAll("summary, .week-metrics")]
+      .every(el => el.scrollWidth <= el.clientWidth + 1)));
+    if (process.env.AG_QA_DIR && width === 390) {
+      await week.screenshot({path: path.join(process.env.AG_QA_DIR, "week.png")});
+    }
+  }
+  await link.click();
+  await page.waitForURL(base + "#morning=" + days[1]);
+  await week.waitFor({state: "detached"});
+  await page.locator("#morning-copy").waitFor();
+  assert.equal(await page.locator("#morning-date").inputValue(), days[1]);
+  assert.match(await page.locator("#morning-text").textContent(), /3 motion events/);
+  assert.equal(await week.count(), 0); // This earlier snapshot predates camera checks.
+  console.log("PASS seven dated nights, missing and unsaved nights, expanded metrics, widths and saved link");
+}
+
 // Exercise Chrome's real fetch headers with a simulated iPhone and a local
 // response for every notice request. No push service or permission dialog.
 async function checkNotices(page, base) {
@@ -229,8 +284,11 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.deepEqual(reads.slice(1), Array(2).fill("api/mornings/" + earlier + ".txt"));
   await page.goto(base + "#morning=" + measured);
   await checkBathroom(page, measured);
+  assert.equal(await page.locator(".brief-week").count(), 0); // Context was withheld.
+  const context = page.waitForResponse(base + "api/mornings/" + narrative + "/context");
   await page.goto(base + "#morning=" + narrative);
   await page.locator(".brief-story").waitFor();
+  const supplement = await (await context).json();
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
   assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
   assert.equal(await page.locator(".brief-track").count(), 3);
@@ -253,6 +311,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
     }
   }
   console.log("PASS automatic story, timeline navigation, review evidence, post-cutoff update and width checks");
+  await checkWeek(page, base, narrative, supplement);
   await page.goto(base + "#morning=" + ending);
   await page.locator("#morning-copy").waitFor();
   denied = true;
