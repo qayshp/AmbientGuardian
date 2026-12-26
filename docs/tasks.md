@@ -2,18 +2,42 @@
 
 [Roadmap](roadmap.md) · [Product requirements](AmbientGuardian-Product-Handoff.md) · [Current evidence](handoff.md) · [Open issues](https://github.com/qayshp/AmbientGuardian/issues)
 
-**First priority is [#4](https://github.com/qayshp/AmbientGuardian/issues/4).** [DEV-1](https://github.com/qayshp/AmbientGuardian/issues/6) and [SPIKE-1](https://github.com/qayshp/AmbientGuardian/issues/11) can proceed independently. Review [#30](https://github.com/qayshp/AmbientGuardian/pull/30) before taking [SPIKE-2](https://github.com/qayshp/AmbientGuardian/issues/12). Check the [roadmap](roadmap.md#current-priorities) and the linked issue for ownership, completion and new evidence before starting.
+**Start with [clock recovery #4](https://github.com/qayshp/AmbientGuardian/issues/4).** The other current priorities are readability and a morning report using synthetic evidence. The [roadmap](roadmap.md#deployment-sequence) also calls for development toward computer-managed updates. Use GitHub for ownership, PRs and completion. Check for work in progress before taking an issue. A later proposal is an investigation or a prototype, never permission to operate a device.
 
-| Workstream | Where to start | Remaining boundary |
+## Current work
+
+| Outcome | Next assignment or review | What still needs evidence |
 | --- | --- | --- |
-| Clock recovery | Add the denied and unarmed tests. Research supported ways to show the clock separately from camera state. | Review both investigations before behavior changes. Physical acceptance remains with #4. |
-| Orientation | [DEV-2](https://github.com/qayshp/AmbientGuardian/issues/7) delivered [schedule logic and tests](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/DayPeriodScheduleTest.java). Compare two layouts with long labels and stable placement. | Preserve ICU as the fallback. Check glare and night comfort with the user before selecting a layout. |
-| Morning report | DEV-3–5 and SPIKE-3 are complete within their scopes. See the [worked night](../tests/fixtures/overnight/README.md), [coverage](coverage.md), [legacy display](../hub/night.py) and [#31](https://github.com/qayshp/AmbientGuardian/pull/31). | Check missing, overlapping and contradictory evidence. Agree on retention before saving coverage. |
-| Desktop recovery | [DEV-6](https://github.com/qayshp/AmbientGuardian/issues/18) is complete. For [DEV-7](https://github.com/qayshp/AmbientGuardian/issues/19), start from [the supervisor](dashboard-supervision.md) and review [#29](https://github.com/qayshp/AmbientGuardian/pull/29). | No real startup registration, reboot, launcher replacement or use of the active archive in a coding assignment. |
-| Hub updates · AR-05 | [DEV-8 · #33](https://github.com/qayshp/AmbientGuardian/issues/33) tests [rollout decisions](deployment-proposal.md#updates-after-a-merge) using synthetic release, health and policy inputs. | Pure decision and tests only. No workflow, real signature, installer, service, host or access changes. |
-| Hub comparison | [SPIKE-4](https://github.com/qayshp/AmbientGuardian/issues/20) starts with a deterministic, three-source [workload](deployment-proposal.md#capacity-experiment). | A fixture is only the first part. Comparable host trials require separate approval. |
+| Clock recovery · GC-01/06 | Review [permission tests #59](https://github.com/qayshp/AmbientGuardian/pull/59) for [DEV-1 #6](https://github.com/qayshp/AmbientGuardian/issues/6) and [marker tracing #30](https://github.com/qayshp/AmbientGuardian/pull/30) for [SPIKE-2 #12](https://github.com/qayshp/AmbientGuardian/issues/12). Investigate [supported launch paths #11](https://github.com/qayshp/AmbientGuardian/issues/11) independently. | Under [M0C #4](https://github.com/qayshp/AmbientGuardian/issues/4), distinguish automatic display, advancing time, consent and fresh frames. |
+| Readability · GC-02–05 | Compare [two layouts #40](https://github.com/qayshp/AmbientGuardian/issues/40). Connect [period editing #41](https://github.com/qayshp/AmbientGuardian/issues/41) to the completed [schedule helper #7](https://github.com/qayshp/AmbientGuardian/issues/7). | Verify comfort and distance before selecting a default. |
+| Morning review · AC-01–07 | Review [missing evidence #31](https://github.com/qayshp/AmbientGuardian/pull/31) and [private summaries #32](https://github.com/qayshp/AmbientGuardian/pull/32). Test [passage estimates #42](https://github.com/qayshp/AmbientGuardian/issues/42) and investigate [durable coverage #43](https://github.com/qayshp/AmbientGuardian/issues/43). | Validate against independent times. Resolve retention and comparability before storing more evidence. |
+| Existing pilot | [Two-room pilot #1](https://github.com/qayshp/AmbientGuardian/issues/1), [activity evidence #2](https://github.com/qayshp/AmbientGuardian/issues/2) and [observer scoring #54](https://github.com/qayshp/AmbientGuardian/issues/54). Review [sign-in examples #29](https://github.com/qayshp/AmbientGuardian/pull/29) for [supervision #19](https://github.com/qayshp/AmbientGuardian/issues/19). | Desktop sign-in and unattended boot are distinct. Keep the current archive isolated. |
+| Capacity · AR-01–03 | Start [the three-source workload #20](https://github.com/qayshp/AmbientGuardian/issues/20) with deterministic fixtures. | Only a matched comparison can qualify a host. |
 
-The briefs below preserve the original acceptance criteria, including completed tasks. The linked issues carry the full briefs for DEV-6, DEV-7 and SPIKE-4.
+## From merge to a running hub
+
+See [release responsibilities and gates](deployment-proposal.md#updates-after-a-merge). A developer can start an independent issue with synthetic inputs. Actual releases, permissions, installation and rollout each need the appropriate approval.
+
+| Part | Task | Handoff |
+| --- | --- | --- |
+| Release decision | [DEV-8 · classify offers #33](https://github.com/qayshp/AmbientGuardian/issues/33) ([PR #60](https://github.com/qayshp/AmbientGuardian/pull/60)) and [SPIKE-5 · release authority #36](https://github.com/qayshp/AmbientGuardian/issues/36) | Separate whether a version is trusted from whether this household can accept it now. |
+| Package | [DEV-9 · reproducible bundle #34](https://github.com/qayshp/AmbientGuardian/issues/34) then [DEV-10 · verify and stage #35](https://github.com/qayshp/AmbientGuardian/issues/35) | Pass a fixed inventory and digests. Use one-use test keys only. |
+| Recovery | [DEV-11 · handoff and rollback #37](https://github.com/qayshp/AmbientGuardian/issues/37) and [DEV-12 · owner view #38](https://github.com/qayshp/AmbientGuardian/issues/38) | Share simulated health, Stop and quarantine states. |
+| Operator trials | [OPS-1 · managed host #39](https://github.com/qayshp/AmbientGuardian/issues/39), [OPS-2 · attended Android updates #49](https://github.com/qayshp/AmbientGuardian/issues/49), [OPS-3 · outages and soak #57](https://github.com/qayshp/AmbientGuardian/issues/57) | Each issue starts with a rehearsal plan. The device, host and combined trials have different prerequisites. |
+
+## Later proposals
+
+The order here follows the product reference. It sets no priority. **Development** produces reviewable code or a preview. **Research** answers an open question and can conclude that a proposal should be dropped. **Operator trials** require a separate window and approval.
+
+| Requirement | Development or preview | Research or decision first |
+| --- | --- | --- |
+| RP-01–06 · Reports | [Comparable periods #44](https://github.com/qayshp/AmbientGuardian/issues/44) and [printable reports with optional notes #45](https://github.com/qayshp/AmbientGuardian/issues/45) | [Evidence and lifetime #43](https://github.com/qayshp/AmbientGuardian/issues/43) before comparing real periods. |
+| NT-01–07, WC-01 · Help | [Silent early reminder #46](https://github.com/qayshp/AmbientGuardian/issues/46) and [clock prompt and check-in #48](https://github.com/qayshp/AmbientGuardian/issues/48) | [Private delivery #47](https://github.com/qayshp/AmbientGuardian/issues/47) and [remote viewing #52](https://github.com/qayshp/AmbientGuardian/issues/52) have separate grants. |
+| PV-01–05, IN-01/02 · Privacy | [Manual incident preview #56](https://github.com/qayshp/AmbientGuardian/issues/56) and [setup and restoration #58](https://github.com/qayshp/AmbientGuardian/issues/58) | [Stillness and floor-level research #55](https://github.com/qayshp/AmbientGuardian/issues/55) cannot authorize alerts or holds. |
+| AR-01–05, OF-01 · Installation | [Camera-off pairing #50](https://github.com/qayshp/AmbientGuardian/issues/50) and [bounded offline replay #51](https://github.com/qayshp/AmbientGuardian/issues/51) | [Non-imaging sources #53](https://github.com/qayshp/AmbientGuardian/issues/53) and [host comparison #20](https://github.com/qayshp/AmbientGuardian/issues/20) inform the first supported topology. |
+| QA-01–03 · Validation | [Independent scoring #54](https://github.com/qayshp/AmbientGuardian/issues/54) and [combined trial worksheet #57](https://github.com/qayshp/AmbientGuardian/issues/57) | Agree on use-specific error costs before advancing a capability. |
+
+**Historical briefs.** [Day periods #7](https://github.com/qayshp/AmbientGuardian/issues/7), [worked night #8](https://github.com/qayshp/AmbientGuardian/issues/8), [coverage intervals #9](https://github.com/qayshp/AmbientGuardian/issues/9), [legacy sightings #10](https://github.com/qayshp/AmbientGuardian/issues/10), [coverage investigation #13](https://github.com/qayshp/AmbientGuardian/issues/13) and [archive safety #18](https://github.com/qayshp/AmbientGuardian/issues/18) are complete within their original scope. The [original acceptance criteria](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md) remain available. Check the [current evidence](handoff.md) before inferring integration or device readiness.
 
 ## How to assign one task
 
@@ -37,45 +61,19 @@ Extend [RecoveryTest.java](../android/clock/src/test/java/com/qayshp/ambientguar
 
 ### DEV-2 · Evaluate custom day periods without changing the clock UI
 
-[Issue #7](https://github.com/qayshp/AmbientGuardian/issues/7) · GC-02–GC-04
-
-Add a pure Java evaluator and unit tests beside [ClockFace](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockFace.java) and [ClockFaceTest](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/ClockFaceTest.java). See the [schedule fixture](AmbientGuardian-Product-Handoff.md#what-to-retain-and-what-to-improve).
-
-**Acceptance.** For this prototype use local minute 0–1439 and half-open ranges. Validate a complete nonoverlapping base day. Allow midnight wrap and nonoverlapping overrides winning over base labels. Return the caller’s localized fallback for absent or invalid configuration. Cover gaps, overlaps, blank labels, zero-length ranges, all 1,440 minutes, 22:00–06:00, 15:29/15:30/16:00 (Afternoon/Tea time/Afternoon) and repeated or skipped local hours. Run the clock checks.
-
-**Limits.** No screen, persistence, brightness, camera or report-window changes. The example terms and precedence are test choices. Preserve ICU as the fallback.
+Completed in [#7](https://github.com/qayshp/AmbientGuardian/issues/7). The evaluator is available. The displayed period still comes from ICU. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md#dev-2--evaluate-custom-day-periods-without-changing-the-clock-ui)
 
 ### DEV-3 · Encode the synthetic worked night and expected results
 
-[Issue #8](https://github.com/qayshp/AmbientGuardian/issues/8) · AC-01–AC-05, AC-07, RP-01–RP-04
-
-Translate [the worked night](AmbientGuardian-Product-Handoff.md#4-a-worked-night) into a synthetic JSON fixture under tests/fixtures with provenance and a small Python consistency test. Keep input observations, explicit coverage intervals and expected answers separate.
-
-**Acceptance.** Use stable synthetic IDs, rooms, capabilities and offset-bearing instants on a non-transition night. Check references, [22:00, 07:00) bounds and the next-window event. Verify 510/540 hallway minutes, two supported outings 114 minutes apart, nine- and eight-minute hall spans, six minutes of occupancy and a separate unpaired sighting. Remove the 01:20 hall return in a variant. Leave the six-minute occupancy reading and drop the paired hall duration. Run the host checks.
-
-**Limits.** No real records, images, report builder, inference policy or schema change. Validate the example arithmetic independently. Expected interpretations are test targets, never inputs to inference.
+Completed in [#8](https://github.com/qayshp/AmbientGuardian/issues/8). Reuse the [invented night](../tests/fixtures/overnight/README.md) for report and route tests. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md#dev-3--encode-the-synthetic-worked-night-and-expected-results)
 
 ### DEV-4 · Measure explicit coverage intervals per source and capability
 
-[Issue #9](https://github.com/qayshp/AmbientGuardian/issues/9) · AC-01, AC-07, OF-01
-
-Add a pure Python helper in a new hub module and focused tests. Input is an explicit window, requested (source, capability) pairs and a mapping from each pair to usable spans. Use small inline synthetic cases. This can start before DEV-3. See [coverage examples](AmbientGuardian-Product-Handoff.md#4-a-worked-night).
-
-**Acceptance.** Require timezone-aware instants, normalize to UTC, reject reversed ranges, clip to the half-open window, union overlaps and duplicates, and return covered elapsed time and gaps per key. An absent key means unknown coverage. An explicit empty list means zero covered time and a full-window gap. Test 510/540 hall minutes despite full kitchen coverage, adjacent ranges, a true gap, and eight- and ten-hour elapsed nights. Run the host checks.
-
-**Limits.** Do not derive validity from frame cadence, fill missing spans from another capability, choose comparison thresholds, or touch storage. A gap means no supplied usable span. Its cause is unknown unless supplied.
+Completed in [#9](https://github.com/qayshp/AmbientGuardian/issues/9). The [helper](../hub/coverage.py) accepts explicit intervals. Legacy onsets cannot supply them. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md#dev-4--measure-explicit-coverage-intervals-per-source-and-capability)
 
 ### DEV-5 · Show what legacy sightings can support without estimating trips
 
-Implemented in [night.py](../hub/night.py) with [synthetic tests](../tests/test_night.py). The limits below scope that pure helper. The separate [API and dashboard integration](../tests/test_overnight_api.py) now uses it for an on-demand summary.
-
-[Issue #10](https://github.com/qayshp/AmbientGuardian/issues/10) · AC-05, AC-07, RP-01 · [#1](https://github.com/qayshp/AmbientGuardian/issues/1) and [#2](https://github.com/qayshp/AmbientGuardian/issues/2)
-
-Build a pure Python presentation helper in a new hub module with synthetic tests. Accept already selected ungrouped [event rows](../protocol/README.md#dashboard-history), source labels, rooms and aliases. Follow [Timeline._add and page](../hub/events.py) and [deviceLabel and roomLabel](../hub/web/app.js). See [room tests](../tests/test_rooms.py) and [group tests](../tests/test_sighting_groups.py).
-
-**Acceptance.** Return one entry per event ordered by (at, id) ascending. Preserve recorded time, event ID and original room ID. Resolve aliases for display only. Use current labels, falling back to the saved device label when a source is gone. Test room rename, merge, device move, repeated onsets, a scene change and empty input. Always show “Coverage unknown” for this legacy input. Preserve each record even for more than one page of input. Run the host checks.
-
-**Limits.** No database or network access, aggregation, UI wiring, image bytes, new endpoint, inferred duration, outing count or quiet-night claim. Do not repurpose grouped timeline rows.
+Completed in [#10](https://github.com/qayshp/AmbientGuardian/issues/10). The [legacy display](../hub/night.py) keeps individual observations and uncertainty visible. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md#dev-5--show-what-legacy-sightings-can-support-without-estimating-trips)
 
 ## Research spikes
 
@@ -101,10 +99,4 @@ Trace [CaptureService](../android/node/src/main/java/com/qayshp/ambientguardian/
 
 ### SPIKE-3 · Determine when a source contributes usable coverage
 
-[Issue #13](https://github.com/qayshp/AmbientGuardian/issues/13) · AC-07, AR-01, OF-01 · [#2](https://github.com/qayshp/AmbientGuardian/issues/2)
-
-Trace [rounds and missed deadlines](../hub/rooms.py), [timeline filtering](../hub/events.py), [history](../hub/history.py) and the proposed [data contract](AmbientGuardian-Product-Handoff.md#proposed-minimum-data-contract). Compare a sampled detector with an event-only sensor.
-
-**Acceptance.** Return a proposed capture point and minimal record with source, capability, placement, generation, time basis, observed and received times, usability and loss reasons. Walk synthetic cases for fresh negative, unusable image with valid scene change, missed round, Stop, hub outage, clock skew, late duplicate and restart. Identify where availability is unknowable and how DEV-4 could receive explicit spans.
-
-**Limits.** No schema, adapter or retention changes. List policy decisions still needed before persistence. Neither a heartbeat nor the absence of an onset establishes room occupancy.
+Completed in [#13](https://github.com/qayshp/AmbientGuardian/issues/13). Use the [evidence review](coverage.md) before proposing new storage. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md#spike-3--determine-when-a-source-contributes-usable-coverage)

@@ -1,6 +1,6 @@
 # Start here to continue AmbientGuardian
 
-**December 25, 2026 · Windows pilot verified at [56902a0](https://github.com/qayshp/AmbientGuardian/commit/56902a0) · M0C first**
+**December 26, 2026 · Windows pilot verified at [56902a0](https://github.com/qayshp/AmbientGuardian/commit/56902a0) · M0C first**
 
 The [product handoff](AmbientGuardian-Product-Handoff.md) describes two goals, a standalone orientation clock and a caregiver account of activity with inspectable gaps. The [pilot](architecture.md#running-pilot) already displays local time and records room events on a computer. It cannot reconstruct a complete night. A reused computer and the Portal Go are both candidates for the [future household hub](deployment-proposal.md#capacity-experiment). Neither candidate has passed the full deployment gates.
 
@@ -48,7 +48,9 @@ Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://
 
 **Operations.** The current pilot runs an existing private Windows launcher. Check source counter changes over multiple rounds, verify that an authenticated text download matches the managed host copy and confirm rotation after an unattended night. The latest observed state is a dated checkpoint. Recheck the live host and [open deployment work](https://github.com/qayshp/AmbientGuardian/issues/19) separately.
 
-**Updates after merge.** [DEV-8](https://github.com/qayshp/AmbientGuardian/issues/33) can start offline. Read the [release and host responsibilities](deployment-proposal.md#updates-after-a-merge) before changing a workflow. Check branch rules, current CI, published assets and installed versions separately. Merging does not currently deploy. The [Windows host](experiments.md#december-26-2026--archive-comparison-and-update-readiness) already owns collection, history and process recovery. Automatic rollout and Android management remain proposed.
+**Updates after merge.** Review [the decision prototype #60](https://github.com/qayshp/AmbientGuardian/pull/60) for [DEV-8 #33](https://github.com/qayshp/AmbientGuardian/issues/33). The [release tasks](tasks.md#from-merge-to-a-running-hub) cover packaging, verification, rollback and the operator view. Check branch rules, current CI, published assets and installed versions separately. The [Windows host](experiments.md#december-26-2026--archive-comparison-and-update-readiness) already owns collection, history and process recovery. A merge currently leaves the running software unchanged.
+
+**Before taking a brief.** Check the [active assignment index](tasks.md#current-work) first. Review [#59](https://github.com/qayshp/AmbientGuardian/pull/59) for the new disarmed-camera tests and [#30](https://github.com/qayshp/AmbientGuardian/pull/30) for marker tracing. DEV-2 below is the completed schedule baseline. [Layout previews](https://github.com/qayshp/AmbientGuardian/issues/40) and [independent route scoring](https://github.com/qayshp/AmbientGuardian/issues/42) can proceed without household data.
 
 Use [Contributing](../CONTRIBUTING.md) for setup and checks. Choose one row. The [roadmap](roadmap.md) gives the agreed sequence. The [deployment plan](deployment-proposal.md#implementation-and-acceptance) defines the gates.
 

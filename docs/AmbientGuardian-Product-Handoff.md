@@ -2,7 +2,7 @@
 
 ## Product goals, decisions and engineering handoff
 
-**21 December 2026 · Product direction and engineering examples**
+**Product review of December 21, 2026 · [Assignments and rollout direction](tasks.md) updated December 26**
 
 **Starting a new session?** Read the [engineering checkpoint](handoff.md) for current evidence, the [roadmap](roadmap.md) for priorities and [one assignment](tasks.md) for scope. For product review, read this overview, the [worked night](#4-a-worked-night) and the [delivery plan](#10-delivery-plan).
 
@@ -22,7 +22,7 @@ This document carries the product review forward independently of chat history. 
 | Caregiver preparing for a conversation | Has the pattern changed? What can I responsibly report? | A printable account with comparable time windows, actual intervals, coverage limitations and optional notes. |
 | Installer or maintainer | What is working, what has stopped, what leaves the home, and how do I recover? | A clear answer without routinely watching a console or maintaining several services. |
 
-**Where to resume.** The product review is sufficiently defined to proceed. The first engineering priority is M0C, restoring a visible clock after an interruption. Two independent pieces of work can advance alongside it, the orientation display improvements and an offline, synthetic demonstration of overnight reporting. The latter needs coverage records before a quiet night can be distinguished from a broken sensor.
+**Where to resume.** Restore a visible clock after interruption first. In parallel, compare readable clock layouts and test morning reports using synthetic evidence. The [work index](tasks.md) links each outcome to a task, including [managed software updates](tasks.md#from-merge-to-a-running-hub) and [exploratory work](tasks.md#later-proposals). Consult the [engineering checkpoint](handoff.md) before starting.
 
 ### How to use this document
 
@@ -38,7 +38,7 @@ This document carries the product review forward independently of chat history. 
 
 This section is a **historical snapshot of [3f251b8](https://github.com/qayshp/AmbientGuardian/tree/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5)**. Pinned references preserve that review. Check the [living handoff](handoff.md) and [journal](experiments.md) for subsequent results. The December 18 trial superseded the earlier simulated-only recovery checkpoint.
 
-### What exists today
+### What existed at the reviewed revision
 
 | Component | Verified scope at this revision | Boundary |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ This section is a **historical snapshot of [3f251b8](https://github.com/qayshp/A
 | [Existing sighting groups](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/tests/test_sighting_groups.py) | Consecutive person notices from the same source and canonical room within 120 seconds can be grouped for display. Other events can break the group. | This is a presentation rule. Never reuse the number of groups as the number of outings. |
 | [Archive](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/docs/privacy.md) | Up to 15 days of metadata and separately opted-in event stills, subject to space. Current targets are 10 GiB and a 1 GiB free-space reserve. Oldest stills go first. | A record can outlive its image. The 15-day setting is a pilot policy. Future retention by data class remains open. |
 
-> **Protect the pilot.** Disabling stills, excluding a source, or opening its archive with missing or mismatched settings can remove saved images. Keep the correct settings and archive together. Never point a test, demo, new configuration or exploratory process at a live archive. Use fresh disposable paths for settings, viewer credentials and history. A different port alone does not isolate the demo.
+> **Protect the pilot.** At this historical revision an incomplete startup configuration could silently remove saved stills. [Archive safeguards](../hub/README.md#archive-safety) now reject ambiguous startup. Explicit exclusion or withdrawal still removes images. Use separate disposable directories for tests, settings, credentials and history. A different port alone does not isolate a demo.
 
 ### The recovery result that changes the next task
 
@@ -334,7 +334,7 @@ Privacy, affordability, offline behavior, evidence quality, access control and c
 
 ### Three bounded starting tasks
 
-These are workstreams. Assign the smaller [development tasks and separate research spikes](tasks.md) one at a time. Their examples set fixture expectations without fixing production policy.
+These examples record the original starting scope. The schedule evaluator, worked night and coverage helpers now exist. See [current assignments and completed briefs](tasks.md) before reusing any example. They do not fix production policy.
 
 **A · The first engineering task, M0C.** Read [Recovery.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/main/java/com/qayshp/ambientguardian/clock/Recovery.java), [ClockActivity.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java), [CaptureService.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java), [the manifest](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/main/AndroidManifest.xml) and [RecoveryTest.java](https://github.com/qayshp/AmbientGuardian/blob/3f251b81828f2c61bbb525ef4f0d5f69c24ca5c5/android/clock/src/test/java/com/qayshp/ambientguardian/clock/RecoveryTest.java).
 
