@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 27, 2026 · Clock recovery review
+
+On Windows ARM64 with JDK 17 and Android SDK 35, a disposable checkout of `7b1b64a` plus [#59](https://github.com/qayshp/AmbientGuardian/pull/59), [#63](https://github.com/qayshp/AmbientGuardian/pull/63) and [#30](https://github.com/qayshp/AmbientGuardian/pull/30) matched the Android tree at [`9c4ad83`](https://github.com/qayshp/AmbientGuardian/commit/9c4ad83). From the root with cached dependencies, `.\android\gradlew.bat -p android --offline :clock:testDebugUnitTest :clock:assembleDebug --max-workers=2` passed all 34 Clock JVM tests, including nine recovery and three marker tests, and built the debug APK. No device or pilot service was touched.
+
+The [simulations](camera-recovery.md) kept the clock visible without a service request when a session was disallowed. Discarding three launch requests left the seeded marker intact. Service destruction and injected failure each cleared it. We still do not know why the marker disappeared during the [Portal reboot](#december-18-2026--portal-recovery-trial). [#4](https://github.com/qayshp/AmbientGuardian/issues/4) needs separate evidence for foreground return and fresh camera delivery. The [proposed displacement check](clock-return.md#smallest-reversible-trial) needs an idle, disarmed device and operator approval.
+
 ## December 26, 2026 · Bedroom arrival
 
 The [arrival rule](coverage.md#estimating-routine-changes) allows someone to settle in a shared room before moving to the bedroom, or enter the bedroom before quiet begins. It searches for one ordered approach from the other room. A lone bedroom detection or a passage return cannot distinguish a new arrival from activity already in the bedroom. The method has no identity or sleep information.
