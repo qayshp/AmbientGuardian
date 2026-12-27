@@ -6,11 +6,22 @@
   <meta name="color-scheme" content="light">
   <title>Room overview · AmbientGuardian</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/snapshot.js" defer></script>
+  <script src="/briefing.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header><div class="bar"><strong>AmbientGuardian</strong><button id="lock" hidden>Lock dashboard</button></div></header>
+  <header><div class="bar">
+    <strong>AmbientGuardian</strong>
+    <span id="viewer-mode" hidden>Read only</span>
+    <button id="lock" hidden>Lock dashboard</button>
+  </div></header>
   <main>
+    <section id="viewer-status" class="pair" hidden>
+      <h1>Room dashboard</h1>
+      <p id="viewer-message" role="status"></p>
+      <button type="button" id="viewer-retry" hidden>Try again</button>
+    </section>
     <section id="pair" class="pair" hidden>
       <h1>Open room dashboard</h1>
       <button type="button" id="passkey-login" class="primary" hidden>Unlock with a passkey</button>
@@ -94,8 +105,22 @@
         <p class="sub" id="morning-status" role="status"></p>
         <p class="sub" id="morning-feedback" role="status"></p>
         <div id="morning-copy" hidden>
-          <pre id="morning-text"></pre>
+          <article id="morning-briefing" aria-label="Saved morning briefing" hidden></article>
+          <details id="morning-original">
+            <summary>Original report text</summary>
+            <pre id="morning-text" tabindex="0" aria-label="Original report text"></pre>
+          </details>
           <button id="morning-close" type="button">Close saved report</button>
+        </div>
+      </section>
+      <section id="morning-notices" aria-labelledby="notice-heading" hidden>
+        <h2 id="notice-heading">Morning notifications</h2>
+        <p class="sub">Get a reminder around 9 AM Pacific when your report is ready. The reminder can appear on your Lock Screen. Connect to Tailscale to read the report.</p>
+        <p id="notice-status" role="status"></p>
+        <div id="notice-actions">
+          <button type="button" id="notice-enable" class="primary" hidden>Turn on notifications</button>
+          <button type="button" id="notice-disable" hidden>Turn off</button>
+          <button type="button" id="notice-retry" hidden>Check again</button>
         </div>
       </section>
       <form id="night-form">

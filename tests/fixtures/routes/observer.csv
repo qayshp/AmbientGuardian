@@ -1,0 +1,13 @@
+example,origin,via,destination,start,return
+study,Study,Hall,Side room,23:12:08,23:18:05
+library,Library,Hall,Side room,23:58:57,00:04:14
+other,Study,Hall,Library,13:30:10,13:40:08
+stationary,Study,Hall,Library,22:30:12,23:55:10
+missed,Study,Hall,Side room,01:10:15,01:15:09
+dark,Study,Hall,Library,01:25:20,01:33:29
+balanced,Study,Hall,Side room,02:15:38,02:21:44
+unknown,Study,Hall,Library,03:35:12,03:41:32
+wrong-origin,Library,Hall,Side room,04:10:15,04:16:15
+competing,Study,Hall,Side room,04:45:12,04:49:12
+two,Study,Hall,Side room,09:42:05,09:48:38
+two,Study,Hall,Side room,15:26:25,15:36:14

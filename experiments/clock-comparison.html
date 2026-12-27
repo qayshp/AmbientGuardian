@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Clock comparison · Offline preview</title>
+<style>
+:root { font:clamp(16px,1.82vw,28px)/1.24 "Segoe UI",Roboto,Arial,sans-serif; color:#0d211e;
+  background:#f8f8f5; --teal:#075e57; --screen:#0a1019; --ink:#fff; --accent:#b2dbd5; --ratio:1.706666667 }
+* { box-sizing:border-box }
+body,h1,h2,p { margin:0 }
+header { color:white; background:var(--teal) }
+.bar, main { width:min(95%,52.2rem); margin:auto }
+.bar { display:flex; align-items:center; justify-content:space-between; gap:.7rem; height:2.55rem;
+  font-size:1.18rem; font-weight:650; letter-spacing:-.025em }
+.bar strong { font-size:1.5rem; font-weight:750 }
+main { padding-top:.8rem }
+h1,h2,label { font-weight:800; letter-spacing:-.037em; line-height:1.12 }
+h1 { font-size:2.43rem }
+p { font-size:1.16rem; letter-spacing:-.02em; margin-top:.14rem; font-weight:500 }
+.filters,.compare { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2.1rem;
+  margin:.75rem 1.8rem 1.05rem .1rem }
+label { display:grid; gap:.27rem; position:relative; font-weight:720; font-size:.99rem }
+label::after { content:""; position:absolute; pointer-events:none; right:.65rem; bottom:max(18px,.79rem);
+  width:.4rem; height:.4rem; border:solid currentColor; border-width:0 .105rem .105rem 0; transform:rotate(45deg) }
+select,button { font:inherit; letter-spacing:-.02em; min-height:44px; border-radius:.35rem; cursor:pointer }
+select { appearance:none; border:.075rem solid #686f6c; color:#09110f; background:#fff;
+  padding:.26rem 1.55rem .26rem .6rem; width:100%; min-width:0; font-weight:550; height:max(44px,1.88rem) }
+button { background:transparent; color:var(--teal); font-size:1.16rem; padding:.43rem 1.1rem; font-weight:700;
+  border:.12rem solid var(--teal); display:block; margin:.9rem auto 0; min-width:58% }
+button:hover { background:#e3f1ec }
+button:focus-visible, select:focus-visible { outline:3px solid #ad5905; outline-offset:4px }
+.compare { grid-template-columns:1fr 1fr; gap:1.12rem; margin:0 }
+article { min-width:0 }
+h2 { font-size:1.64rem; margin-bottom:.58rem }
+.face { background:var(--screen); color:var(--ink); aspect-ratio:var(--ratio); width:100%;
+  display:grid; grid-template-rows:22% 38% 20% 20%; align-items:center;
+  text-align:center; font-family:"Segoe UI",Roboto,Arial,sans-serif; line-height:1; font-weight:750;
+  border-radius:.4rem; padding:1.7% 0; font-variant-numeric:tabular-nums; container-type:inline-size }
+.face div { min-width:0; white-space:nowrap; letter-spacing:-.035em; line-height:1 }
+.part { color:var(--accent); font-size:10.6cqw }
+.time { font-size:21.6cqw }
+.time small { font-size:.62em; vertical-align:.11em }
+.week { font-size:8.8cqw }
+.date { font-size:6.75cqw }
+.week-first { grid-template-rows:28% 19% 33% 20% }
+.week-first .part { font-size:9.4cqw }
+.week-first .week { font-size:14cqw }
+.week-first .time { font-size:17.8cqw }
+[data-palette=night] { --ink:#e0b57e; --accent:#a9c4bf; --screen:#05080b }
+footer { border-top:.07rem solid #98a0a0; margin:1.3rem 0 .95rem; padding:.55rem 0 .2rem;
+  font-size:.96rem; font-weight:500; letter-spacing:-.012em }
+dialog { color:var(--ink); background:var(--screen); margin:0; border:0; padding:0;
+  width:100vw; height:100vh; height:100dvh; max-width:none; max-height:none }
+dialog[open] { display:grid; place-items:center; align-content:center }
+dialog::backdrop { background:#05080b }
+#large { width:min(100vw,calc((100vh - 4.2rem)*var(--ratio))); width:min(100vw,calc((100dvh - 4.2rem)*var(--ratio))) }
+dialog .face { border-radius:0 }
+dialog button { border-color:var(--accent); color:var(--accent); padding:.32rem .85rem; font-size:1rem;
+  min-width:0; margin:.7rem auto }
+dialog button:hover { background:#1b2c2c }
+body:has(dialog[open]) { overflow:hidden }
+@media(max-width:900px) {
+  .filters { gap:1rem; margin-right:0 } .bar { height:3.4rem } .compare { gap:.95rem } select { font-size:1rem }
+  button { font-size:1rem }
+}
+@media(max-width:720px) {
+  .bar,main { width:91% } .bar { height:3.45rem; font-size:.94rem } .bar strong { font-size:1.25rem }
+  h1 { font-size:1.95rem } h2 { font-size:1.3rem; margin-bottom:.52rem }
+  p { font-size:1rem; margin-top:.42rem } main { padding-top:1.1rem }
+  .filters { margin:.92rem 0 1.15rem; grid-template-columns:1fr 1fr; gap:.7rem }
+  label:nth-child(2) { grid-row:2; grid-column:1/-1 }
+  .compare { grid-template-columns:1fr; gap:1.4rem }
+  article button { margin-top:.7rem } label { letter-spacing:-.02em }
+  footer { line-height:1.45 }
+}
+@media(forced-colors:active) { .face,.face * { forced-color-adjust:none } }
+</style>
+</head>
+<body>
+<header><div class="bar"><strong>GuardianClock</strong><span>Offline preview</span></div></header>
+<main>
+  <h1>Clock comparison</h1>
+  <p>Choose a sample, then open a clock at full size.</p>
+  <div class="filters">
+    <label>Display<select id="display">
+      <option value="fire">Fire 7</option><option value="portal">Portal Go</option>
+    </select></label>
+    <label>Sample<select id="sample">
+      <option value="morning">Morning</option><option value="noon">Noon</option>
+      <option value="midnight">Midnight</option><option value="after">After midnight</option>
+      <option value="long">Long labels</option><option value="evening">Evening</option>
+    </select></label>
+    <label>Colors<select id="colors">
+      <option value="day">Day</option><option value="night">Night</option>
+    </select></label>
+  </div>
+  <noscript>This offline comparison needs JavaScript. It does not connect to any clock.</noscript>
+  <div class="compare" aria-live="polite" aria-atomic="true">
+    <article><h2>Time first</h2><div class="face" id="timeFirst"></div><button data-for="timeFirst">Open time first</button></article>
+    <article><h2>Weekday first</h2><div class="face week-first" id="weekdayFirst"></div><button data-for="weekdayFirst">Open weekday first</button></article>
+  </div>
+  <footer>These examples do not change any device settings.</footer>
+</main>
+<dialog id="focus" aria-label="Sample clock">
+  <div id="large"></div>
+  <button id="back" autofocus>Back to comparison</button>
+</dialog>
+<script>
+'use strict';
+const slots = {
+  morning:  ['Morning','8:12','AM','Wednesday','September 23, 2026'],
+  noon:     ['Noon','12:00','PM','Wednesday','September 23, 2026'],
+  midnight: ['Midnight','12:00','AM','Thursday','September 24, 2026'],
+  after:    ['Night','12:06','AM','Thursday','September 24, 2026'],
+  long:     ['Late afternoon','4:58','PM','Wednesday','September 30, 2026'],
+  evening:  ['Evening','7:45','PM','Friday','May 1, 2026']
+};
+const get = id => document.getElementById(id);
+const dialog = get('focus');
+const faces = document.querySelectorAll('article .face');
+function draw() {
+  const [part,time,ampm,weekday,date] = slots[get('sample').value];
+  document.documentElement.style.setProperty('--ratio',get('display').value === 'fire' ? 1024/600 : 1280/800);
+  document.body.dataset.palette = get('colors').value;
+  for (const face of faces) {
+    const order = face.classList.contains('week-first') ? ['week','part','time','date'] : ['part','time','week','date'];
+    face.replaceChildren(...order.map(field => {
+      const line = document.createElement('div');
+      line.className = field;
+      line.textContent = {week:weekday,part,time,date}[field];
+      if (field === 'time') {
+        const suffix = document.createElement('small');
+        suffix.textContent = ampm;
+        line.append(' ',suffix);
+      }
+      return line;
+    }));
+  }
+  fit();
+}
+// Reserve space for a four-digit time. Never resize a line in response to a minute tick.
+function fit() {
+  for (const line of document.querySelectorAll('.face > div')) {
+    line.style.removeProperty('font-size');
+    if (line.clientWidth === 0) continue;
+    const ruler = line.cloneNode(true);
+    ruler.style.cssText = 'position:absolute;visibility:hidden;width:max-content;max-width:none';
+    if (line.className === 'time') ruler.firstChild.textContent = '12:58 ';
+    line.parentNode.append(ruler);
+    const ratio = .92 * line.clientWidth / ruler.getBoundingClientRect().width;
+    ruler.remove();
+    if (ratio < 1) line.style.fontSize = parseFloat(getComputedStyle(line).fontSize) * ratio + 'px';
+  }
+}
+for (const select of document.querySelectorAll('select')) select.onchange = draw;
+for (const open of document.querySelectorAll('article button')) {
+  open.onclick = () => {
+    const face = get(open.dataset.for).cloneNode(true);
+    face.removeAttribute('id');
+    get('large').replaceChildren(face);
+    dialog.showModal();
+    fit();
+  };
+}
+get('back').onclick = () => dialog.close();
+dialog.onclose = () => get('large').replaceChildren();
+window.addEventListener('resize',fit);
+document.fonts.ready.then(fit);
+draw();
+</script>
+</body>
+</html>

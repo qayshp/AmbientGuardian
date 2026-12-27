@@ -1,0 +1,383 @@
+"""Optional Windows viewer behind private Tailscale Serve. Never starts the hub."""
+import argparse
+from datetime import date
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import threading
+
+import psutil
+
+
+LOCAL = "127.0.0.1"
+HUB_PORT = 8765
+VIEWER_PORT = 18765
+TAILSCALE = r"C:\Program Files\Tailscale\tailscale.exe"
+WEB = Path(__file__).resolve().parent / "web"
+STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css"),
+          "/snapshot.js": ("snapshot.js", "text/javascript"),
+          "/briefing.js": ("briefing.js", "text/javascript"),
+          "/notices.js": ("notices.js", "text/javascript"),
+          "/push-worker.js": ("push-worker.js", "text/javascript"),
+          "/app.webmanifest": ("app.webmanifest", "application/manifest+json"),
+          "/icon.png": ("icon.png", "image/png")}
+PHONE_HEAD = (b'<link rel="manifest" href="/app.webmanifest">'
+              b'<link rel="apple-touch-icon" href="/icon.png">'
+              b'<script src="/notices.js" defer></script>')
+IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
+DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
+CORRECTION = re.compile(rf"/api/mornings/({DAY})/correction")
+CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+JSON = "application/json"
+MAX_REPLY = 16 * 1024 * 1024
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def whois(address):
+    # Do not cache decisions across requests or log the returned profile.
+    result = subprocess.run([TAILSCALE, "whois", "--json", address], check=True, timeout=3,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            creationflags=subprocess.CREATE_NO_WINDOW)
+    return json.loads(result.stdout)
+
+
+def peer_pid(sock):
+    """Match the other half of this particular established loopback connection."""
+    remote, local = sock.getpeername(), sock.getsockname()
+    if local[0] != LOCAL or remote[0] != LOCAL:
+        return None
+    for conn in psutil.net_connections(kind="tcp4"):
+        if conn.laddr == remote and conn.raddr == local and conn.status == psutil.CONN_ESTABLISHED:
+            return conn.pid
+    return None
+
+
+def serve_peer(sock):
+    service = psutil.win_service_get("Tailscale").pid()
+    pid = peer_pid(sock)
+    if not service or not pid:
+        return False
+    if pid == service:
+        return True
+    # On Windows the service can supervise a separate tailscaled network worker.
+    child = psutil.Process(pid)
+    return child.ppid() == service and child.name().lower() == "tailscaled.exe"
+
+
+def worker_peer(sock, path):
+    # A different process on the hub port must never receive the viewer key.
+    worker = read(path)
+    pid = peer_pid(sock)
+    return (bool(pid) and worker["kind"] == "household" and worker["pid"] == pid
+            and worker["created"] == psutil.Process(pid).create_time())
+
+
+def grant(headers, policy, identify, *, body_size=0):
+    """Return an enrolled device's permissions, or None to deny the request."""
+    def one(name, value):
+        return headers.get_all(name, []) == [value]
+
+    host, login = policy["host"], policy["login"]
+    if (not one("Host", host) or not one("X-Forwarded-Host", host)
+            or not one("X-Forwarded-Proto", "https") or not one("Tailscale-User-Login", login)
+            or "Tailscale-Funnel-Request" in headers or "Authorization" in headers
+            or ("Origin" in headers and not one("Origin", "https://" + host))
+            or "Transfer-Encoding" in headers
+            or (("Content-Length" in headers or body_size) and not one("Content-Length", str(body_size)))):
+        return None
+    sources = headers.get_all("X-Forwarded-For", [])
+    if len(sources) != 1 or "%" in sources[0]:
+        return None
+    try:
+        address = str(ipaddress.ip_address(sources[0]))
+    except ValueError:
+        return None
+    device = policy["addresses"].get(address)
+    if device is None:
+        return None
+    result = identify(address)
+    node, profile = result["Node"], result["UserProfile"]
+    if (node["StableID"] != device["id"] or node.get("Tags")
+            or node["User"] != policy["user"] or profile["ID"] != policy["user"]
+            or profile["LoginName"] != login):
+        return None
+    return device
+
+
+def route(target, images):
+    if len(target) > 4096 or not re.fullmatch(r"[!-~]+", target) or "#" in target:
+        return None
+    if target in STATIC:
+        return STATIC[target][1]
+    if target == "/api/state" or target.partition("?")[0] in ("/api/overnight", "/api/events"):
+        return JSON
+    if REPORT.fullmatch(target):
+        return "text/plain"
+    if re.fullmatch(rf"/api/mornings/{DAY}/context", target):
+        return JSON
+    if images and IMAGE.fullmatch(target):
+        return "image/jpeg"
+    return None
+
+
+def assets():
+    files = {k: (WEB / filename).read_bytes() for k, (filename, _) in STATIC.items()}
+    tag = b'<html lang="en">'
+    if files["/"].count(tag) != 1:
+        raise ValueError("Unexpected dashboard template")
+    files["/"] = files["/"].replace(tag, b'<html lang="en" data-tailnet-viewer>')
+    return files
+
+
+def correction_body(day, body):
+    """Only the hub can check the report version and which rows belong to this week."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate field")
+        return result
+
+    date.fromisoformat(day)
+    change = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if (not isinstance(change, dict) or set(change) - {"arrival"} != {"date", "version", "bedtime", "start"}
+            or not isinstance(change["date"], str) or not re.fullmatch(DAY, change["date"])
+            or not isinstance(change["version"], str) or not re.fullmatch(r"[0-9a-f]{64}", change["version"])):
+        raise ValueError("Invalid correction")
+    date.fromisoformat(change["date"])
+    for value in (change["bedtime"], change.get("arrival"), change["start"]):
+        if value is not None and (not isinstance(value, str) or not CLOCK.fullmatch(value)):
+            raise ValueError("Invalid time")
+    return json.dumps(change, separators=(",", ":")).encode()
+
+
+def fetch(target, mime, images, key_file, worker_file, *, correction=None):
+    if correction is not None and (not CORRECTION.fullmatch(target) or mime != JSON):
+        raise ValueError("Invalid correction target")
+    upstream = HTTPConnection(LOCAL, HUB_PORT, timeout=10)
+    try:
+        upstream.connect()
+        if not worker_peer(upstream.sock, worker_file):
+            raise OSError("Dashboard worker unavailable")
+        token = key_file.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._~+/=-]{32,256}", token):
+            raise ValueError("Invalid viewer configuration")
+        # No incoming request headers, cookies, redirects or methods are relayed.
+        headers = {"Authorization": "Bearer " + token}
+        if correction is None:
+            upstream.request("GET", target, headers=headers)
+        else:
+            upstream.request("POST", target, body=correction, headers={**headers, "Content-Type": JSON})
+        response = upstream.getresponse()
+        if response.status != 200:
+            allowed = (400, 403, 404, 409) if correction is not None else (400, 404, 422)
+            return (response.status if response.status in allowed else 503), b""
+        if response.headers.get_content_type() != mime:
+            raise ValueError("Unexpected reply type")
+        data = response.read(MAX_REPLY + 1)
+        if len(data) > MAX_REPLY or len(data) != int(response.headers["Content-Length"]):
+            raise ValueError("Unexpected reply size")
+        if not images and target.partition("?")[0] in ("/api/state", "/api/events"):
+            document = json.loads(data)
+            for source in document.get("sources", []):
+                source["event_images"] = False
+            for event in document.get("events", []):
+                event["has_image"] = False
+                event.pop("image_id", None)
+                event.pop("image_at", None)
+            data = json.dumps(document, allow_nan=False).encode()
+        return 200, data
+    finally:
+        upstream.close()
+
+
+class Viewer(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def respond(self, code, data=b"", mime="text/plain"):
+        self.send_response_only(code)
+        self.send_header("Date", self.date_time_string())
+        self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        # Preserve the same-origin Origin header for approved POSTs even without phone notices.
+        writable = mime == "text/html" and (PHONE_HEAD in data or b" data-routine-editor>" in data)
+        self.send_header("Referrer-Policy", "same-origin" if writable else "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; "
+                         "img-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_error(self, code, *_):
+        self.respond(code)
+
+    def do_POST(self):
+        match = CORRECTION.fullmatch(self.path)
+        # Drain small rejected requests too. On Windows unread bytes can reset
+        # the connection before the browser receives a 400 or 405 response.
+        size = self.headers.get("Content-Length", "")
+        bounded = re.fullmatch(r"[1-9][0-9]{0,4}", size) and int(size) <= 8192
+        body = self.rfile.read(int(size)) if bounded else b""
+        if not match and (self.path != "/api/notice" or not getattr(self.server, "notice", None)):
+            return self.respond(405)
+        if (not bounded or len(body) != int(size) or (match and len(body) > 1024)
+                or self.headers.get_all("Content-Type") != [JSON]):
+            return self.respond(400)
+        if match:
+            return self.correct(match[1], body)
+        # The opted-in phone manages its own notification destination entirely here.
+        self.notice_status(body)
+
+    def approved_request(self, policy, body):
+        return (self.headers.get_all("X-Guardian-Viewer") == ["1"]
+                and self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) == ["same-origin"]
+                and (not body or self.headers.get_all("Origin") == ["https://" + policy["host"]]))
+
+    def correct(self, day, body):
+        try:
+            if not serve_peer(self.connection):
+                return self.respond(403)
+            policy = read(self.server.policy)
+            device = grant(self.headers, policy, whois, body_size=len(body))
+            if not device or device.get("corrections") is not True or not self.approved_request(policy, body):
+                return self.respond(403)
+            try:
+                change = correction_body(day, body)
+            except (ValueError, RecursionError):
+                return self.respond(400)
+            status, data = fetch(f"/api/mornings/{day}/correction", JSON, False,
+                                 self.server.key, self.server.worker, correction=change)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
+                subprocess.SubprocessError, HTTPException):
+            return self.respond(503)
+        self.respond(status, data, JSON)
+
+    def notice_status(self, body=None):
+        try:
+            notice = getattr(self.server, "notice", None)
+            if not notice or not serve_peer(self.connection):
+                return self.respond(403)
+            policy = read(self.server.policy)
+            device = grant(self.headers, policy, whois, body_size=len(body or b""))
+            if (not device or not notice.approved(policy, device["id"])
+                    or not self.approved_request(policy, body)):
+                return self.respond(403)
+            change = json.loads(body) if body else None
+            if body and not isinstance(change, dict):
+                return self.respond(400)
+            result = notice.status(device["id"], change)
+            if result is None:
+                return self.respond(403)
+            self.respond(200, json.dumps(result).encode(), JSON)
+        except (ValueError, RecursionError):
+            self.respond(400)
+        except (OSError, KeyError, TypeError, AttributeError, psutil.Error, subprocess.SubprocessError):
+            self.respond(503)
+
+    def do_GET(self):
+        if self.path == "/api/notice":
+            return self.notice_status()
+        try:
+            if not serve_peer(self.connection):
+                return self.respond(403)
+            policy = read(self.server.policy)
+            device = grant(self.headers, policy, whois)
+            if device is None:
+                return self.respond(403, b"Access requires an approved Tailscale device.")
+            images = device.get("images") is True
+            mime = route(self.path, images)
+            if mime is None:
+                return self.respond(404)
+            if self.path in STATIC:
+                content = self.server.files[self.path]
+                if self.path == "/" and device.get("corrections") is True:
+                    content = content.replace(b" data-tailnet-viewer>", b" data-tailnet-viewer data-routine-editor>", 1)
+                if self.path == "/" and getattr(self.server, "notice", None):
+                    try:
+                        if self.server.notice.approved(policy, device["id"]):
+                            content = content.replace(b"</head>", PHONE_HEAD + b"</head>")
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass  # An unreadable notice policy must not interrupt viewing.
+                return self.respond(200, content, mime)
+            if not self.approved_request(policy, None):
+                return self.respond(403)
+            status, data = fetch(self.path, mime, images, self.server.key, self.server.worker)
+        except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
+                subprocess.SubprocessError, HTTPException):
+            return self.respond(503, b"Private viewer temporarily unavailable.")
+        self.respond(status, data, mime)
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False
+    request_queue_size = 12
+
+    def __init__(self, policy, key, worker):
+        self.policy, self.key, self.worker = policy, key, worker
+        self.files = assets()
+        self.capacity = threading.BoundedSemaphore(12)
+        super().__init__((LOCAL, VIEWER_PORT), Viewer)
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def process_request(self, request, client_address):
+        if not self.capacity.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            request.settimeout(5)
+            super().process_request(request, client_address)
+        except Exception:
+            self.capacity.release()
+            raise
+
+    def process_request_thread(self, *args):
+        try:
+            super().process_request_thread(*args)
+        finally:
+            self.capacity.release()
+
+    def handle_error(self, *_):
+        pass  # No request or credential logs.
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("policy", "key", "worker"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    parser.add_argument("--morning-notices", type=Path, help="approved private iPhone notice directory")
+    args = parser.parse_args()
+    if os.name != "nt" or not all(p.is_absolute() for p in vars(args).values() if p):
+        parser.error("Use Windows and absolute private file paths.")
+    with Server(args.policy, args.key, args.worker) as viewer:
+        stop = threading.Event()
+        if args.morning_notices:
+            sys.path.insert(0, str(WEB.parent))
+            from morning_notice import MorningNotice
+
+            def available(day):
+                status, text = fetch("/api/mornings/" + day + ".txt", "text/plain", False, args.key, args.worker)
+                return status == 200 and text.startswith(b"AmbientGuardian | Overnight activity\n")
+
+            viewer.notice = MorningNotice(args.morning_notices, args.policy, whois, available)
+            threading.Thread(target=viewer.notice.run, args=(stop,), daemon=True).start()
+        try:
+            viewer.serve_forever()
+        finally:
+            stop.set()

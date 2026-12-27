@@ -44,7 +44,7 @@ flowchart TB
     R -.->|"Published Home APK"| U
 ```
 
-This diagram includes future functions. The [current path](architecture.md#running-pilot) already saves [local morning reports](../hub/README.md#automatic-morning-reports). It has no non-imaging adapter, continuous coverage archive, automatic deployments or external delivery. A hub can sample newest frames or ingest compact results from capable sources. A viewer needs no camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
+This diagram includes future functions. The [current path](architecture.md#running-pilot) already saves [local morning reports](../hub/README.md#automatic-morning-reports). It has no non-imaging adapter, continuous coverage archive, automatic deployments or external delivery of reports. The optional viewer can send a [generic report link](../hub/README.md#iphone-morning-reminder). A hub can sample newest frames or ingest compact results from capable sources. A viewer needs no camera credential. Closing every browser must leave monitoring running. A release check sends no household observations to GitHub.
 
 Keep Day Clock installed and preserve its data, launcher and startup configuration. Leave the existing pilot in place during validation. Installing software, granting special access, changing network policies and starting a live session are separate operator decisions.
 
@@ -71,6 +71,8 @@ Keep the clock, preview and local Stop responsive if the model, storage or netwo
 
 Use the existing Tailscale clients to reach the **dashboard**, with remote access optional. Allow only approved viewers to the dashboard port and restrict diagnostics separately. Review the effective policy because [matching grants add together](https://tailscale.com/docs/features/access-control/grants/grants-explained). Test denial from another device. Keep raw camera endpoints private to the paired hub. No public forwarding, Funnel or remote camera-start action.
 
+**Windows pilot.** The optional [private gateway](../hub/README.md#read-only-tailscale-viewer) uses the currently enrolled device and account. Editing routine times requires a separate per-device grant. The original dashboard keeps its local paired sessions. [Viewer checks](experiments.md#december-26-2026--private-windows-viewer) cover this limited arrangement. [#52](https://github.com/qayshp/AmbientGuardian/issues/52) still compares alternatives, revocation, individual caregiver permissions and access through outages.
+
 | Situation | Required behavior |
 | --- | --- |
 | Home Wi-Fi works and internet is down | Local monitoring, archive and authorized local viewing continue. GitHub checks defer. A previously populated local cache can still offer verified packages. |
@@ -82,7 +84,7 @@ Tailscale can [maintain existing connections during coordination outages](https:
 
 ### Notices and remote review
 
-The pilot sends no external alerts. [NT-05](AmbientGuardian-Product-Handoff.md#who-gets-what) calls for remote notices without requiring a viewer VPN. Begin with silent rules and a simulated destination. Require an explicit [policy and access review](privacy.md#future-access-and-retention) before external delivery. Remote evidence and dashboard grants are separate, later work.
+Only the generic morning link has a delivery path. [NT-05](AmbientGuardian-Product-Handoff.md#who-gets-what) calls for remote notices without requiring a viewer VPN. Begin with silent rules and a simulated destination. Require an explicit [policy and access review](privacy.md#future-access-and-retention) before any additional delivery. Viewing reports and stills over Tailscale requires separate grants.
 
 ### Dashboard and permissions
 
@@ -105,6 +107,8 @@ Add a **Network health** view showing display visibility and minute advancement,
 
 ### Updates after a merge
 
+See the [release authority comparison](release-authority.md) for the approval options, repository checks and trust decisions that remain open.
+
 **Goal.** A contributor using any computer, coding assistant or model opens a pull request. Once reviewed work merges to `main`, GitHub builds and tests the resulting commit. An enrolled household computer can automatically deploy eligible hub and dashboard changes, verify recovery and show the result. The contributor can close the laptop after merging. Use the always-on Windows pilot host as the first target. [Comparing future hubs](#capacity-experiment) remains independent.
 
 **Today.** At [59ad73f](https://github.com/qayshp/AmbientGuardian/commit/59ad73f) the [host workflow](../.github/workflows/guardianhub.yml) tests PRs and pushes to `main` on Windows and Linux. [Android CI](../.github/workflows/android.yml) runs on selected paths or manual dispatch. Neither workflow updates a household. The [Windows installation](experiments.md#december-25-2026--passage-review-and-portal-interruption) uses operator-verified exports and a private launcher. [Supervision](dashboard-supervision.md) recovers an installed version. It does not select or install a successor.
@@ -117,7 +121,7 @@ Add a **Network health** view showing display visibility and minute advancement,
 | Local supervisor | In an approved window check available space, baseline health and a tested backup. Defer during monitoring gaps or report generation. Stage the verified bundle and its dependencies while the current version runs. Preserve Stop through restarts. Transfer the writer lock once. Verify the running commit, authenticated dashboard, archive, reporting and advancing checks from previously healthy sources. A dark scene need not contain a detection. |
 | Recovery | If verification fails, stop the candidate, restore the prior compatible software and verify it against the current archive. Never restore an older database over new events. Keep a failed version quarantined across reboots until an explicit retry. Block incompatible Android updates. Halt and report locally if recovery fails. Ignore duplicates and late older builds. Keep the viewer and clocks informed of gaps. |
 
-**Enable in stages.** Begin with [DEV-8](https://github.com/qayshp/AmbientGuardian/issues/33) on invented evidence. Next rehearse two releases, interruption, a bad bundle and failed health checks on disposable data. Verify one writer, preserved event IDs and photo bytes, no repeated install and a working Stop with the laptop offline. Start real updates with explicit approval per version. Only a separately approved policy could later allow routine compatible updates automatically. Keep changes to the updater, signing trust, schema, permissions, privacy, retention or incompatible protocols attended. Hold unclassified changes for review.
+**Enable in stages.** Review the [eligibility rehearsal](https://github.com/qayshp/AmbientGuardian/pull/60) for [DEV-8](https://github.com/qayshp/AmbientGuardian/issues/33) on invented evidence. Use the [managed computer record](operator-trials.md#managed-computer) to rehearse two distinct releases, interruption, a bad bundle and failed health checks on disposable data. Verify one writer, preserved event IDs and photo bytes, no repeated install and a working Stop with the laptop offline. Start real updates with explicit approval per version. Only a separately approved policy could later allow routine compatible updates automatically. Keep changes to the updater, signing trust, schema, permissions, privacy, retention or incompatible protocols attended. Hold unclassified changes for review.
 
 **Android remains separate.** A merge can prepare a candidate. The host can track versions and offer verified packages after publication. Signing, release approval and Android installer prompts still apply. No remote camera Start. See the [Home release contract](guardianclock-updates.md#release-contract).
 
@@ -153,6 +157,7 @@ Keep one private archive on the selected host. Preserve the pilot’s **15 days 
 2. Restore source IDs, room mappings and still consent **before opening the copied archive for normal use**. The [archive guard](../hub/README.md#archive-safety) rejects an incomplete roster. Older builds can purge images when a source is missing. Explicit exclusion or withdrawal still deletes images. If consent is uncertain, stop migration. Never revive a revoked permission.
 3. Compare event IDs, timestamps, types, source and room IDs, plus hashes of stills eligible at the same cutoff. Verify paging, filters and individual sightings beneath grouped notices. A rename updates historical captions. A device move changes future events only. A room merge combines views while preserving original records.
 4. Keep the original writer paused. Switch one source at a time and verify a hub restart, viewer re-enrollment and the first new events. If validation fails, stop the new writer and reconcile any new events by stable ID before reopening the original. Keep backups private and respect consent and expiry during cleanup.
+5. Before retiring the old database, [repeat the comparison](experiments.md#december-26-2026--archive-comparison-and-update-readiness) against a fresh, consistent snapshot of the active host. Check integrity and compare every original event with its own still length and digest or an explicit indication that no still existed. Investigate differences, including expiry and consent changes, before disposal. Never restore withdrawn images. Confirm the owner's decision, keep the old writer disabled and verify that the intended copy alone was removed. The active archive continues to rotate.
 
 ## Implementation and acceptance
 
@@ -172,6 +177,8 @@ The [reviewed M0 lab](../android/m0test/README.md) isolates the original experim
 
 ### Clock recovery
 
+Review the [device-by-interruption comparison](clock-return.md) before selecting a route. It distinguishes the ordinary launcher entry, existing startup integrations and a possible default Home role.
+
 **[M0C](https://github.com/qayshp/AmbientGuardian/issues/4) is the first implementation task.** The [Portal incident](experiments.md#portal-clock-interruption) shows why a working camera endpoint or a running process alone cannot verify the display. Investigate the crash cause separately from restoring the clock.
 
 1. Test opt-in recovery after boot, wake, process loss, launcher takeover and caregiver exit. Bound retries. Keep capture off unless an interrupted live session was opted in for recovery. A deliberate Stop must persist.
@@ -186,7 +193,7 @@ Review the [test and research assignments](tasks.md) before changing lifecycle b
 
 ### Capacity experiment
 
-**M0B is a characterization experiment.** Compare the Portal with an existing computer. Use [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) as the baseline. It currently alternates up to two inputs and has no test archive or phone dashboard. The [Android build](../CONTRIBUTING.md#android-without-a-device) compiles the lab but runs JVM tests only in Clock, Node and M0. A useful first change is a deterministic three-source scheduler test with an injectable clock. If added to `:app`, provide the test dependency and include `:app:testDebugUnitTest` in CI.
+**M0B is a characterization experiment.** Compare the Portal with an existing computer. Use [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) as the baseline. It currently alternates up to two inputs and has no test archive or phone dashboard. The [Android build](../CONTRIBUTING.md#android-without-a-device) compiles the lab but runs JVM tests only in Clock, Node and M0. The [reference schedule](https://github.com/qayshp/AmbientGuardian/pull/70) exercises three synthetic sources separately. Compare the Android runner against the same boundaries before interpreting its counts. If added to `:app`, provide the test dependency and include `:app:testDebugUnitTest` in CI.
 
 - **Without a device**, give each public fixture source its own production time, sequence and stream generation. Exercise normal rates, duplicate and stale deliveries, one stalled peer, recovery and an overrun at the last slot. Set both interval and maximum age to 2,000 ms. Require per-source scheduled slots to reconcile with attempted and skipped slots. Report unfinished attempts, usable results, stale or otherwise rejected results and deliveries separately. A stalled source must not suppress its peers or keep stale evidence current.
 - **Boundary case found by code inspection.** Count deadlines in `[start, end)`. The current runner increments `schedule_skipped` after processing without limiting the count to that range. At a 2 s interval, a single poll finishing at 2.1 s during a 2 s trial can count the 2 s slot even though it lies outside the trial. Verify the denominator independently before interpreting existing or new reports. No measured historical count has been adjusted.
@@ -201,4 +208,4 @@ Start with public fixtures, then use separately agreed, attended live windows un
 - **Capacity.** Record capture rate separately from sampling rate, age basis, request and inference latency, dashboard response, CPU, memory, thermal behavior and storage growth. Measure the impact of a slow peer. Use public fixtures to test 15-day expiry and eviction without waiting for real household history.
 - **Decision.** If the selected host falls behind, compare staggering requests and local inference triggered by fresh frame publication. Compare the same inputs and deadlines. Shift work only when the alternative improves measured freshness without degrading the clocks. If storage alone fails, adjust still size or frequency with agreement before moving the archive.
 
-This trial evaluates deployment reliability. [Room transitions, prolonged stillness, possible floor-level posture and caregiver notifications](roadmap.md) require separate validation. Keep audio, facial identification, continuous recording, cloud inference and automatic external alerts out of this pilot.
+This trial evaluates deployment reliability. [Room transitions, prolonged stillness, possible floor-level posture and caregiver notifications](roadmap.md) require separate validation. Keep audio, facial identification, continuous recording, cloud inference and activity-triggered external alerts out of this trial.

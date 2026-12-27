@@ -18,6 +18,9 @@ overnight-????-??-??.txt
 *.jks
 *.keystore
 *.pem
+approval.json
+subscription.json
+tailnet-viewer.json
 *.key
 *.apk
 *.aab
