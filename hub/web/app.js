@@ -1,6 +1,12 @@
 "use strict";
 
 const el = id => document.getElementById(id);
+// The gateway authenticates each request. Only explicitly enabled viewers can correct times.
+const tailnetViewer = document.documentElement.hasAttribute("data-tailnet-viewer");
+const editRoutine = !tailnetViewer || document.documentElement.hasAttribute("data-routine-editor");
+el("viewer-mode").hidden = !tailnetViewer;
+if (tailnetViewer && editRoutine) el("viewer-mode").textContent = "Edit times";
+el("settings-open").hidden = tailnetViewer;
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",
   minute: "2-digit", second: "2-digit", timeZoneName: "short"
@@ -18,11 +24,14 @@ let auth = {}, authBusy = false, passkeyPrompt;
 const bindingKey = "ag-browser-binding-v1";
 const pendingLockKey = "ag-pending-lock-v1";
 const newBinding = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
-let binding = newBinding(), bindingSaved = false;
-try {
-  if (!/^[0-9a-f]{64}$/.test(localStorage.getItem(bindingKey))) localStorage.setItem(bindingKey, binding);
-  binding = localStorage.getItem(bindingKey); bindingSaved = true;
-} catch { /* One-page pairing remains available when browser storage is disabled. */ }
+let binding, bindingSaved = false;
+if (!tailnetViewer) {
+  binding = newBinding();
+  try {
+    if (!/^[0-9a-f]{64}$/.test(localStorage.getItem(bindingKey))) localStorage.setItem(bindingKey, binding);
+    binding = localStorage.getItem(bindingKey); bindingSaved = true;
+  } catch { /* One-page pairing remains available when browser storage is disabled. */ }
+}
 const eventNames = {
   person_detected: "Person detected", view_brighter: "Room brightened", view_darker: "Room dimmed",
   motion_in_view: "Movement in view", doorway_motion: "Doorway movement"
@@ -55,10 +64,17 @@ function ago(seconds) {
 function show(section) {
   if (section !== "timeline") closePreview();
   closeMorning();
+  el("overnight").classList.remove("dated");
+  text("night-title", "Overnight activity");
+  if (linkedMorning) {
+    linkedMorning = null;
+    el("night-form").hidden = false;
+    el("morning-date").replaceChildren();
+  }
   clearNight();
-  for (const id of ["pair", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
-  el("lock").hidden = section === "pair";
-  el("views").hidden = section === "pair" || section === "settings";
+  for (const id of ["pair", "viewer-status", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
+  el("lock").hidden = tailnetViewer || section === "pair";
+  el("views").hidden = section === "pair" || section === "viewer-status" || section === "settings";
   for (const link of el("views").querySelectorAll("a")) {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -69,8 +85,20 @@ function show(section) {
 }
 function showRoute() {
   clearPage();
-  if (location.hash === "#settings") { edit(); return; }
-  if (location.hash === "#overnight") {
+  if (!tailnetViewer && location.hash === "#settings") { edit(); return; }
+  if (location.hash.startsWith("#morning")) {
+    show("overnight");
+    // A saved date is the hub's ending morning. Don't infer a live window
+    // from the phone's time zone or substitute the newest available file.
+    const date = /^#morning=(\d{4}-\d{2}-\d{2})$/.exec(location.hash)?.[1];
+    const valid = date && !date.startsWith("0000") && Number.isFinite(Date.parse(date)) &&
+      new Date(date).toISOString().slice(0, 10) === date;
+    linkedMorning = {date: valid ? date : "", opened: false};
+    el("overnight").classList.add("dated");
+    text("night-title", "Morning briefing");
+    document.title = "Morning briefing · AmbientGuardian";
+    el("night-form").hidden = true;
+  } else if (location.hash === "#overnight") {
     show("overnight");
     loadNight();
   } else show(location.hash === "#timeline" ? "timeline" : "overview");
@@ -104,6 +132,12 @@ function reset() {
   el("merge-rooms").open = false;
   el("last-time").removeAttribute("datetime");
   auth = {...auth, authenticated: false, can_register: false};
+  if (tailnetViewer) {
+    text("viewer-message", "Dashboard unavailable. Check that Tailscale is connected on an approved device.");
+    el("viewer-retry").hidden = false;
+    show("viewer-status");
+    return;
+  }
   updateAccess();
   show("pair");
 }
@@ -558,6 +592,7 @@ function showNight(data, start, end) {
   }
 }
 async function loadNight() {
+  if (linkedMorning) return;
   clearNight();
   const version = nightVersion;
   let range;
@@ -584,9 +619,12 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
-let morningRequest = 0;
+let morningRequest = 0, linkedMorning = null;
 function closeMorning() {
   ++morningRequest;
+  el("morning-briefing").replaceChildren();
+  el("morning-briefing").hidden = true;
+  el("morning-original").open = false;
   text("morning-text", "");
   el("morning-copy").hidden = true;
   el("morning-read").setAttribute("aria-expanded", "false");
@@ -597,8 +635,9 @@ function closeMorning() {
 }
 function renderMornings(lost) {
   const reports = latest.morning_reports, dates = el("morning-date");
-  el("morning").hidden = !reports;
-  if (!reports) { closeMorning(); return; }
+  const available = reports?.mornings || [];
+  el("morning").hidden = !reports && !linkedMorning;
+  if (el("morning").hidden) { closeMorning(); return; }
   const messages = {
     starting: "Checking for saved mornings…",
     catching_up: "Saving missed reports, newest first.",
@@ -606,16 +645,35 @@ function renderMornings(lost) {
     too_large: "Too many records to save a night. Review shorter windows below."
   };
   text("morning-status", lost ? "Connection interrupted. Saved dates may have changed." :
-    messages[reports.status] || "");
-  if (reports.mornings.join() !== Array.from(dates.options, o => o.value).join()) {
-    closeMorning();
-    const previous = dates.selectedIndex > 0 ? dates.value : "";
-    dates.replaceChildren(...reports.mornings.map(date => new Option(date, date)));
-    if (reports.mornings.includes(previous)) dates.value = previous;
+    messages[reports?.status] || "");
+  if (available.join() !== Array.from(dates.options, o => o.value).join()) {
+    if (!linkedMorning) closeMorning();
+    const previous = linkedMorning?.date ?? (dates.selectedIndex > 0 ? dates.value : "");
+    // The file date is a calendar label from the hub. Never shift it to the phone's time zone.
+    const format = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"});
+    dates.replaceChildren(...available.map(date => new Option(format.format(new Date(date)), date)));
+    if (available.includes(previous)) dates.value = previous;
   }
-  el("morning-actions").hidden = !reports.mornings.length;
+  const missing = linkedMorning && (!linkedMorning.date || !available.includes(linkedMorning.date));
+  el("morning-actions").hidden = !available.length || !!missing;
+  if (!linkedMorning) return;
+  const {date, opened} = linkedMorning;
+  if (missing) {
+    if (opened) closeMorning();
+    linkedMorning.opened = false;
+    dates.selectedIndex = -1;
+    text("morning-feedback", date ? "No saved report for " + date + ". It may be pending or expired." :
+      "This morning report link has an invalid date. Open Overnight activity to choose a saved report.");
+  } else if (!opened && !lost) {
+    linkedMorning.opened = true;
+    dates.value = date;
+    openMorning(true);
+  }
 }
-el("morning-date").addEventListener("change", closeMorning);
+el("morning-date").addEventListener("change", () => {
+  closeMorning();
+  if (linkedMorning) location.hash = "morning=" + el("morning-date").value;
+});
 el("morning-close").addEventListener("click", () => {
   closeMorning();
   el("morning-read").focus();
@@ -625,16 +683,41 @@ el("morning-read").addEventListener("click", () => {
   else openMorning(true);
 });
 el("morning-save").addEventListener("click", () => openMorning(false));
+async function readMorning(copy, date) {
+  if (typeof parseMorningSnapshot !== "function") return null;
+  const saved = parseMorningSnapshot(copy, date);
+  if (!saved?.bathroom || !latest?.night_slots || !crypto.subtle) return saved;
+  // Optional, separately labelled context. A slow or unavailable addition
+  // cannot replace the saved document or change the file we download.
+  try {
+    const extra = await request("/api/mornings/" + date + "/context");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(copy));
+    const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    if (extra.date === date && extra.digest === hex) {
+      saved.digest = hex;
+      saved.correctionUnavailable = extra.correctionUnavailable === true;
+      if (!saved.story && extra.story?.replay === true) saved.story = extra.story;
+      if (typeof extra.morning === "string") saved.morning = extra.morning;
+      if (extra.week?.end === date) saved.week = extra.week;
+    }
+  } catch (error) {
+    if ([401, 403].includes(error.status)) throw error;
+  }
+  return saved;
+}
 async function openMorning(preview) {
   const id = session, date = el("morning-date").value;
   if (!latest?.morning_reports?.mornings.includes(date)) return;
-  const version = ++morningRequest;
+  // Downloading the original leaves the visible briefing and its edit session intact.
+  const version = preview ? ++morningRequest : morningRequest;
   el("morning-read").disabled = true;
   el("morning-save").disabled = true;
-  text("morning-feedback", "Preparing text…");
+  text("morning-feedback", preview ? "Opening report…" : "Preparing text…");
   try {
     const data = await request("/api/mornings/" + date + ".txt", "GET", null, true);
     const copy = preview ? await data.text() : null;
+    if (session !== id || version !== morningRequest) return;
+    const saved = preview ? await readMorning(copy, date) : null;
     if (session !== id || version !== morningRequest) return;
     if (el("overnight").hidden || date !== el("morning-date").value) {
       text("morning-feedback", "");
@@ -642,10 +725,37 @@ async function openMorning(preview) {
     }
     if (preview) {
       text("morning-text", copy);
+      const brief = el("morning-briefing");
+      const current = () => id === session && version === morningRequest && auth.authenticated &&
+        !el("overnight").hidden && el("morning-date").value === date;
+      async function saveCorrection(body) {
+        if (!current()) return;
+        let updated;
+        try {
+          updated = await request("/api/mornings/" + date + "/correction", "POST", body);
+        } catch (error) {
+          if (current() && error.status === 401) reset();
+          throw error;
+        }
+        if (!current()) return;
+        if (updated.date !== date || updated.digest !== saved.digest || updated.correctionUnavailable) {
+          throw new Error("Could not verify updated context");
+        }
+        return updated.week;
+      }
+      // Keep the exact text usable even with older exports or an unavailable script.
+      try {
+        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null));
+      } catch {
+        brief.replaceChildren();
+      }
+      brief.hidden = !brief.childElementCount;
+      el("morning-original").open = brief.hidden;
       el("morning-copy").hidden = false;
       el("morning-read").setAttribute("aria-expanded", "true");
       text("morning-read", "Close report");
-      text("morning-feedback", "Saved copy for " + date + ". The live review below may have newer information.");
+      text("morning-feedback", brief.hidden ? "Showing the original text. A formatted view is unavailable." :
+        linkedMorning ? "" : "Saved copy. The live review below may have newer information.");
       return;
     }
     const link = document.createElement("a");
@@ -716,7 +826,8 @@ function render() {
     ["error", "too_large"].includes(latest.morning_reports?.status) ? "Check Overnight activity. A saved morning report needs attention." : "";
   text("history-issue", issue); el("history-issue").hidden = !issue;
   const elapsed = secondsSince(received);
-  const lost = disconnected || elapsed >= 2;
+  // Only the history screens poll more slowly. Live evidence still expires after two seconds.
+  const lost = disconnected || elapsed >= (tailnetViewer && el("overview").hidden ? 5 : 2);
   if (!el("overnight").hidden) renderMornings(lost);
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
@@ -767,14 +878,17 @@ function render() {
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {
+  const correction = editRoutine && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/correction$/.test(path);
+  if (tailnetViewer && (pairingKey || (!correction && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), path.startsWith("/api/overnight?") ? 12000 : 2200);
+  const timeout = setTimeout(() => controller.abort(),
+    correction || path.startsWith("/api/overnight?") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
-    const headers = {"X-Guardian-Browser": binding};
+    const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;
     if (body) headers["Content-Type"] = "application/json";
     const response = await fetch(path, {
-      method, headers, cache: "no-store", credentials: "same-origin", redirect: "error",
+      method, headers, cache: "no-store", credentials: tailnetViewer ? "omit" : "same-origin", redirect: "error",
       body: body ? JSON.stringify(body) : undefined, signal: controller.signal
     });
     if (!response.ok) {
@@ -806,6 +920,10 @@ async function poll(id) {
     liveSignature = JSON.stringify(data.events || []);
     if (roomsMerged) clearPage();
     if (accessChanged || archiveRecovered) pageAnchor = null;
+    if (tailnetViewer && accessChanged) {
+      closePreview();
+      clearPage();
+    }
     if (settingsChanged || archiveRecovered) {
       if (!el("overnight").hidden) loadNight();
       if (settingsChanged) closePreview();
@@ -819,6 +937,7 @@ async function poll(id) {
     render();
   } catch (error) {
     if (id !== session) return;
+    if (tailnetViewer) { reset(); return; }
     if (error.status === 401 || error.status === 403 || !latest) {
       reset();
       text("pair-message", error.status === 401 || error.status === 403
@@ -827,7 +946,9 @@ async function poll(id) {
     }
     disconnected = true; render();
   }
-  if (id === session) timer = setTimeout(() => poll(id), 450);
+  // Reading history needs fewer round trips. Check the grant again on every request.
+  const reviewing = tailnetViewer && el("overview").hidden;
+  if (id === session) timer = setTimeout(() => poll(id), reviewing ? 2500 : 450);
 }
 function updateAccess() {
   const browserSupports = window.isSecureContext && !!window.PublicKeyCredential && !!navigator.credentials;
@@ -859,7 +980,7 @@ function setAuthBusy(value) {
   el("unlock-form").querySelector("button").disabled = value;
 }
 let pendingLock = false;
-try { pendingLock = sessionStorage.getItem(pendingLockKey) === "1"; } catch { /* Storage is optional. */ }
+try { pendingLock = !tailnetViewer && sessionStorage.getItem(pendingLockKey) === "1"; } catch { /* Storage is optional. */ }
 function setPendingLock(value) {
   pendingLock = value;
   try {
@@ -882,6 +1003,14 @@ async function lockDashboard() {
   }
 }
 async function restoreSession() {
+  if (tailnetViewer) {
+    if (document.hidden || auth.authenticated) return;
+    text("viewer-message", "Connecting to the dashboard…");
+    el("viewer-retry").hidden = true;
+    show("viewer-status");
+    auth = {authenticated: true};
+    return poll(++session);
+  }
   if (pendingLock) { await lockDashboard(); return; }
   const id = ++session;
   setAuthBusy(true);
@@ -991,15 +1120,24 @@ el("key-file").addEventListener("change", async () => {
     if (id === session) text("pair-message", "Choose the dashboard pairing file created by GuardianHub.");
   }
 });
-el("lock").addEventListener("click", lockDashboard);
+if (tailnetViewer) el("viewer-retry").addEventListener("click", restoreSession);
+else el("lock").addEventListener("click", lockDashboard);
 window.addEventListener("pagehide", reset);
 window.addEventListener("pageshow", restoreSession);
 window.addEventListener("online", () => { if (pendingLock || !latest) restoreSession(); });
 document.addEventListener("visibilitychange", () => {
+  if (tailnetViewer) {
+    if (document.hidden) reset();
+    else restoreSession();
+    return;
+  }
   if (document.hidden) closePreview();
   else render();
 });
-window.addEventListener("offline", () => { disconnected = true; render(); });
+window.addEventListener("offline", () => {
+  if (tailnetViewer) { reset(); return; }
+  disconnected = true; render();
+});
 setInterval(render, 250);
 
 function field(group, name, caption, value, type = "text") {
@@ -1102,7 +1240,7 @@ function edit() {
   updateAssignments();
   text("notice", ""); text("passkey-message", ""); updateAccess(); show("settings");
 }
-el("settings-open").addEventListener("click", edit);
+if (!tailnetViewer) el("settings-open").addEventListener("click", edit);
 el("room-editor").addEventListener("input", updateAssignments);
 for (const id of ["merge-from", "merge-into"]) el(id).addEventListener("change", updateMergeSummary);
 el("merge-rooms").addEventListener("toggle", () => {

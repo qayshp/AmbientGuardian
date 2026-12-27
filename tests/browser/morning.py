@@ -22,7 +22,7 @@ def check():
         sources = [(str(i), "http://127.0.0.1:1/v1/frame", "unused") for i in range(3)]
         dashboard = Dashboard(sources, root / "settings.json", False,
                               history_path=root / "demo.sqlite3", morning_reports=True,
-                              morning_route=Route("Room A", "Room B", 0))
+                              morning_route=Route("Room A", "Room B", 0, "Room C"))
         try:
             yesterday = date.today() - timedelta(days=1)
             start, end = window(yesterday)
@@ -52,6 +52,77 @@ def check():
                     at=iso(first + sec * 1000), id=f"{i+200:024x}", type=kind, source_id=str("ABC".index(room)),
                     room="Room " + room, label="Test", direction=None))
             reports = dashboard.reports
+            narrative = example - timedelta(days=2)
+            # The comparison spans saved and archive-only nights separated
+            # by an empty night with one post-cutoff movement. Use offsets
+            # so a daylight saving change cannot move these across midnight.
+            for days, minutes in [(3, [-150, -90]), (2, [24]), (1, [-120, -80, -30, 19])]:
+                previous = narrative - timedelta(days=days)
+                evening, cutoff = window(previous)
+                if days == 3:
+                    # An archive-only night with a distinct evening arrival.
+                    # Display names are deliberately different from the route IDs.
+                    route = [(-46, "C"), (-45, "B"), (-44, "A"), (-43, "A")]
+                    for j, (minute, room) in enumerate(route):
+                        for k, kind in enumerate(("person_detected", "motion_in_view")):
+                            if j == 3 and k:
+                                continue
+                            dashboard.state._timeline.archive.import_event(dict(
+                                at=iso(evening + minute*60_000 + k*1000), id=f"{700+j*2+k:024x}",
+                                type=kind, source_id=str("ABC".index(room)), room="Room " + room,
+                                label="Test", direction=None))
+                for i, offset in enumerate(minutes):
+                    dashboard.state._timeline.archive.import_event(dict(
+                        at=iso(cutoff + offset*60_000), id=f"{500+days*10+i:024x}",
+                        type="motion_in_view", source_id="0", room="Room A", label="Test", direction=None))
+                if days == 1:
+                    assert reports.check(dashboard.overnight, cutoff + 60_000) == "ready"
+            lo, hi = window(narrative)
+            # One known model estimate and one unknown for correction checks.
+            # The evening activity precedes the saved report's 10 PM cutoff.
+            for i, offset in enumerate(sorted([*range(-105, -88, 2), -104])):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(lo + offset*60_000), id=f"{600+i:024x}",
+                    type="person_detected" if offset == -104 else "motion_in_view",
+                    source_id="0", room="Room A", label="Test", direction=None))
+            timed = [(100, "A", "motion_in_view"), (200, "C", "person_detected"),
+                     (3600, "B", "view_brighter"), (3610, "B", "person_detected"),
+                     (3615, "B", "motion_in_view"), (3645, "B", "view_darker"),
+                     (3980, "B", "view_brighter"), (3990, "B", "person_detected"),
+                     (4000, "B", "motion_in_view"), (4020, "B", "view_darker"),
+                     (10800, "C", "motion_in_view"), ((hi-lo)//1000+300, "A", "motion_in_view")]
+            for i, (sec, room, kind) in enumerate(timed):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(lo + sec * 1000), id=f"{i+400:024x}", type=kind, source_id=str("ABC".index(room)),
+                    room="Room " + room, label="Test", direction=None))
+            assert reports.check(dashboard.morning_snapshot, hi + 60_000) == "ready"
+            assert b"1 to review" in reports.download(str(narrative))
+            # Third night exercises the new saved format while retaining
+            # earlier exports for backward compatibility. No live checks.
+            measured = example - timedelta(days=1)
+            begin, finish = window(measured)
+            records = sample + [(sec + offset, room, kind) for offset in (1800, 3600)
+                                for sec, room, kind in sample if room != "C"]
+            for i, (sec, room, kind) in enumerate(records):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(begin + sec * 1000), id=f"{i+300:024x}", type=kind, source_id=str("ABC".index(room)),
+                    room="Room " + room, label="Test", direction=None))
+
+            def measured_snapshot(a, b):
+                report = dashboard.overnight(a, b)
+                report["bathroom_review"] = dict(
+                    rooms=[dict(label=label, total=16200, person=usable, scene=16200)
+                           for label, usable in [("Study", 16200), ("Main passage", 16200), ("Front room", 15900)]],
+                    gaps=[dict(index=3, start=a + m*60_000, end=a + (m+5)*60_000,
+                               reason="No usable person checks.") for m in (10, 81)],
+                    other="Front room",
+                    outcomes=[dict(status="Excluded", note="Front room recorded a person."),
+                              dict(status="Possible", note="No overlapping activity in Front room."),
+                              dict(status="Unresolved", note="Front room checks were missing.")])
+                return report
+
+            assert reports.check(measured_snapshot, finish + 60_000) == "ready"
+            assert b"Bathroom estimate" in reports.download(str(measured))
             assert reports.check(dashboard.overnight, last + 60_000) == "ready"
             assert b"2 possible trips" in reports.download(str(example))
             assert reports.check(dashboard.overnight, end + 60_000) == "ready"
@@ -70,7 +141,7 @@ def check():
                 worker.start()
                 try:
                     subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), str(server.server_port),
-                                    str(yesterday), str(example), digest, str(example - timedelta(days=1))],
+                                    str(yesterday), str(example), digest, str(example - timedelta(days=1)), str(narrative)],
                                    input=token, text=True, timeout=75, check=True)
                 finally:
                     server.shutdown()

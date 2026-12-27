@@ -1,0 +1,771 @@
+"use strict";
+
+// Display verified snapshots and any dated review as text, never as markup.
+function morningBriefing(report, saveCorrection = null) {
+  const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
+  const fragment = document.createDocumentFragment();
+  const node = (tag, content, css) => {
+    const item = document.createElement(tag);
+    if (css) item.className = css;
+    if (content) item.textContent = content;
+    return item;
+  };
+  const number = count => count.toLocaleString("en-US");
+  const records = row => number(row.total) + (row.total === 1 ? " record" : " records");
+  const note = value => node("p", value, "brief-note");
+  const title = value => node("h3", value);
+  const section = name => {
+    const block = node("section", "", "brief-section");
+    block.append(title(name));
+    fragment.append(block);
+    return block;
+  };
+  function fold(label, extra, css) {
+    const box = node("details", "", css);
+    const heading = node("summary");
+    const content = node("span", label);
+    if (extra) content.append(node("small", extra));
+    heading.append(content);
+    box.append(heading);
+    return box;
+  }
+  // Preserve the host's wall times. Repeated hours on a clock-change night
+  // keep their explicit offset even when the phone is in another time zone.
+  function clock(value, precise = false) {
+    const [time, offset] = value.split(" ");
+    const [h, m, s] = time.split(":");
+    return (+h % 12 || 12) + ":" + m + (precise && s ? ":" + s : "") +
+      (+h < 12 ? " AM" : " PM") + (offset ? " " + offset : "");
+  }
+  const short = value => value.replace(/(\d+:\d\d):\d\d ([AP]M)/g, "$1 $2");
+  const signals = [
+    ["person", "Person detections"], ["motion", "Motion events"],
+    ["up", "View brightened"], ["down", "View dimmed"]
+  ];
+  function counts(row) {
+    const dl = node("dl", "", "brief-counts");
+    for (const [key, label] of signals) {
+      const item = node("div");
+      item.append(node("dt", label), node("dd", number(row[key])));
+      dl.append(item);
+    }
+    return dl;
+  }
+  function names(rows) {
+    if (rows.length > 3) return number(rows.length) + " rooms";
+    return new Intl.ListFormat("en", {type: "conjunction"}).format(rows.map(row => row.label));
+  }
+  const day = new Date(date).toLocaleDateString("en-US", {weekday: "long", timeZone: "UTC"});
+  const period = node("div", "", "brief-period");
+  period.append(node("strong", day + " morning"), node("span", "10 PM to 7 AM · Hub time"));
+  fragment.append(period);
+
+  const caution = node("div", "", "brief-caution");
+  if (report.storageProblem) caution.append(node("strong", "Storage problem"), node("p", "Some records may be missing."));
+  if (bathroom) {
+    const {gaps, rooms} = bathroom;
+    const gapLine = gap => clock(gap.first) + " – " + clock(gap.last) + ". " + gap.reason;
+    caution.append(node("strong", gaps.length ? "Camera coverage gaps" : "No gaps flagged in camera checks"));
+    // Prefer a material data loss over noisy, brief low-contrast flags.
+    const preview = new Map();
+    for (const [i, room] of rooms.entries()) {
+      const candidates = gaps.filter(gap => gap.index === i + 1);
+      const loss = candidates.filter(gap =>
+        /No checks measured|No usable person checks or scene replies|Incomplete sampling schedule/.test(gap.reason));
+      const first = report.story ?
+        (loss.length ? loss : candidates).sort((a, b) => (b.until-b.from) - (a.until-a.from))[0] : candidates[0];
+      if (!first) continue;
+      const line = gapLine(first);
+      if (!preview.has(line)) preview.set(line, []);
+      preview.get(line).push(room);
+    }
+    if (report.story) caution.append(node("p", report.story.coverage));
+    for (const [line, group] of preview) caution.append(node("p", names(group) + " · " + line));
+    if (!gaps.length && !report.story) caution.append(node("p", "Cameras can miss activity between checks."));
+    const details = fold(gaps.length ? "All gaps (" + number(gaps.length) + ") and camera checks" : "Camera checks by room");
+    for (const [i, room] of rooms.entries()) {
+      details.append(node("strong", room.label),
+        node("p", room.total ? number(room.person) + " of " + number(room.total) + " person checks usable · " +
+          number(room.scene) + (room.scene === 1 ? " scene reply" : " scene replies") : "No check data available."));
+      for (const gap of gaps) {
+        if (gap.index === i + 1) details.append(node("p", gapLine(gap)));
+      }
+    }
+    caution.append(details);
+  } else {
+    caution.append(node("strong", "Coverage unknown"),
+      node("p", "Cameras may have missed activity. This report can’t identify gaps."));
+  }
+  fragment.append(caution);
+
+  const week = validWeek(report.week) ? report.week : null;
+  const fields = [["bedtime", "Bedtime"], ["arrival", "Bedroom arrival"], ["start", "Morning start"]];
+  // Older hubs supply only bedtime and morning start. Keep their two-field save format.
+  const legacyFields = fields.filter(([key]) => key !== "arrival");
+  const fieldsFor = routine => routine.arrival ? fields : legacyFields;
+  const refreshCorrections = [];
+  const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
+  if (report.correctionUnavailable) {
+    fragment.append(note("Caregiver corrections are unavailable. Showing the original estimates."));
+  }
+  const selected = week && estimateFor(week.rows[0]);
+  if (selected) {
+    const block = section("Estimated routine");
+    block.classList.add("brief-routine");
+    const times = node("dl", "", selected.arrival ? "routine-times with-arrival" : "routine-times");
+    const evidence = fold("How these times were estimated", "", "routine-evidence");
+    for (const [key, label] of fieldsFor(selected)) {
+      const pair = node("div");
+      pair.append(node("dt", label), node("dd", selected[key].time || "Unknown", "routine-" + key));
+      times.append(pair);
+      evidence.append(node("strong", label), node("p", selected[key].reason, "routine-" + key + "-reason"));
+    }
+    block.append(times);
+    correctionPanel(block, week.rows[0]);
+    const meaning = selected.arrival ?
+      "Bedtime reflects when activity settled down, even in another room. Bedroom arrival may be earlier or later." :
+      "These estimates reflect changes in activity.";
+    block.append(note(meaning + " Cameras cannot tell who moved or confirm sleep or waking."), evidence);
+  }
+
+  const activity = document.createDocumentFragment();
+  if (report.story) narrative(report.story);
+  else {
+    showOriginal();
+    comparison(week);
+  }
+
+  function showOriginal() {
+    const story = section("What the cameras saw");
+    if (!total.total) {
+      story.append(node("p", "No records were available for this night. Activity is unknown."));
+    } else {
+      const people = rooms.filter(row => row.person);
+      let account;
+      if (passage?.sightings.length) {
+        const sightings = passage.sightings.slice(0, 3).map(s => s.room + " at " + short(s.first));
+        if (passage.sightings.length > 3) {
+          const extra = passage.sightings.length - 3;
+          sightings.push(extra + (extra === 1 ? " other room" : " other rooms"));
+        }
+        const list = new Intl.ListFormat("en", {type: "conjunction"}).format(sightings);
+        account = "First person " + (sightings.length === 1 ? "detection" : "detections") + " · " + list + ".";
+      } else {
+        const start = clock(groups[0].label.split(" - ")[0]);
+        const end = clock(groups[groups.length - 1].label.split(" - ").pop());
+        account = start === end ? "The saved activity was at " + start + "." :
+          "The first record was at " + start + " and the last at " + end + ".";
+        account += people.length ? " Cameras recorded person detections in " + names(people) + "." :
+          " No person detections were recorded.";
+      }
+      story.append(node("p", account));
+      const moving = rooms.filter(row => row.motion);
+      const light = rooms.filter(row => row.up || row.down);
+      if (moving.length && moving.length === light.length && moving.every((row, i) => row === light[i])) {
+        activity.append(node("p", "Cameras recorded both motion and light changes in " + names(moving) + "."));
+      } else if (moving.length || light.length) {
+        activity.append(node("p", [moving.length ? "Cameras recorded motion in " + names(moving) + "." : "",
+          light.length ? "Light levels changed in " + names(light) + "." : ""].filter(Boolean).join(" ")));
+      }
+      if (!bathroom?.outcomes.length) story.append(activity);
+      // A snapshot without passage pairs still has a chronological hour table.
+      // Describe a unique peak in motion events without inferring an occupant.
+      const peak = hours.reduce((max, row) => Math.max(max, row.motion), 0);
+      const busiest = hours.filter(row => row.motion === peak);
+      if (!passage?.entries.length && peak > 1 && hours.length > 1 && busiest.length === 1) {
+        story.append(node("p", "The hour starting at " + hourLabel(busiest[0]) +
+          " had the most recorded motion events (" + number(peak) + ")."));
+      }
+    }
+    if (bathroom) {
+      const {possible, excluded, unresolved, other, limits} = bathroom;
+      const estimate = node("div", "", "brief-estimate");
+      estimate.append(node("span", "Experimental estimate", "brief-kicker"),
+        node("strong", possible ? number(possible) + " possible bathroom trip" + (possible === 1 ? "" : "s") :
+          "Bathroom trip count unknown"),
+        node("p", limits));
+      if (excluded || unresolved) {
+        const labels = [];
+        if (excluded) labels.push(number(excluded) + " excluded for person detections in " + other);
+        if (unresolved) labels.push(number(unresolved) + " unresolved");
+        estimate.append(node("p", labels.join(" · ")));
+      }
+      story.append(estimate);
+    }
+    if (!passage || passage.reason) {
+      story.append(note(passage?.reason || "This snapshot has no passage review. Trip count and time away are unknown."));
+    } else {
+      const estimate = node("div", "", bathroom ? "brief-note" : "brief-estimate");
+      if (!bathroom) estimate.append(node("span", "Experimental passage review", "brief-kicker"));
+      estimate.append(node("strong", passage.headline));
+      if (passage.elapsed) {
+        estimate.append(node("p", passage.elapsed + " in total between paired sightings."),
+          node("p", "The destination and direction are unknown. " + passage.away));
+      } else {
+        estimate.append(node("p", passage.explanation));
+      }
+      story.append(estimate);
+      for (const line of passage.limits) {
+        if (/^Other rooms also recorded|^[\d,]+ passage groups? (was|were) left unpaired/.test(line)) {
+          story.append(note(line));
+        }
+      }
+      for (const [i, pair] of passage.entries.entries()) {
+        const outcome = bathroom?.outcomes[i];
+        const detail = fold(pair.title.replace(/(\d:\d\d) ([AP]M)/g, "$1\u00a0$2"),
+          pair.gap + " between sightings" + (outcome ? " · " + outcome.status : ""), "brief-pair");
+        detail.append(node("p", pair.observed));
+        if (pair.context) detail.append(node("p", pair.context));
+        if (outcome) detail.append(node("p", outcome.note, "brief-decision"));
+        story.append(detail);
+      }
+      if (passage.single.length) {
+        const single = fold("Other sequences outside the count");
+        for (const line of passage.single) single.append(node("p", line));
+        story.append(single);
+      }
+      const rule = fold("How to read this estimate");
+      for (const line of [passage.groups, passage.explanation, passage.meaning, ...passage.limits, passage.rule]) {
+        if (line) rule.append(node("p", line));
+      }
+      story.append(rule);
+    }
+  }
+
+  function narrative(night) {
+    const range = item => item.start === item.end ? item.start : item.start + " – " + item.end;
+    const overview = section("Overnight at a glance");
+    overview.classList.add("brief-story");
+    if (night.replay) overview.append(node("p", "Reconstructed from retained events", "brief-replay"));
+    overview.append(node("p", night.summary));
+
+    const possible = night.trips.filter(row => row.status === "Possible");
+    const leads = night.trips.filter(row => row.status === "Review");
+    const estimate = node("div", "", "brief-estimate brief-trip-summary");
+    estimate.append(node("span", "Bathroom trips · Experimental estimate", "brief-kicker"));
+    if (possible.length) {
+      estimate.append(node("strong", number(possible.length) + " possible bathroom " +
+        (possible.length === 1 ? "trip" : "trips")));
+    } else if (!leads.length) {
+      estimate.append(node("strong", "Bathroom trip count unknown"));
+    }
+    if (leads.length) {
+      const label = number(leads.length) + (leads.length === 1 ? " passage" : " passages") + " to review";
+      estimate.append(node(possible.length ? "p" : "strong", label),
+        node("p", leads.slice(0, 3).map(range).join(" · ") + (leads.length > 3 ? " …" : "")),
+        node("p", possible.length ? "These less certain passages are outside the estimate." :
+          "The evidence is too limited to estimate a trip count."));
+    } else {
+      estimate.append(node("p", possible.length ?
+        "Other routes and missed crossings remain possible. No visit is confirmed." :
+        "No recorded pair had enough supporting evidence. A visit could have been missed."));
+    }
+    const excluded = night.trips.filter(row => row.status === "Excluded").length;
+    const unresolved = night.trips.filter(row => row.status === "Unresolved").length;
+    const reasons = [];
+    if (excluded) reasons.push(number(excluded) + " excluded for person detections in " + bathroom.other);
+    if (unresolved) reasons.push(number(unresolved) + " unresolved");
+    if (reasons.length) estimate.append(node("p", reasons.join(" · ")));
+    overview.append(estimate);
+    if (night.trips.length) {
+      overview.append(note("Open a pair of sightings to see how it was assessed."));
+      const verdict = {Possible: "Possible bathroom trip", Review: "Worth reviewing · Limited evidence",
+        Excluded: "Excluded · Person detected in " + bathroom.other, Unresolved: "Unresolved"};
+      for (const item of night.trips) {
+        const detail = fold(range(item), verdict[item.status], "brief-trip");
+        detail.dataset.status = item.status;
+        detail.append(node("p", item.note), note("These times show two observations. They cannot measure time away."));
+        overview.append(detail);
+      }
+    }
+
+    if (night.tracks.length && night.labels.length) activityChart(night);
+    if (report.morning) {
+      const morning = section("Morning update");
+      morning.classList.add("brief-followup");
+      morning.append(node("p", report.morning), note("Separate from the overnight totals."));
+    }
+    comparison(week);
+    if (night.periods.length) {
+      const periods = section("Periods of movement");
+      periods.append(note("A gap of 15 minutes between motion records starts a new period."));
+      for (const item of night.periods) {
+        const detail = fold(range(item), item.title, "brief-period-row");
+        detail.append(node("p", item.note), note(number(item.motion) + (item.motion === 1 ? " motion event" : " motion events")));
+        periods.append(detail);
+      }
+      if (night.pauses.length) {
+        const pauses = fold("Gaps between motion events", "A gap cannot establish sleep.", "brief-pauses");
+        const list = node("ul");
+        for (const item of night.pauses) {
+          const line = node("li");
+          line.append(node("span", range(item)), node("strong", item.duration));
+          list.append(line);
+        }
+        pauses.append(list);
+        periods.append(pauses);
+      }
+    }
+  }
+
+  function validWeek(week) {
+    // Discard an incomplete or misdated supplement without losing the saved briefing.
+    const last = Date.parse(date);
+    const count = value => value === null || (Number.isSafeInteger(value) && value >= 0);
+    const label = value => value === null || typeof value === "string";
+    return week && week.end === date && typeof week.summary === "string" &&
+        Array.isArray(week.rows) && week.rows.length === 7 && week.rows.every((row, i) =>
+          row?.date === new Date(last - i * 86400000).toISOString().slice(0, 10) &&
+          ["records", "empty", "unavailable"].includes(row.state) && ["sampled", "limited", "unknown"].includes(row.coverage) &&
+          [row.periods, row.possible, row.review].every(count) && [row.gap, row.gapRange, row.morning].every(label) &&
+          typeof row.saved === "boolean" && typeof row.morningPending === "boolean" &&
+          typeof row.note === "string" && typeof row.bins === "string" &&
+          /^[.M]*$/.test(row.bins) && [0, 24, 28, 32].includes(row.bins.length));
+  }
+
+  function estimateFor(row) {
+    // Older weeks have no routine. An invalid estimate affects only its own row.
+    const clock = /^(?:[1-9]|1[0-2]):[0-5]\d [AP]M(?: [+-](?:0\d|1[0-4])[0-5]\d)?$/;
+    const valid = item => typeof item?.reason === "string" && item.reason.trim() &&
+      (item.time === null || (typeof item.time === "string" && clock.test(item.time)));
+    const routine = row.routine;
+    if (row.state !== "records" || !valid(routine?.bedtime) || !valid(routine?.start)) return null;
+    return valid(routine.arrival) ? routine : {bedtime: routine.bedtime, start: routine.start};
+  }
+
+  function correctionFor(row) {
+    const entry = row?.correction;
+    const valid = item => item === null || (typeof item?.time === "string" &&
+      /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item.value) &&
+      (item.delta === null || Number.isSafeInteger(item.delta)));
+    const routine = row && estimateFor(row);
+    return !report.correctionUnavailable && routine && /^[a-f0-9]{64}$/.test(entry?.version) &&
+      (routine.arrival || entry.arrival === undefined) &&
+      fieldsFor(routine).every(([key]) => valid(entry[key])) ? entry : null;
+  }
+
+  function correctionPanel(parent, row, grid) {
+    if (row.morningPending && saveCorrection) {
+      parent.append(note("Reopen after 8:45 AM hub time to correct the completed estimates."));
+    }
+    if (!correctionFor(row)) return;
+    const values = node(grid ? "small" : "div", "", "routine-values");
+    (grid || parent).append(values);
+    const panel = node("div", "", "routine-correction");
+    const status = node("p", "", "routine-status");
+    status.setAttribute("role", "status");
+    const heading = grid?.parentElement;
+    const original = heading?.getAttribute("aria-label");
+    if (saveCorrection) parent.append(panel);
+    function refresh(edited, source) {
+      if (edited !== row) return;
+      const entry = row.correction;
+      values.replaceChildren();
+      for (const [key, label] of fieldsFor(estimateFor(row))) {
+        const item = entry[key];
+        if (!item) continue;
+        const diff = item.delta === null ? "No estimate" : (item.delta > 0 ? "+" : item.delta < 0 ? "−" : "") +
+          Math.abs(item.delta) + " min";
+        values.append(node("span", label + " · " + item.time + " (" + diff + ")", "routine-corrected-" + key));
+      }
+      const corrected = !!values.childElementCount;
+      values.hidden = !corrected;
+      if (corrected) values.prepend(node("strong", "Caregiver times"));
+      if (heading) heading.setAttribute("aria-label", [original, ...Array.from(values.children, el => el.textContent)].join(". "));
+      if (!saveCorrection) return;
+      // A draft in the other view of this date still carries its previous version.
+      if (source && source !== panel && panel.querySelector("form[data-dirty]")) {
+        status.textContent = "This night changed. Reopen the report before editing again.";
+        return;
+      }
+      const editor = fold(corrected ? "Edit correction" : "Correct times", "", "routine-edit");
+      status.textContent = source === panel ? (corrected ? "Correction saved." : "Correction removed.") : "";
+      editor.append(correctionForm(row, panel, editor, status));
+      panel.replaceChildren(editor, status);
+      if (source === panel) editor.firstElementChild.focus();
+    }
+    refreshCorrections.push(refresh);
+    refresh(row);
+  }
+
+  function correctionForm(row, panel, editor, status) {
+    const entry = row.correction;
+    const form = node("form");
+    form.autocomplete = "off";
+    const date = shortDate.format(new Date(row.date));
+    const evening = shortDate.format(new Date(Date.parse(row.date) - 86400000));
+    const routine = estimateFor(row);
+    const editable = fieldsFor(routine);
+    const nightTimes = routine.arrival ? "Bedtime and bedroom arrival can be in either order," : "Enter bedtime";
+    form.append(note("Use hub time. " + nightTimes + " from 6 PM on " + evening + " to before noon on " + date +
+      ". Morning start is on " + date + ". Leave a time blank for no correction. The original estimates stay visible."));
+    const inputs = {};
+    const save = node("button", "Save", "primary routine-save");
+    save.type = "submit";
+    function changed() {
+      const dirty = editable.some(([key]) => inputs[key].value !== inputs[key].defaultValue);
+      form.toggleAttribute("data-dirty", dirty);
+      save.disabled = !dirty;
+      status.textContent = "";
+    }
+    for (const [key, name] of editable) {
+      const line = node("div", "", "routine-field");
+      const label = node("label", name);
+      const input = inputs[key] = node("input");
+      input.type = "time";
+      input.name = key;
+      input.defaultValue = entry[key]?.value || "";
+      input.addEventListener("input", changed);
+      const clear = node("button", "Clear", "routine-clear-" + key);
+      clear.type = "button";
+      clear.setAttribute("aria-label", "Clear " + name.toLowerCase());
+      clear.onclick = () => { input.value = ""; changed(); };
+      label.append(input);
+      line.append(label, clear);
+      form.append(line);
+    }
+    const cancel = node("button", "Cancel", "routine-cancel");
+    cancel.type = "button";
+    cancel.onclick = () => {
+      form.reset();
+      changed();
+      editor.open = false;
+      editor.firstElementChild.focus();
+    };
+    save.disabled = true;
+    const actions = node("div", "", "routine-actions");
+    actions.append(save, cancel);
+    form.append(actions);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const body = {date: row.date, version: entry.version};
+      for (const [key] of editable) body[key] = inputs[key].value || null;
+      status.textContent = "Saving…";
+      for (const control of form.elements) control.disabled = true;
+      try {
+        const updated = await saveCorrection(body);
+        if (!form.isConnected) return;
+        const next = validWeek(updated) && correctionFor(updated.rows.find(item => item.date === row.date));
+        if (!next || editable.some(([key]) => !(key in next) || (next[key]?.value ?? null) !== body[key])) {
+          throw new Error("Unverified correction");
+        }
+        // Refresh the affected date in both views. Leave other drafts and the saved text alone.
+        row.correction = next;
+        for (const refresh of refreshCorrections) refresh(row, panel);
+      } catch (error) {
+        if (!form.isConnected) return;
+        for (const control of form.elements) control.disabled = false;
+        status.textContent = ({
+          400: "Check the dates and times. Morning start must follow " +
+            (routine.arrival ? "bedtime and bedroom arrival." : "bedtime.") + " Future or ambiguous times cannot be saved.",
+          403: "Editing is unavailable on this device. Reopen the report to check access.",
+          404: "This report is no longer available. Reopen the morning list.",
+          409: "This night changed. Reopen the report before editing again.",
+          503: "Corrections are unavailable. Reopen the report later to check your changes."
+        })[error.status] || "Couldn’t confirm the save. Reopen the report to check before trying again.";
+      }
+    };
+    return form;
+  }
+
+  function weekComparison(block) {
+    const summary = node("div", "", "week-comparison");
+    function refresh() {
+      summary.replaceChildren();
+      for (const [key, label] of fields) {
+        const entries = week.rows.map(row => correctionFor(row)?.[key]).filter(Boolean);
+        if (!entries.length) continue;
+        const diffs = entries.filter(item => item.delta !== null).map(item => Math.abs(item.delta)).sort((a, b) => a - b);
+        const n = diffs.length;
+        const median = n ? (diffs[Math.floor((n - 1) / 2)] + diffs[Math.floor(n / 2)]) / 2 : null;
+        const line = node("p");
+        line.append(node("strong", label + " · " + entries.length + (entries.length === 1 ? " correction" : " corrections")),
+          node("br"), n > 1 ? "Median absolute difference of " + median + " min across " + n + " estimates." :
+            n ? "One estimate differed by " + median + " min." : "No estimate to compare.");
+        summary.append(line);
+      }
+      summary.hidden = !summary.childElementCount;
+    }
+    refreshCorrections.push(refresh);
+    refresh();
+    block.append(summary);
+  }
+
+  function comparison(week) {
+    if (!week) return;
+    const checks = {sampled: "Checks sampled", limited: "Limited checks", unknown: "Coverage unknown"};
+    const estimates = week.rows.some(estimateFor);
+    const arrivals = week.rows.some(row => estimateFor(row)?.arrival);
+    const columnsShown = arrivals ? fields : legacyFields;
+    const block = section("Last 7 nights");
+    block.classList.add("brief-week");
+    const columns = node("div", "", "week-columns");
+    columns.setAttribute("aria-hidden", "true");
+    if (estimates) {
+      block.classList.add("week-routines");
+      if (arrivals) block.classList.add("week-arrivals");
+      columns.append(node("span", "Date"), ...columnsShown.map(([, label]) => node("span", label)));
+    } else {
+      columns.append(node("span", "Date"), node("span", "Periods"),
+        node("span", "Longest gap", "week-gap"), node("span", "First motion"));
+    }
+    block.append(node("p", week.summary, "week-summary"));
+    if (estimates) weekComparison(block);
+    block.append(...(estimates ? [note("Dates refer to the morning. The times shown are the original estimates.")] : []),
+      note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. First motion covers 7–8:45 AM."),
+      columns);
+    for (const row of week.rows) {
+      const dayLabel = shortDate.format(new Date(row.date));
+      const current = row.date === date;
+      const recorded = row.state === "records";
+      const detail = node("details", "", "week-night" + (current ? " current" : ""));
+      Object.assign(detail.dataset, {date: row.date, state: row.state, coverage: row.coverage});
+      const heading = node("summary");
+      const grid = node("span", "", "week-columns");
+      const periods = recorded ? row.periods ?? "—" : row.state === "empty" ? "No records" : "No data";
+      const morning = row.morning || (row.morningPending ? "Pending" : "—");
+      grid.append(node("span", dayLabel, "week-date"));
+      const routine = estimateFor(row);
+      const count = node("span", String(periods), "week-periods");
+      const first = node("span", morning, "week-morning");
+      if (estimates) {
+        if (recorded) {
+          for (const [key] of columnsShown) {
+            grid.append(node("span", routine?.[key]?.time || "—", routine?.[key] ? "week-" + key : ""));
+          }
+          const signals = node("small", "", "week-signals");
+          signals.append(count, row.periods === 1 ? " period · First motion " : " periods · First motion ", first);
+          grid.append(signals);
+        } else {
+          grid.append(count);
+          if (!arrivals) grid.append(node("span", "—"));
+          const signals = node("small", "First motion from 7 AM ", "week-signals");
+          signals.append(first);
+          signals.hidden = !row.morning && !row.morningPending;
+          grid.append(signals);
+        }
+      } else {
+        grid.append(count, node("span", row.gap || "—", "week-gap"), first);
+      }
+      const legend = [checks[row.coverage]];
+      if (recorded && row.possible) legend.push(number(row.possible) + " possible " + (row.possible === 1 ? "trip" : "trips"));
+      if (recorded && row.review) legend.push(number(row.review) + (row.review === 1 ? " passage" : " passages") + " to review");
+      if (recorded && row.bins) {
+        const strip = node("span", "", "week-strip");
+        strip.setAttribute("aria-hidden", "true");
+        for (const code of row.bins) strip.append(node("span", "", "week-bin" + (code === "M" ? " active" : "")));
+        grid.append(strip);
+        if (current && row.bins.length === 28) {
+          const hours = node("span", "", "week-hours");
+          hours.setAttribute("aria-hidden", "true");
+          for (const hour of ["12 AM", "2", "4", "6", "7"]) hours.append(node("span", hour));
+          grid.append(hours);
+        }
+        if (row.bins.length !== 28) legend.push("Clock change · " + row.bins.length / 4 + " hours shown");
+      }
+      const status = node("small", legend[0], "week-status");
+      if (row.gap) status.prepend(node("span", "Longest gap " + row.gap + " · ", "week-gap-inline"));
+      if (legend.length > 1) status.append(node("br"), legend.slice(1).join(" · "));
+      grid.append(status);
+      heading.setAttribute("aria-label", [dayLabel + (current ? ", selected morning" : ""),
+        ...(routine ? fieldsFor(routine).map(([key, label]) =>
+          "Estimated " + label.toLowerCase() + " " + (routine[key].time || "unknown")) : []),
+        recorded ? (row.periods ?? "Unknown") + " movement periods" : periods,
+        "First motion from 7 AM " + (row.morning || (row.morningPending ? "pending" : "unknown")), ...legend].join(". "));
+      heading.append(grid);
+      const metrics = node("dl", "", "week-metrics");
+      function metric(name, value, css) {
+        metrics.append(node("dt", name), node("dd", value, css));
+      }
+      if (routine) {
+        for (const [key, label] of fieldsFor(routine)) {
+          metric("Estimated " + label.toLowerCase(), routine[key].reason, "week-" + key + "-reason");
+        }
+      }
+      if (recorded) {
+        metric("Longest gap in motion records", row.gap ? [row.gap, row.gapRange].filter(Boolean).join(" · ") : "Unknown");
+        metric("Possible bathroom trips", row.possible ? number(row.possible) : "Unknown");
+        if (row.review) metric("Other passages to review", number(row.review));
+      }
+      metric("First motion from 7 AM", row.morning || (row.morningPending ? "Pending" : "Unknown"));
+      detail.append(heading);
+      if (routine) correctionPanel(detail, row, grid);
+      detail.append(metrics);
+      if (row.note) detail.append(node("p", row.note, "week-note"));
+      if (row.saved && !current) {
+        const link = node("a", "Open " + dayLabel + " briefing", "week-link");
+        link.href = "#morning=" + row.date;
+        detail.append(link);
+      }
+      block.append(detail);
+    }
+    block.append(note("Gaps can reflect missing observations. A dash means unknown. " +
+      "Open a date for gap times and bathroom trip details."));
+  }
+
+  function activityChart({tracks, labels}) {
+    const chart = section("Activity by room");
+    chart.classList.add("brief-chart");
+    const symbols = {M: "Motion", P: "Person detection", B: "Motion and person detection", L: "Light change only"};
+    const legend = node("div", "", "brief-legend");
+    for (const code of ["M", "P", "L"]) {
+      const item = node("span", symbols[code]);
+      item.dataset.signal = code;
+      legend.append(item);
+    }
+    chart.append(legend, note("Each mark spans 15 minutes. Tap a row or use the arrows to check a time."));
+    const axis = node("div", "", "brief-axis");
+    axis.setAttribute("aria-hidden", "true");
+    for (let i = 0; i < labels.length; i += 4) {
+      // The full hub time and UTC offset for a repeated hour appear in the inspector.
+      axis.append(node("span", i % 8 ? "" : labels[i].replace(/:00/, "").replace(/ [+-]\d{4}$/, "")));
+    }
+    chart.append(axis);
+
+    const inspector = node("div", "", "brief-inspector");
+    const stepper = node("div", "", "brief-stepper");
+    const interval = node("strong");
+    const readings = node("div", "", "brief-readings");
+    const prev = node("button", "‹", "brief-prev"), next = node("button", "›", "brief-next");
+    prev.type = next.type = "button";
+    prev.setAttribute("aria-label", "Previous 15 minutes");
+    next.setAttribute("aria-label", "Next 15 minutes");
+    stepper.append(prev, interval, next);
+    inspector.append(stepper, readings);
+    const rows = [];
+    const cutoff = "7:00 AM" + (labels.at(-1).match(/ [+-]\d{4}$/)?.[0] || "");
+    let current;
+    function inspect(i) {
+      if (i < 0 || i >= labels.length || i === current) return;
+      const lines = [];
+      for (const {track, marks} of rows) {
+        if (current !== undefined) marks[current].classList.remove("selected");
+        marks[i].classList.add("selected");
+        if (track.bins[i] !== ".") {
+          const line = node("p");
+          line.append(node("strong", track.label), " · " + symbols[track.bins[i]]);
+          lines.push(line);
+        }
+      }
+      current = i;
+      prev.disabled = current === 0;
+      next.disabled = current === labels.length - 1;
+      interval.textContent = labels[i] + " – " + (labels[i + 1] || cutoff);
+      readings.replaceChildren(...(lines.length ? lines : [node("p", "No signals recorded in these rooms.")]));
+      const start = Date.parse(report.start.replace(" ", "T")) + i * 900000;
+      const affected = bathroom.rooms.filter((room, index) => bathroom.gaps.some(gap =>
+        gap.index === index + 1 && gap.from < start + 900000 && gap.until > start));
+      if (affected.length) readings.append(node("p", "Limited or missing checks in " + names(affected) + "."));
+    }
+    for (const track of tracks) {
+      const row = node("button", "", "brief-track");
+      row.type = "button";
+      const first = track.bins.search(/[^.]/);
+      row.setAttribute("aria-label", track.label + (first < 0 ? " · No signals recorded" :
+        " · Show first activity at " + labels[first]) + ". Use left and right arrow keys to explore.");
+      const strip = node("span", "", "brief-strip");
+      const marks = Array.from(track.bins, code => {
+        const mark = node("span", "", "brief-bin");
+        mark.dataset.signal = code;
+        return mark;
+      });
+      strip.append(...marks);
+      row.append(node("span", track.label), strip);
+      row.addEventListener("click", event => {
+        const bounds = strip.getBoundingClientRect();
+        if (!event.detail || !bounds.width) inspect(Math.max(0, first));
+        else inspect(Math.min(labels.length - 1, Math.max(0,
+          Math.floor((event.clientX - bounds.left) / bounds.width * labels.length))));
+      });
+      rows.push({track, marks});
+      chart.append(row);
+    }
+    chart.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        inspect(current + (event.key === "ArrowRight" ? 1 : -1));
+      }
+    });
+    prev.addEventListener("click", () => inspect(current - 1));
+    next.addEventListener("click", () => inspect(current + 1));
+    chart.append(inspector, note("A blank mark means no signal was recorded. Activity could have been missed."));
+    const first = labels.findIndex((_, i) => tracks.some(row => row.bins[i] !== "."));
+    inspect(Math.max(0, first));
+    inspector.setAttribute("aria-live", "polite");
+    inspector.setAttribute("aria-atomic", "true");
+  }
+
+  if (total.total) {
+    const totals = section("Recorded signals");
+    totals.append(activity, note(records(total) + " across " + number(rooms.length) + (rooms.length === 1 ? " room" : " rooms")),
+      counts(total), note("One person can trigger many detections. Motion and light changes can have other causes."));
+
+    const timeline = section("Activity through the night");
+    const controls = node("label", "Group by gaps of ");
+    const select = node("select");
+    select.append(new Option("5 minutes", "5"), new Option("2 minutes", "2"));
+    controls.append(select);
+    const list = node("div", "", "brief-timeline");
+    const more = node("button", "Show more activity");
+    more.type = "button";
+    const summary = note("");
+    const describe = row => {
+      const words = [];
+      if (row.person) words.push(number(row.person) + (row.person === 1 ? " detection" : " detections"));
+      if (row.motion) words.push(number(row.motion) + " motion");
+      if (row.up) words.push(number(row.up) + " brighter");
+      if (row.down) words.push(number(row.down) + " dimmer");
+      return words.join(" · ");
+    };
+    function displayRows() {
+      const rows = select.value === "5" ? groups : fineGroups;
+      const begin = list.childElementCount;
+      for (const row of rows.slice(begin, begin + 8)) {
+        const times = row.label.split(" - ");
+        const concise = times.map(t => clock(t));
+        const range = concise[0] === concise[1] ? concise[0] : concise.join(" – ");
+        const detail = fold(range, describe(row), "brief-group");
+        detail.append(node("p", records(row) + " · " + times.map(t => clock(t, true)).join(" – ")), counts(row));
+        list.append(detail);
+      }
+      more.hidden = list.childElementCount >= rows.length;
+      summary.textContent = "Showing " + list.childElementCount + " of " + rows.length +
+        (rows.length === 1 ? " group." : " groups.") + " Each group can include several rooms and pauses.";
+    }
+    select.addEventListener("change", () => { list.replaceChildren(); displayRows(); });
+    more.addEventListener("click", displayRows);
+    displayRows();
+    timeline.append(controls, summary, list, more);
+
+    const locations = section("By room");
+    for (const row of rooms) {
+      const detail = fold(row.label, records(row), "brief-room");
+      // Different rooms can share a display name. Don't infer a join by name.
+      detail.append(counts(row));
+      locations.append(detail);
+    }
+    if (passage?.sightings.length) {
+      const sightings = fold("First and last person detections");
+      for (const entry of passage.sightings) {
+        const when = entry.first === entry.last ? entry.first : entry.first + " and " + entry.last;
+        sightings.append(node("p", entry.room + " · " + when));
+      }
+      locations.append(sightings);
+    }
+    const hourly = section("By hour");
+    hourly.append(note("Only hours with records are shown."));
+    for (const row of hours) {
+      const detail = fold(hourLabel(row), records(row) + (row.person === row.total ? " · Person detections only" : ""), "brief-hour");
+      detail.append(counts(row));
+      hourly.append(detail);
+    }
+  }
+  function hourLabel(row) {
+    const time = row.label.slice(6);
+    return clock(report.start.slice(-6) === report.end.slice(-6) ? time.split(" ")[0] : time);
+  }
+  fragment.append(note("Saved on " + report.saved.slice(0, 10) + " at " + clock(report.saved.slice(11, 19)) +
+    " hub time. The observations cannot establish identity or sleep."));
+  return fragment;
+}

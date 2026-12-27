@@ -1,0 +1,5 @@
+# Optional isolated Windows viewer only. Do not alter the running detector environment.
+psutil==7.2.2
+pywebpush==2.5.0
+cryptography==51.0.1
+tzdata==2026.6

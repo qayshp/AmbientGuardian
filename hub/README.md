@@ -80,6 +80,16 @@ Add `--morning-route /absolute/private/route.json` to the dashboard command with
 
 Review a completed window under **Overnight activity**. Observed room times come first. Possible trips count [pairs of sightings](../docs/coverage.md#passage-pairs) that fit one experimental rule. The subtotal measures gaps between observations. **Total time away remains unknown.** A longer stay in another room, two people or a missed crossing can change the interpretation. Check the individual events below. Signal filters never change the review.
 
+### Bathroom estimate
+
+For an automatic morning report, an operator can add `"other_room":"room-c"` to the private route file above. Use three distinct stable room IDs. Verify that each room has a single enabled camera, that a bathroom trip requires crossing the passage twice, and that the alternative route passes the third camera. Use the date when that layout was verified. Leave the key absent for ordinary two-room reviews. Recheck the map after moves, room merges or camera changes. Remove the key and restart the host to turn off the additional review. Existing snapshots keep their original format.
+
+The **saved briefing** puts camera limits and a narrative first. Motion records at least 15 minutes apart start separate periods. The summary counts periods starting after midnight and describes gaps between recorded movements. Sleep, wakefulness and time away remain unknown. Tap a room on the 15-minute chart or use the arrow buttons to inspect the same time across rooms. The selected interval identifies affected cameras. A blank column does not establish inactivity.
+
+The [route review](../docs/coverage.md#overnight-camera-checks) separates possible bathroom returns with supporting checks from weaker pairs **worth reviewing**. For example, a light might turn off and come back on between crossings. A person on the other route between the closest sightings excludes that pattern. The report explains conflicting evidence and never adds review leads or unresolved pairs to the estimate. Do not interpret an unavailable estimate as zero visits.
+
+This review uses [short-lived checks](../docs/coverage.md#overnight-camera-checks) already made by the dashboard. Restarting the hub loses earlier check results. Earlier events remain, so a positive sighting can still exclude a pair. The manual **Show report** query reads events alone. It cannot reproduce the extra evidence in an automatic snapshot. No camera, schedule, image policy or reminder text changes with this option.
+
 Renames follow current labels. Moving a camera leaves past events in the original room. Merges use the retained room ID. If a layout changes, stop using the old route and verify both rooms and a new start time before opting in again. A window starting before that time, a missing room, merged endpoints or degraded history withholds an estimate.
 
 ### Automatic morning reports
@@ -87,15 +97,52 @@ Renames follow current labels. Moving a camera leaves past events in the origina
 Opt in by adding `--morning-reports` to a dashboard with persistent history, or by passing `morning_reports=True` to `Dashboard` in a supervised host. Off by default. The running dashboard checks every 30 seconds. No browser, separate scheduler, mail account or Internet connection is needed. Keep the host clock and time zone correct.
 
 - At 07:01 host time, save the previous 22:00 through 07:00 window, allowing one minute for the final sample. [Text rendering](morning.py) includes room totals, clock hours and both gap settings across all signals. Missing coverage stays unknown. The report date is the **ending morning**. Browser dates use the viewer's zone and the **starting day**.
-- First use starts with the latest completed window. [The exporter](report_store.py) catches up after downtime, newest first, one window per pass, within the archive's 15-day limit. Downtime cannot recreate missing observations. A snapshot keeps its original labels and counts. Use the on-demand view for later corrections.
+- First use starts with the latest completed window. [The exporter](report_store.py) catches up after downtime, newest first, one window per pass, within the archive's 15-day limit. Downtime cannot recreate missing observations. A snapshot keeps its original labels and counts. Use the on-demand view for later room name changes.
 - The private sibling directory `<history-file>.reports` contains `overnight-YYYY-MM-DD.txt` and a managed index. Use a local private filesystem with hard links. Keep the folder, index and matching archive together. An unknown directory or altered file is left alone. Failed reads or writes retry without stopping collection. A fixed window above 50,000 rows requires manual review in smaller intervals.
-- [Privacy and expiry](../docs/privacy.md#morning-snapshots) also apply to downloaded copies. No external delivery is configured.
+- [Privacy and expiry](../docs/privacy.md#morning-snapshots) also apply to downloaded copies. The exporter never sends the report. An optional [iPhone reminder](#iphone-morning-reminder) links to the saved copy.
 
 Under **Overnight activity → Saved morning reports**, choose the ending morning and select **Read report** to see the saved copy in place, or **Download text** to keep it. Changing the date, navigating away or locking clears the on-page copy. The date control is independent of the live report below it. Downloaded files are outside automatic rotation. If the host cannot write or verify a report, the dashboard shows a warning without exposing private paths.
 
+**Morning briefing.** Dated links and **Read report** open the same saved night in hub time. New three-room snapshots include the narrative and timeline in the immutable text. Signals, hour totals, two- and five-minute groups and **Download text** remain available. Earlier reports retain their original bytes. For older measured nights without matching pairs, a labelled reconstruction may add a timeline and weaker leads if the retained tables and route labels still match. Earlier decisions stay intact. A replay never supplies a supported trip count.
+
+**Morning update.** When you open a three-room briefing, the dashboard can also show a separate account of the same morning from 07:00 up to the earlier of the viewing time or 08:45. This is calculated on demand from retained activity. Reopen to refresh. It changes neither the 22:00–07:00 totals nor the downloaded report. A missing supplement leaves the saved text readable. No new photographs or alert content are involved.
+
+#### Estimated routine
+
+The measured briefing and weekly comparison estimate when activity settled down, when someone may have reached the bedroom and when sustained morning movement began. Dates refer to the morning. Expand **How these times were estimated** or open a date to see supporting observations and reasons for unknowns. A time can fall on either side of midnight.
+
+- **Bedtime** uses the end of substantial evening movement followed by an hour or more before the next recorded motion. A temporary pause during an active evening can be misleading.
+- **Bedroom arrival** uses a separate sequence of person sightings from the other room through the passage to the bedroom, with motion near the first two sightings. It may be earlier or later than bedtime. The three-room profile must designate the bedroom as `origin`. An isolated bedroom sighting or a passage return alone leaves arrival unknown. Expand the evidence to check for overlapping activity or visitors.
+- **Morning start** looks for extended or repeated movement after a quieter interval. It can precede the separate first motion reading from 07:00. Reopen after 08:45 hub time for a completed morning.
+- These experimental times reflect household activity. A camera can miss movement or register someone else. The system cannot identify who moved, where they slept, or when they fell asleep or woke up.
+
+The [rules and limits](../docs/coverage.md#estimating-routine-changes) use existing metadata from 18:00 through the morning cutoff. Overnight totals still cover 22:00–07:00. The on-demand estimates stay out of notifications and original text downloads.
+
+#### Correcting times
+
+In a measured morning report, open **Estimated routine → Correct times** or expand a recorded date under **Last 7 nights**. Enter any of the three times you know and choose **Save**. Use **Edit correction** to adjust them. To remove one, choose **Clear** beside it and save. Cancel discards the draft. If another screen saved first, reopen the report before editing again. Reopen after 8:45 AM hub time for completed estimates. Older text-only reports and dates without usable records have no editor of their own.
+
+- Use hub time. For bedtime and bedroom arrival, a time from 6 PM through 11:59 PM belongs to the previous evening. Midnight to before noon belongs to the named morning. Morning start is on that date. Future times, skipped or repeated local minutes and a corrected start at or before either corrected evening or overnight time are refused.
+- For example, if someone settled on the sofa at 11 PM and went to the bedroom at 12:30 AM, record the times separately on that morning's row. Someone reading in the bedroom may arrive first and settle later. Leave unknown times blank.
+- **Caregiver times** shows the difference in minutes from the original. Plus means later, minus means earlier. The weekly comparison gives the median absolute difference for comparable entries only. An unknown estimate can have a caregiver time but contributes no difference.
+- The [private record](../docs/privacy.md#morning-snapshots) keeps the first estimate and explanation for each corrected field, even after clearing. Each edit replaces that field's previous caregiver value. The same date appears consistently across weeks. The normal 15-day retention applies. Corrections never change the estimator, overnight events, original download or reminder. Older two-time corrections remain readable. When rolling back after an arrival edit, retain the file and use a hub version that understands all three fields. A two-field hub cannot display or rotate an extended correction file.
+- The paired dashboard allows edits. The [private viewer](#read-only-tailscale-viewer) defaults to viewing only. Refresh after an approved access change.
+
+#### Last 7 nights
+
+On a measured three-room briefing, compare the selected morning with the six preceding calendar dates in hub time. The three columns show original bedtime, bedroom arrival and morning start. Caregiver times and differences appear separately. Tap a date to see the longest gap between recorded movement periods, possible bathroom trips, separate passages to review and the first recorded motion from 07:00 to 08:45. Open an earlier briefing if one was saved. Older reports that predate camera checks keep their original display.
+
+- **Periods** count new movement periods beginning between midnight and 07:00. Motion continuing across midnight can mark a quarter-hour without starting a new period. The gap spans two movement records anywhere in the full 22:00–07:00 night. It cannot establish sleep.
+- **First motion** is limited to the morning window. It cannot establish a wake time. Green marks cover quarter-hours between midnight and 07:00. A clock change can shorten or lengthen that strip.
+- **No records** means the archive had no overnight events. **No data** means the comparison could not use that window. The [comparison rules](../docs/coverage.md#comparing-nights) exclude both from the median. Independent morning activity may still be visible for an empty night.
+
+The comparison is calculated on demand. It can change as retained events expire. The original text download and the generic daily notification stay the same.
+
+**Original and live views.** Expand **Original report text** to inspect the saved text, or choose **Download text** for the unchanged file. The [parser](web/snapshot.js) checks the ending date, section layout and totals before the [briefing](web/briefing.js) displays the snapshot. Unsupported formats open as text. Keep both scripts with the matching viewer and template. The dated link always preserves the original download. Labelled additions use retained metadata. To review later room and label changes, choose **Overnight activity** and scroll to **Starting date**. If the phone and hub share a time zone, choose the previous evening, 10 PM to 7 AM, then tap **Show report**. This separate view uses the phone's time zone and events still retained.
+
 Run `python -m unittest discover -s tests -p test_morning.py -v` and repeat with `test_report_store.py` for synthetic grouping, clock changes, recovery, access control and rotation.
 
-For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the saved preview and download bytes, an expandable synthetic passage review, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots.
+For optional browser verification, use a host with Chrome and Node.js where `require("playwright")` resolves (for example via `NODE_PATH` pointing to a separate local install). Run `python tests/browser/morning.py` from the repository root. This starts an isolated synthetic server on a free port and checks the mobile briefing, dated links, earlier reports, plain-text fallback, download bytes, an expandable synthetic passage review, responsive layout and locking. Set `AG_QA_DIR` to an existing private scratch directory outside the checkout for screenshots. With Node.js available, the host suite also checks the browser parser against synthetic Python exports, including a repeated clock hour.
 
 ### Offline sources
 
@@ -144,6 +191,49 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@hub-com
 ~~~
 
 The server binds only to the computer's loopback address. Default private settings and key live in the current user's application-data directory. Override them with `--settings PATH` and `--viewer-token-file PATH` outside the repository. Use a separate key for a demonstration if sharing it with someone who should only see fixtures. End the hub with Ctrl+C. [Two-room walkthrough and cleanup](../docs/two-room-pilot.md)
+
+### Read-only Tailscale viewer
+
+On an approved device, connect Tailscale and open the host's private HTTPS address. Bookmark `/#overnight` for **Saved morning reports**. Choose the ending morning and **Read report**. A link to `/#morning=YYYY-MM-DD` opens that exact saved copy, including on a later day. A pending or expired copy never opens a different date. `/#timeline` lists individual events and groups. **View still** requires both source consent and a separate device grant. The viewer checks access again after a tab returns to the foreground. No viewer key, browser enrollment or laptop tunnel is needed. Use the original paired dashboard for settings.
+
+**Trust boundary.** This optional [Windows process](tailnet_viewer.py) serves the same web assets with a read-only marker. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) terminates HTTPS. The process verifies the local Serve socket owner, exact HTTPS host, origin when supplied, Tailscale account, source address and current stable node ID from `tailscale whois --json`. It checks these on each request. API requests must carry the viewer header. By default only selected GET routes reach the dashboard. A separate device grant permits the [dated correction POST](../protocol/README.md#dashboard-history) from the same origin. One optional viewer-local route manages the approved phone’s own reminder. The process verifies the existing dashboard worker's socket, PID and creation time before using the local viewer key. It does not open the archive or forward cookies, login requests, settings, camera control or live feeds. A failure of the viewer leaves collection independent. [Privacy and revocation](../docs/privacy.md#room-awareness-and-notifications)
+
+**Operator setup after separate approval.** This adapter targets the Windows pilot supervisor. It expects its private worker file with `kind` set to `household`, `pid` and `created` from `psutil.Process(pid).create_time()`. The plain dashboard CLI does not publish that file. Preserve the existing host and its single writer. Use the host Python environment, a protected folder outside Git and a stable installation of the viewer script with its matching `web/` directory.
+
+1. Confirm Tailscale runs unattended, [MagicDNS and HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates) are enabled, the Windows CLI is under `C:\Program Files\Tailscale` and the intended private HTTPS port is free. Inspect `tailscale serve status --json` first. Do not replace an existing service. Never use Funnel.
+2. Privately verify each approved device against `tailscale status --json` and `tailscale whois --json ADDRESS`. Match the owner's numeric ID and login and each device's stable ID. Store a UTF-8 JSON file like this invented example. Use the host's full DNS name without a trailing dot. Add every approved address, using the same stable ID for that device's IPv4 and IPv6 entries. Omitted grants deny stills and editing. Only after explicit approval, add `"corrections":true` to each address entry of a device allowed to edit times. Remove that property from every address to revoke editing. The next save checks the current policy.
+
+~~~json
+{"host":"hub.example.ts.net","user":123,"login":"viewer@example.invalid",
+ "addresses":{"192.0.2.30":{"id":"example-device","images":false}}}
+~~~
+
+3. Run `python -I -B tailnet_viewer.py --policy POLICY --key KEY --worker WORKER` with absolute private paths and the existing viewer key file. Use an independent, limited task with startup and retry triggers, no concurrent copies and no runtime limit. Verify direct access to `127.0.0.1:18765` returns 403. From an elevated console, `tailscale serve --bg --https=443 http://127.0.0.1:18765` configures [persistent private sharing](https://tailscale.com/docs/reference/tailscale-cli/serve). Keep the original port 8765 on loopback.
+4. Verify the HTTPS endpoint with a permitted and a denied client. Check report bytes against the managed copy, test refresh, settings denial and local key protection. Remove **all** addresses for a revoked device by atomically replacing the policy file and disable the lost device in Tailscale. Check denial on a fresh request. For shutdown, verify the mapping is still exclusively this viewer, run `tailscale serve --https=443 off` and disable and stop only the viewer task. Leave the hub running.
+
+**Offline checks.** Run `python -m unittest discover -s tests -p test_tailnet_viewer.py -v`. The [browser rehearsal](../tests/browser/morning.py) exercises paired editing, simulated device grants, denial, retry and concurrent edits with disposable inputs. Neither proves device enrollment or network recovery. [Pilot results](../docs/experiments.md#december-26-2026--private-windows-viewer)
+
+### iPhone morning reminder
+
+With [separate approval](../docs/privacy.md#morning-snapshots), the Windows viewer can send a single generic Web Push to one iPhone. The hub still saves the report if the viewer, Internet or phone is offline. Read it from **Overnight activity** at any time within retention. [A one-time test on an enrolled iPhone](../docs/experiments.md#december-26-2026--morning-link) verified receipt and opening the correct saved date over Tailscale.
+
+**On the approved iPhone** (iOS 16.4 or later), connect Tailscale and open `/#overnight` on the private site in Safari. Choose **Share → Add to Home Screen**, leave **Open as Web App** enabled if offered, then tap **Add**. Launch the new icon and choose **Overnight activity → Morning notifications → Turn on notifications → Allow**. Check for **Notifications are on**. If blocked, check iPhone notification settings for AmbientGuardian. [Apple’s Home Screen requirements](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) · [Declarative Web Push](https://webkit.org/blog/16535/meet-declarative-web-push/)
+
+**Operator setup** requires the existing private viewer, automatic morning reports, a hub on Pacific time and explicit approval of the device, channel, schedule and exact message. The default viewer sends nothing.
+
+1. Install [viewer dependencies](requirements-notices.txt) in a separate Python 3.12 environment with `python -m pip install --only-binary=:all: -r hub/requirements-notices.txt` from the repository root. Run `python -m unittest discover -s tests -p test_morning_notice.py -v` there. Check the signed request test runs without skipping. Its simulated recipient and network capture require no credentials.
+2. In a new owner-only directory outside Git and sync, create `approval.json`. Match the current viewer policy and independently verify the approved iPhone stable ID. This example uses invented identifiers.
+
+~~~json
+{"host":"hub.example.ts.net","user":123,"node":"example-device",
+ "title":"AmbientGuardian","body":"Your morning report is ready. Tap to read it.",
+ "route":"/#morning=","zone":"America/Los_Angeles","hour":9}
+~~~
+
+3. Create the server key once from the checkout with `python -c "from pathlib import Path; from hub.morning_notice import create_key; create_key(Path(input('Private directory ')) / 'vapid.pem')"`. Protect it and `subscription.json` like credentials. Keep the key across upgrades. A replacement requires enrollment again.
+4. Install [morning_notice.py](morning_notice.py) beside the matching viewer and web files. Run only the viewer task with the new interpreter and append `--morning-notices DIRECTORY` using the absolute private directory. Test laptop denial of `/api/notice`, unchanged report access, then enroll from the phone. Only this phone may use the viewer's same-origin POST to replace or clear its one subscription. It cannot change hub settings. Use **Turn off** to remove the destination. If a device is lost, withdraw its viewer access and remove the approval. Ensure the stored destination is cleared before reauthorizing. Removing the flag and restarting only the viewer disables sending.
+
+**Timing and failures.** Every 30 seconds from 9:00 to before 9:30 AM Pacific, the viewer checks for today's readable managed report. It rechecks the account and device, records the date before sending and makes at most one attempt that morning, including across restarts. No late catch-up. A missing report or failed preflight can recover within that window. Only inspect the last `day` and `result` locally. `accepted` means provider acceptance, `rejected` indicates a failed response, `unknown` includes an interrupted attempt and `expired` removes the subscription on HTTP 404 or 410. Apple may delay or drop delivery. The request expires at the provider after one hour. Opening the link still requires private viewer access. Never send a test to an actual recipient without specific authorization.
 
 ## Tests and longer soak
 
