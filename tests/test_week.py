@@ -140,6 +140,46 @@ class WeekTests(unittest.TestCase):
         self.assertNotIn("median", week["summary"])
         self.assertTrue(week["rows"][5]["saved"])
 
+    def test_interrupted_windows_cannot_supply_movement_baseline(self):
+        for i in range(4):
+            self.add(i, 135)
+        a, b = self.bounds[1]
+        checks = dict(rooms=[dict(label=k, person=99, total=120, scene=110) for k in "abc"],
+                      other="c", outcomes=[], gaps=[
+                          dict(index=i, start=a+134*MINUTE, end=a+150*MINUTE, reason="No checks measured.")
+                          for i in (1, 3)])
+        snapshot = dict(self.reports[a], bathroom_review=checks)
+        key = str(self.day-DAY)
+        self.copies[key] = render(snapshot, a, b, timezone.utc)
+        result = self.week()
+        row = result["rows"][1]
+        self.assertEqual(row["interruptedBins"], [0, 1])
+        self.assertIn("a and c · 12:14 AM to 12:30 AM", row["interruptions"])
+        self.assertEqual(row["bins"][1], "M")
+        self.assertNotIn("median", result["summary"])
+        self.assertIn("left out", result["summary"])
+        self.add(4, 132)
+        self.assertIn("median", self.week()["summary"])
+        # An interruption on the selected date also suppresses comparison.
+        x, y = self.bounds[0]
+        self.copies[str(self.day)] = render(dict(self.reports[x], bathroom_review=dict(checks, gaps=[
+            dict(index=1, start=x, end=x+MINUTE, reason="Incomplete sampling schedule.")])),
+            x, y, timezone.utc)
+        self.assertNotIn("median", self.week()["summary"])
+        del self.copies[str(self.day)]
+        # Person-only replies cannot support a movement comparison.
+        for gap in checks["gaps"]:
+            gap["reason"] = "Person checks available. No scene replies."
+        self.copies[key] = render(snapshot, a, b, timezone.utc)
+        self.assertIn("interruptions", self.week()["rows"][1])
+        # A dark room can still give useful motion and lighting checks.
+        for gap in checks["gaps"]:
+            gap["reason"] = "Scene replies only. Person detection unavailable."
+        self.copies[key] = render(snapshot, a, b, timezone.utc)
+        result = self.week()
+        self.assertNotIn("interruptions", result["rows"][1])
+        self.assertIn("median", result["summary"])
+
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):
             self.add(i, 120)

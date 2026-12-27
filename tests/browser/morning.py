@@ -20,9 +20,12 @@ def check():
     with tempfile.TemporaryDirectory() as base:
         root = Path(base)
         sources = [(str(i), "http://127.0.0.1:1/v1/frame", "unused") for i in range(3)]
-        dashboard = Dashboard(sources, root / "settings.json", False,
-                              history_path=root / "demo.sqlite3", morning_reports=True,
-                              morning_route=Route("Room A", "Room B", 0, "Room C"))
+        def reopen():
+            return Dashboard(sources, root / "settings.json", False,
+                             history_path=root / "demo.sqlite3", morning_reports=True,
+                             morning_route=Route("Room A", "Room B", 0, "Room C"))
+
+        dashboard = reopen()
         try:
             yesterday = date.today() - timedelta(days=1)
             start, end = window(yesterday)
@@ -95,6 +98,19 @@ def check():
                 dashboard.state._timeline.archive.import_event(dict(
                     at=iso(lo + sec * 1000), id=f"{i+400:024x}", type=kind, source_id=str("ABC".index(room)),
                     room="Room " + room, label="Test", direction=None))
+            # Simulate two gaps, including one that overlaps recorded motion.
+            # Keep actual events visible, even in an unmeasured quarter-hour.
+            baseline = time.monotonic()
+            for sec in range(0, (hi-lo)//1000, 2):
+                if 3600 <= sec < 3960 or 10800 <= sec < 11100:
+                    continue
+                now, wall = baseline + sec, lo/1000 + sec
+                slot, _ = dashboard.state.begin_round({"0", "1", "2"}, now=now, wall=wall)
+                for key in ("0", "1", "2"):
+                    dashboard.state.observe(key, dict(session="synthetic", sequence=sec+1,
+                        capture_elapsed_ms=sec*1000, time_basis="sensor-realtime", age_upper_ms=0,
+                        freshness="fresh", health="ok", person_visible=False, scene_supported=True),
+                        poll_round=slot, now=now, wall=wall)
             assert reports.check(dashboard.morning_snapshot, hi + 60_000) == "ready"
             assert b"1 to review" in reports.download(str(narrative))
             # Third night exercises the new saved format while retaining
@@ -126,6 +142,11 @@ def check():
             assert reports.check(dashboard.overnight, last + 60_000) == "ready"
             assert b"2 possible trips" in reports.download(str(example))
             assert reports.check(dashboard.overnight, end + 60_000) == "ready"
+            # Serve only from the reopened archive. Session counters and
+            # checks must start fresh while saved warnings survive.
+            dashboard.state.close()
+            dashboard = reopen()
+            reports = dashboard.reports
             reports.check(dashboard.overnight, int(time.time()*1000))
             digest = hashlib.sha256(reports.download(str(yesterday))).hexdigest()
             for _ in range(3):

@@ -70,6 +70,15 @@ class RouteReviewTests(unittest.TestCase):
         self.assertEqual(status(self.single + [event(76, MOTION)], samples()), "Review")
         self.assertEqual(status(self.single + [event(40, room="first")], samples()), "Review")
 
+    def test_sparse_alternative_room_cannot_rule_out_a_crossing(self):
+        # Regression from the older #32 proposal. Three sparse negatives,
+        # no scene support and no checks for the origin or passage.
+        readings = {"third": [Point(at(s), s % 120 == 0, False) for s in range(90, 450, 2)]}
+        result, = decisions(self.pulses, readings)
+        self.assertEqual(result["status"], "Review")
+        self.assertIn("cannot rule out a crossing through Den", result["note"])
+        self.assertNotIn("No person detection", result["note"])
+
     def test_one_cycle_with_movement_or_origin_evidence_at_both_ends(self):
         for cues in ([event(76, MOTION), event(445, MOTION)],
                      [event(40, room="first"), event(540, room="first")]):

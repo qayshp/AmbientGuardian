@@ -199,6 +199,9 @@ async function checkWeek(page, base, narrative, supplement) {
   await checkRoutine(page, narrative, supplement.week);
   assert.equal(await week.locator(".week-night.current").getAttribute("data-date"), narrative);
   assert.equal(await nights.first().locator(".week-periods").innerText(), "1");
+  assert.match(await nights.first().locator(".week-status").innerText(), /Interrupted checks/);
+  assert.equal(await nights.first().locator(".week-bin.active.check-gap").count(), 1);
+  assert.match(await nights.first().locator(".week-interruptions").textContent(), /Main passage.*11:00 PM.*11:06 PM/);
   assert.match(await nights.first().locator(".week-morning").innerText(), /7:05 AM/);
   const earlier = nights.nth(1), missing = nights.nth(2), unsaved = nights.nth(3);
   assert.equal(await earlier.locator(".week-periods").innerText(), "3");
@@ -375,10 +378,13 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
   assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
   assert.equal(await page.locator(".brief-track").count(), 3);
+  assert.equal(await page.locator(".brief-track .brief-bin.check-gap").count(), 6);
+  assert.match(await page.locator(".brief-caution").innerText(), /dashboard restart/);
   assert.equal(await page.locator(".brief-period-row").count(), 3);
   assert.equal(await page.locator(".brief-bin.selected").count(), 3);
   await page.locator(".brief-track").nth(1).press("Enter");
   assert.match(await page.locator(".brief-inspector").innerText(), /11:00 PM/);
+  assert.match(await page.locator(".brief-inspector").innerText(), /Interrupted checks in Study/);
   await page.locator(".brief-next").click();
   assert.match(await page.locator(".brief-inspector").innerText(), /11:15 PM/);
   await page.locator(".brief-prev").click();
