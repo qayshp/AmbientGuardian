@@ -12,6 +12,16 @@ Use **pass**, **fail**, **blocked** or **unrun** per step. State whether evidenc
 
 [OPS-1 #39](https://github.com/qayshp/AmbientGuardian/issues/39) · [Rollout gates](deployment-proposal.md#updates-after-a-merge) · [Local rehearsal](dashboard-supervision.md#camera-free-rehearsal)
 
+**One approved maintenance window.** The [window controller](../tools/maintenance_window.py) and [replacement helper](../tools/maintenance_files.py) can be tested offline with Python 3.12 from the repository root.
+
+```sh
+python -m unittest discover -s tests -p "test_maintenance*.py" -v
+```
+
+Supply an already approved revision, a local date with explicit offsets and an exclusive end time. The private adapter must authenticate the report download against the saved index, confirm the same date's provider acceptance and enrollment, and keep checking Stop and ownership under the host lock. A missing receipt never authorizes sending another reminder. A missed window leaves the running build alone.
+
+Keep an exclusive installer lock, a durable per-offer journal and verified software backups on the host. Claim the attempt before changing services. Stop the single writer before replacing files. Only individual replacements are atomic. Restore a partially changed set from the pinned backups on interruption. Never put archive data, corrections, credentials or settings in the replacement list. A new invocation after an interrupted switch requests recovery only. An interrupted recovery requires inspection. The caller supplies scheduling, verified inputs, the local Stop and restart protocol, health checks and recovery. This is a manual release decision with a timed handoff. It does not qualify unattended selection of future builds.
+
 1. First reproduce the local rehearsal. The [source compatibility rehearsal](https://github.com/qayshp/AmbientGuardian/pull/65) uses an external lock. Verify that the old launcher and any retry path cannot reopen the archive once the new writer takes over. For host acceptance use a disposable computer, two distinct verified builds with the same data format and a seeded archive. Record the configured roster, settings, event IDs, image associations and hashes, report inventory and expiry boundary. Keep the developer laptop offline. Prove startup, a second launch refusal, Stop across restart and explicit re-enable. Record boot and sign-in separately.
 2. Offer a compatible update in an approved window. Check the exact version and trust evidence before switching. Disconnect the test internet before download, during staging and after local verification in separate runs. Incomplete offers must leave the old writer working. Replaying the same offer must never switch twice. Check that disabling updates survives restart.
 3. Observe one writer, advancing fixture results on each source, authenticated viewer, archive writes and local reporting. Time the last old and first new results. Add a labelled synthetic event, still and settings edit after the switch. Fail a candidate health check on a separate run. Switch back to the old software with the **same current archive**. Verify all unexpired evidence including post-switch changes, expected evictions, reports and quarantine of the failed build. A second writer, silent gap, incompatible schema or lost record blocks rollout.
