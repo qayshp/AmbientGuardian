@@ -27,6 +27,25 @@ def free_port():
         return sock.getsockname()[1]
 
 
+class StateRead(unittest.TestCase):
+    def test_retry_sees_replaced_state_and_stop(self):
+        with (patch.object(Path, "read_text", side_effect=[PermissionError(), '{"enabled":false}']),
+              patch("hub.supervisor.time.sleep") as wait):
+            self.assertEqual(read(Path("intent.json")), {"enabled": False})
+            wait.assert_called_once_with(.05)
+        with (patch.object(Path, "read_text", side_effect=[PermissionError(), FileNotFoundError()]),
+              patch("hub.supervisor.time.sleep")):
+            self.assertEqual(read(Path("progress.json")), {})
+
+    def test_persistent_denial_is_visible_and_bounded(self):
+        with (patch.object(Path, "read_text", side_effect=PermissionError()) as reader,
+              patch("hub.supervisor.time.sleep") as wait):
+            with self.assertRaises(PermissionError):
+                read(Path("progress.json"))
+            self.assertEqual(reader.call_count, 5)
+            self.assertEqual(wait.call_count, 4)
+
+
 class ProfileTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

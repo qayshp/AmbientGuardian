@@ -54,11 +54,18 @@ def put(path, data):
 
 
 def read(path):
-    try:
-        value = json.loads(path.read_text("ascii"))
-        return value if isinstance(value, dict) else {}
-    except (FileNotFoundError, ValueError):
-        return {}
+    # A concurrent status replacement on Windows can briefly deny a read.
+    # Never substitute stale state or infer intent from a persistent denial.
+    for attempt in range(5):
+        try:
+            value = json.loads(path.read_text("ascii"))
+            return value if isinstance(value, dict) else {}
+        except (FileNotFoundError, ValueError):
+            return {}
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(.05)
 
 
 def backoff(previous, lifetime):

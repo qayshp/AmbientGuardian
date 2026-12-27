@@ -6,6 +6,8 @@ These are dated observations. Earlier reports describe the software, access and 
 
 The [#79 Windows job](https://github.com/qayshp/AmbientGuardian/actions/runs/52108896449/job/161128155277) built the deterministic payload for PR test merge `0593091` and ran the extracted x64 executable with temporary settings. The person and cat, web assets, pairing and persistence checks passed. Upload steps are intentionally skipped on PRs. On a Windows ARM64 development machine, the [candidate client](hub-candidates.md) reconstructed exactly the Git-built bytes for public snapshots `921915a`, `1db1202` and `c271413`. It held the prior main build because the packaging job was absent.
 
+A [Windows run](https://github.com/qayshp/AmbientGuardian/actions/runs/52109421190/job/161128694236) failed during the disposable supervisor's worker replacement while opening `progress.json` with a permission error. The precise source of contention was not observed. The portable supervisor now retries denied reads at most four times, 50 ms apart, then surfaces the error. Tests inject a transient denial followed by Stop, a missing file or a sustained denial. This leaves the private pilot supervisor unchanged.
+
 The [offline handoff](../tests/test_hub_pull.py) uses invented metadata, a disposable signing key and an inert file. It cannot authorize a running service. For the first main build, verify both raw artifact names, digests and the credential-free cache from a separate machine. Track the result and remaining host acceptance on [#39](https://github.com/qayshp/AmbientGuardian/issues/39). Keep the earlier one-time briefing task independent.
 
 ## December 27, 2026 · Host maintenance rehearsal
