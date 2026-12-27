@@ -1,4 +1,5 @@
 """Build the public runtime at a named commit, never a user's local files."""
+import ast
 from hashlib import sha256
 import io
 import json
@@ -43,6 +44,25 @@ class BundleTest(unittest.TestCase):
     def commit(self):
         self.git("commit", "-qm", "fixture")
         return self.git("rev-parse", "HEAD")
+
+    @unittest.skipUnless((pkg.ROOT / ".git").exists(), "requires a Git checkout")
+    def test_checked_in_runtime_includes_dashboard_imports_and_assets(self):
+        # The generated fixture above can pass even if the package omits a new runtime file.
+        from hub.dashboard import ASSETS
+        revision = self.git("rev-parse", "HEAD", repo=pkg.ROOT)
+        with ZipFile(io.BytesIO(pkg.build(revision))) as archive:
+            paths = set(archive.namelist())
+            self.assertTrue(paths.isdisjoint(pkg.OMIT))
+            self.assertEqual({name for name in paths if name.startswith("hub/web/")},
+                             {"hub/web/" + name for name, _ in ASSETS.values()})
+            for name in sorted(paths):
+                if not name.endswith(".py"):
+                    continue
+                for node in ast.walk(ast.parse(archive.read(name), filename=name)):
+                    if isinstance(node, ast.ImportFrom) and node.module:
+                        module = "hub." + node.module if node.level else node.module
+                        if module.startswith("hub."):
+                            self.assertIn(module.replace(".", "/") + ".py", paths, name)
 
     def test_byte_identical_with_different_local_edits_staging_and_directories(self):
         other = self.root / "another folder"

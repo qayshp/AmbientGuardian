@@ -13,17 +13,22 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = "hub/models/object_detection_nanodet_2022nov.onnx"
 MODEL_HASH = "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186"
-MODULES = """activity core dashboard detector events fixture guardianhub history leases managed
-             morning nanodet night pairing passage report_store rooms supervisor viewer_auth"""
+MODULES = """activity core corrections dashboard detector events fixture guardianhub history
+             leases managed morning nanodet night night_checks pairing passage report_store
+             rooms route_review routine story supervisor viewer_auth week"""
 FILES = frozenset({"hub/" + name + ".py" for name in MODULES.split()} | {
     "hub/requirements.txt", "hub/web/app.js", "hub/web/style.css", "hub/web/index.html",
+    "hub/web/briefing.js", "hub/web/snapshot.js",
     MODEL, "hub/models/LICENSE", "hub/models/README.md",
     "tests/fixtures/README.md", "tests/fixtures/upright.jpg", "tests/fixtures/chelsea.jpg",
     "tests/fixtures/walk.jpg", "tests/fixtures/camera.jpg",
 })
 # Keep the reviewed runtime boundary explicit even when a new file appears in hub/.
 OMIT = {"hub/README.md", "hub/activity-public.png", "hub/diagnostics-public.png",
-        "hub/bench.py", "hub/coverage.py", "hub/episodes.py", "hub/brief.py", "hub/brief_page.py"}
+        "hub/bench.py", "hub/coverage.py", "hub/episodes.py",
+        # The optional phone viewer and its delivery service are separate components.
+        "hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
+        "hub/web/notices.js", "hub/web/push-worker.js", "hub/web/app.webmanifest", "hub/web/icon.png"}
 MAX_BYTES = 16 * 1024 * 1024
 INVENTORY = "bundle.json"
 
