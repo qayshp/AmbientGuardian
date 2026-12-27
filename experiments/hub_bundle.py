@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
-from zipfile import ZipFile, ZipInfo
+from zipfile import BadZipFile, ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,6 +32,7 @@ OMIT = {"hub/README.md", "hub/activity-public.png", "hub/diagnostics-public.png"
         "hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
         "hub/web/notices.js", "hub/web/push-worker.js", "hub/web/app.webmanifest", "hub/web/icon.png"}
 MAX_BYTES = 16 * 1024 * 1024
+MAX_SOURCE_BYTES = 32 * 1024 * 1024
 INVENTORY = "bundle.json"
 
 
@@ -80,8 +83,6 @@ def _sources(repo, revision):
         content = blobs.read(size)
         if len(content) != size or blobs.read(1) != b"\n":
             raise ValueError("Truncated Git object")
-        if name == MODEL and sha256(content).hexdigest() != MODEL_HASH:
-            raise ValueError("Unreviewed model")
         yield name, content
     if blobs.read(1):
         raise ValueError("Unexpected trailing data")
@@ -96,16 +97,104 @@ def _entry(name):
 
 def build(revision, *, repo=ROOT):
     """Read raw blobs, bypassing worktree edits, Git export filters and line-ending rules."""
+    return _bundle(revision, _sources(repo, revision))
+
+
+def _bundle(revision, sources):
     target = io.BytesIO()
     inventory = {"format": 1, "component": "hub-rehearsal", "revision": revision, "files": []}
     with ZipFile(target, "w", allowZip64=False) as archive:
-        for name, content in _sources(repo, revision):
-            inventory["files"].append({"path": name, "size": len(content),
-                                       "sha256": sha256(content).hexdigest()})
+        for name, content in sources:
+            digest = sha256(content).hexdigest()
+            if name == MODEL and digest != MODEL_HASH:
+                raise ValueError("Unreviewed model")
+            inventory["files"].append({"path": name, "size": len(content), "sha256": digest})
             archive.writestr(_entry(name), content)
         manifest = json.dumps(inventory, sort_keys=True, separators=(",", ":")) + "\n"
         archive.writestr(_entry(INVENTORY), manifest.encode("ascii"))
     return target.getvalue()
+
+
+def _member_name(item, prefix, directories):
+    path = item.filename
+    if item.orig_filename != path or not path.startswith(prefix) or len(path) > 240:
+        raise ValueError("Unexpected source path")
+    if path == prefix:
+        return ""
+    name = path[len(prefix):].removesuffix("/")
+    if name.rpartition("/")[0] not in directories:
+        raise ValueError("Missing parent directory")
+    for part in name.split("/"):
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]+", part) or part.endswith(".")
+                or re.fullmatch(r"(?i:aux|con|prn|nul|com[0-9]|lpt[0-9])", part.split(".")[0])):
+            raise ValueError("Invalid source path")
+    return name
+
+
+def _source_members(archive, revision):
+    """Accept the repository's Git archive layout, including its Android wrapper."""
+    prefix = f"AmbientGuardian-{revision}/"
+    seen, directories, selected = set(), set(), {}
+    expanded = 0
+    for item in archive.infolist():
+        expanded += item.file_size
+        if (expanded > 64 * 1024 * 1024 or item.compress_type not in (ZIP_STORED, ZIP_DEFLATED)
+                or item.flag_bits & ~8 or item.comment
+                or (item.extra and not re.fullmatch(rb"UT\x05\x00\x01.{4}", item.extra, re.S))):
+            raise ValueError("Unexpected source member")
+        name = _member_name(item, prefix, directories)
+        if name.lower() in seen:
+            raise ValueError("Duplicate source path")
+        seen.add(name.lower())
+        # Git writes DOS attributes for ordinary files and directories and
+        # Unix mode bits for executable files and links. Fail on mode changes.
+        mode = item.create_system, item.external_attr
+        if item.is_dir():
+            if mode != (0, 0x10) or item.file_size or item.compress_size:
+                raise ValueError("Invalid source directory")
+            directories.add(name)
+            continue
+        expected = (3, 0o100755 << 16) if name == "android/gradlew" else (0, 0)
+        if not name or mode != expected:
+            raise ValueError("Unexpected source file mode")
+        if name in FILES:
+            selected[name] = item
+        elif name.startswith("hub/") and name not in OMIT:
+            raise ValueError("Review unexpected hub input before packaging")
+    if selected.keys() != FILES or sum(m.file_size for m in selected.values()) > MAX_BYTES:
+        raise ValueError("Missing or oversized hub input")
+    for name, item in sorted(selected.items()):
+        with archive.open(item) as stream:
+            content = stream.read(item.file_size + 1)
+        if not content or len(content) != item.file_size:
+            raise ValueError("Invalid source contents")
+        yield name, content
+
+
+def from_source_archive(revision: str, raw: bytes) -> bytes:
+    """Reconstruct the unsigned candidate in memory. Independently compare its digest.
+
+    Neither a commit name nor a ZIP comment authenticates the input. No source
+    files are extracted to disk or executed, and no Git installation is required.
+    """
+    if (type(revision) is not str or not re.fullmatch("[a-f0-9]{40}", revision)
+            or type(raw) is not bytes or not 62 <= len(raw) <= MAX_SOURCE_BYTES):
+        raise ValueError("Invalid revision or source archive size")
+    # Check Git's 22-byte end record and 40-byte commit comment before
+    # letting ZipFile allocate one object per entry. No multipart or ZIP64.
+    end = len(raw) - 62
+    magic, disk, start, count, total, size, offset, length = struct.unpack_from("<4s4H2IH", raw, end)
+    if (magic != b"PK\x05\x06" or disk or start or count != total or total > 4096
+            or size > 1024 * 1024 or offset + size != end or length != 40
+            or raw[end - 20:end - 16] == b"PK\x06\x07" or raw[-40:] != revision.encode("ascii")):
+        raise ValueError("Invalid Git archive directory")
+    try:
+        with ZipFile(io.BytesIO(raw)) as archive:
+            if len(archive.infolist()) != total:
+                raise ValueError("Source entry count mismatch")
+            return _bundle(revision, _source_members(archive, revision))
+    except (BadZipFile, OSError, RuntimeError, EOFError, struct.error, zlib.error) as exc:
+        raise ValueError("Invalid Git source archive") from exc
 
 
 def save(revision, destination, *, repo=ROOT):
