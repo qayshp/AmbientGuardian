@@ -9,7 +9,7 @@ GuardianClock keeps an Android orientation clock usable during supervised, local
 ## Invariants
 
 - Keep the clock and local Stop responsive. Bound work per source, expire stale evidence, and distinguish missing coverage from a usable negative. Motion or lighting alone cannot establish a person. Preserve stable source and room IDs, historical assignments and individual events.
-- Follow [privacy and shutdown](docs/privacy.md). In the current pilot, no cloud inference, audio, biometric identification, continuous recording, public camera endpoints or automatic external alerts. Event stills require per-source opt-in. Keep all household data, addresses, credentials, private logs, images and SQLite files outside Git. Never run fixtures against a live archive.
+- Follow [privacy and shutdown](docs/privacy.md). In the current pilot, no cloud inference, audio, biometric identification, continuous recording, public camera endpoints or event alerts. Only the [approved morning link](hub/README.md#iphone-morning-reminder) may use opt-in Web Push. Test with synthetic subscriptions and blocked network delivery. Event stills require per-source opt-in. Keep all household data, addresses, credentials, private logs, images and SQLite files outside Git. Never run fixtures against a live archive.
 - Use explicit device targets only with authorization. Arrange consent, notice, duration and restoration before capture. Preserve Day Clock, its data, launchers, startup and package verification. Follow [physical and deployment boundaries](CONTRIBUTING.md#physical-and-deployment-boundaries) before making changes.
 
 ## Definition of done

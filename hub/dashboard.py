@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import date
 import hashlib
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +20,7 @@ import unicodedata
 from urllib.parse import parse_qsl, urlsplit
 
 from .core import Camera, SourceError
+from .corrections import CorrectionError, validate as validate_correction
 from .events import WindowTooLarge
 from .fixture import fixture_node
 from .guardianhub import detector_for
@@ -27,6 +29,10 @@ from .leases import lease, writer_path
 from .night import legacy_report
 from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
+from .morning import period, window
+from .night_checks import camera_checks
+from .story import build
+from .week import comparison
 from .report_store import MorningReports
 from .rooms import RoomState, validate_settings
 from .viewer_auth import AuthError, PASSKEY_ROUTES, ViewerAuth, browser_binding
@@ -37,6 +43,8 @@ WEB = Path(__file__).resolve().parent / "web"
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
+          "/snapshot.js": ("snapshot.js", "text/javascript; charset=utf-8"),
+          "/briefing.js": ("briefing.js", "text/javascript; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 MAX_BODY = 16_384
 INTERVAL = 2.0
@@ -223,8 +231,9 @@ class Dashboard:
         for source in initial.values():
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
+        self.measure_night = bool(morning_reports and morning_route and morning_route.other_room)
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
-                               expected_archive=expected_archive)
+                               expected_archive=expected_archive, measure_night=self.measure_night)
         self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
@@ -249,17 +258,63 @@ class Dashboard:
         with self.lock:
             return self.state.event_page(**filters, room_aliases=self.room_aliases)
 
-    def overnight(self, start_ms, end_ms):
+    def morning_snapshot(self, start_ms, end_ms):
+        return self.overnight(start_ms, end_ms, automatic=True)
+
+    def overnight(self, start_ms, end_ms, *, automatic=False):
         with self.lock:
-            rows, history, as_of_ms = self.state.event_window(start_ms, end_ms)
+            rows, history, as_of_ms, *checks = self.state.event_window(
+                start_ms, end_ms, with_checks=automatic and self.measure_night)
             labels = {key: item["label"] for key, item in self.settings.items()}
             rooms, aliases, version = self.rooms.copy(), self.room_aliases.copy(), self.version
         report = dict(legacy_report(rows, labels, rooms, aliases), history=history,
                       settings_version=version, as_of_ms=as_of_ms)
         if self.morning_route:
             review = analyze(report, start_ms, end_ms, self.morning_route, rooms, aliases)
-            report["passage_review"] = describe(review, start_ms, end_ms)
+            if checks:
+                extra = camera_checks(self.morning_route, rooms, aliases, checks[0], start_ms, end_ms)
+                if extra:
+                    keys, quality = extra
+                    report["bathroom_review"] = quality
+                    report["story"] = build(report, start_ms, end_ms, keys, quality, checks[0])
+            report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
+
+    def morning_context(self, key, change=None):
+        """Bind the comparison and any correction to a verified, unexpired download."""
+        if change is not None:
+            validate_correction(change)
+        data = self.reports.download(key) if self.reports and self.measure_night else None
+        if not data or b"\nCamera checks | Hub local time\n" not in data:
+            return None
+        start, end = window(date.fromisoformat(key))
+        copy = data.decode("utf-8")
+        if not copy.startswith("AmbientGuardian | Overnight activity\n" + period(start, end) + "\n"):
+            return None
+        with self.lock:
+            rooms, aliases = self.rooms.copy(), self.room_aliases.copy()
+        known = self.reports.status()["mornings"]
+
+        def saved(day):
+            if day == key:
+                return copy
+            if day in known:
+                blob = self.reports.download(day)
+                if not blob:
+                    raise ValueError("Saved report unavailable")
+                return blob.decode("utf-8")
+
+        def read(a, b):
+            rows, health, as_of = self.state.event_window(a, b)
+            return dict(legacy_report(rows, {}, rooms, aliases), history=health, as_of_ms=as_of)
+
+        def layout(a, b):
+            return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
+
+        result = comparison(date.fromisoformat(key), read, saved, layout)
+        result.update(date=key, digest=hashlib.sha256(data).hexdigest())
+        self.reports.corrections(result, int(time.time() * 1000), change)
+        return result
 
     def set_settings(self, document):
         settings = settings_from_document(document, self.ids, editing=True, persistent=self.persistent)
@@ -404,7 +459,7 @@ class Dashboard:
     def poll(self, stop):
         if self.reports is None:
             return self._sample_loop(stop)
-        writer = threading.Thread(target=self.reports.run, args=(self.overnight, stop), daemon=True)
+        writer = threading.Thread(target=self.reports.run, args=(self.morning_snapshot, stop), daemon=True)
         writer.start()
         try:
             self._sample_loop(stop)
@@ -558,6 +613,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.session_status()
         elif self.path == "/api/state":
             self.json_reply(200, self.server.dashboard.snapshot())
+        elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
+            try:
+                result = self.server.dashboard.morning_context(match[1])
+            except (ValueError, WindowTooLarge, sqlite3.Error, OSError):
+                result = None
+            if result is None:
+                self.json_reply(404, {"error": "Report context unavailable."})
+            else:
+                self.json_reply(200, result)
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})\.txt", self.path):
             reports = self.server.dashboard.reports
             data = reports.download(match[1]) if reports else None
@@ -674,6 +738,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         auth_route = self.path in {"/api/session", "/api/session/logout"} or self.path in PASSKEY_ROUTES
         if not self.allowed(not auth_route, browser_post=auth_route):
+            return
+        if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/correction", self.path):
+            try:
+                result = self.server.dashboard.morning_context(match[1], self.read_document())
+            except (CorrectionError, AuthError) as exc:
+                self.json_reply(exc.status, {"error": "Correction could not be saved."})
+            except (ValueError, RecursionError, OverflowError):
+                self.json_reply(400, {"error": "Invalid correction."})
+            except (OSError, sqlite3.Error):
+                self.json_reply(503, {"error": "Corrections unavailable."})
+            else:
+                if result is None:
+                    self.json_reply(404, {"error": "Report context unavailable."})
+                else:
+                    self.json_reply(200, result)
             return
         try:
             if self.path != "/api/settings" and not auth_route:

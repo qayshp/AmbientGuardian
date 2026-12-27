@@ -10,8 +10,9 @@ import stat
 import threading
 import time
 
+from .corrections import CorrectionError, annotate, check_record
 from .events import WindowTooLarge
-from .history import DAYS
+from .history import DAYS, unique_fields
 from .morning import DAY, render, window
 
 RETENTION = DAYS * 86_400_000
@@ -42,10 +43,10 @@ def _read(path, limit):
     return data
 
 
-def _write(target, data, *, replace=False):
+def _write(target, data, *, replace=False, staging=".writing"):
     # The sibling staging file is private to this single-writer export directory.
     # Never replace a file that happens to have a report's name.
-    pending = target.parent / ".writing"
+    pending = target.parent / staging
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     fd = os.open(pending, flags, 0o600)
     try:
@@ -73,6 +74,8 @@ class MorningReports:
         self.scope = scope
         self.zone = zone
         self._lock = threading.Lock()
+        self._edit_lock = threading.Lock()
+        self.annotations = self.folder / ".guardian-routine-corrections.json"
         self._status = "starting"
         self._saved = {}
 
@@ -145,7 +148,56 @@ class MorningReports:
             status, saved = "error", {}
         with self._lock:
             self._status, self._saved = status, saved
+        # An unrelated snapshot error must not suspend expiry of managed corrections.
+        self.corrections(None, now_ms)
         return status
+
+    def corrections(self, context, now, change=None):
+        """Clean up on the report cycle. Reads never write or repair private files."""
+        try:
+            with self._edit_lock:
+                self._corrections(context, now, change)
+        except CorrectionError:
+            raise
+        except (*ERRORS, RecursionError) as exc:
+            if change is not None:
+                raise CorrectionError(503) from exc
+            if context is not None:
+                context["correctionUnavailable"] = True
+
+    def _corrections(self, context, now, change):
+        _check(self.folder, folder=True)
+        path = self.annotations
+        staging = ".writing-corrections"
+        pending = self.folder / staging
+        exists = path.exists() or path.is_symlink()
+        doc = dict(format=1, archive=self.scope, days={})
+        if exists:
+            doc = json.loads(_read(path, 131072), object_pairs_hook=unique_fields)
+            if (not isinstance(doc, dict) or set(doc) != {"format", "archive", "days"}
+                    or doc["format"] != 1 or doc["archive"] != self.scope or not isinstance(doc["days"], dict)):
+                raise ValueError("Unknown annotations")
+        days = doc["days"]
+        before = json.dumps(doc, sort_keys=True)
+        for key in list(days):
+            day = _day(key)
+            check_record(day, days[key], self.zone)
+            if window(day, self.zone)[0] <= now - RETENTION:
+                del days[key]
+        if change is not None and window(_day(change["date"]), self.zone)[0] <= now - RETENTION:
+            raise CorrectionError(404)
+        updates = annotate(context, days, self.zone, now, change) if context else []
+        if context is None or change is not None:
+            if pending.exists() and (exists or change is not None):
+                _check(pending)
+                pending.unlink()
+            after = json.dumps(doc, sort_keys=True)
+            if after != before:
+                if len(after) > 131072:
+                    raise ValueError("Too many annotations")
+                _write(path, after.encode("ascii"), replace=exists, staging=staging)
+        for row, routine, correction in updates:
+            row.update(routine=routine, correction=correction)
 
     def _cycle(self, snapshot, now):
         today = datetime.fromtimestamp(now / 1000, self.zone).date()

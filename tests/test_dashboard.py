@@ -92,7 +92,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
         self.assertNotIn(self.token.encode(), data)
-        for path in ("/app.js", "/style.css"):
+        for path in ("/app.js", "/snapshot.js", "/briefing.js", "/style.css"):
             self.assertEqual(self.request("GET", path)[0], 200)
         for path in ("/v1/frame", "/api/shutdown", "/../../settings.json", "/../.git/config"):
             self.assertEqual(self.request("GET", path, token=self.token)[0], 404)
