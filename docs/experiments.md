@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 27, 2026 · Overnight interruptions
+
+On Windows ARM64, the [#74 restart fixture](../tests/test_night_checks.py) reproduced an arrival estimate inside an unmeasured interval at `acdba51`. After closing the dashboard and reopening its disposable SQLite history the old events remained but the running check counters were empty. The old routine rule ignored an unmeasured start to the night. At [`b4a5aa6`](https://github.com/qayshp/AmbientGuardian/commit/b4a5aa6) the arrival is unknown. A pair spanning the restart and another spanning a six-minute scheduler pause stayed unresolved. A later pair still qualified. The one-minute missing feed appeared separately. A second reopen preserved the original text and independent correction. Both expired at the normal boundary.
+
+With CPython 3.12, time-zone data and optional notice dependencies, `python -m unittest discover -s tests -v` passed 287 tests with one optional integration skipped because [#32](https://github.com/qayshp/AmbientGuardian/pull/32) is outside the baseline. Its [sparse alternative-room case](../tests/test_route_review.py) runs independently. The [isolated Chrome rehearsal](../tests/browser/morning.py) passed at 320, 390 and 1200 pixels. It reopened the dashboard before reading the briefing, checked motion in striped intervals, corrected times, preserved download bytes and exercised older formats. No real notice was sent.
+
+The [comparison rules](coverage.md#comparing-nights) use the saved warnings. They do not recover earlier samples, measure actual downtime or certify an uninterrupted night. [#75](https://github.com/qayshp/AmbientGuardian/issues/75) is a separate offline experiment. No pilot installation, new storage or physical interruption occurred.
+
 ## December 27, 2026 · Clock recovery review
 
 On Windows ARM64 with JDK 17 and Android SDK 35, a disposable checkout of `7b1b64a` plus [#59](https://github.com/qayshp/AmbientGuardian/pull/59), [#63](https://github.com/qayshp/AmbientGuardian/pull/63) and [#30](https://github.com/qayshp/AmbientGuardian/pull/30) matched the Android tree at [`9c4ad83`](https://github.com/qayshp/AmbientGuardian/commit/9c4ad83). From the root with cached dependencies, `.\android\gradlew.bat -p android --offline :clock:testDebugUnitTest :clock:assembleDebug --max-workers=2` passed all 34 Clock JVM tests, including nine recovery and three marker tests, and built the debug APK. No device or pilot service was touched.
