@@ -123,7 +123,7 @@ Run `python -m unittest discover -s tests -p test_story*.py -v` (quote the patte
 
 ### Comparing nights
 
-**Interruptions ([#74](https://github.com/qayshp/AmbientGuardian/issues/74)).** Read the saved minute warnings, never the running process's new totals. For each room show the longest interval with no checks, no usable replies, an incomplete schedule or a session change. Group matching room intervals. A restart can erase checks from 22:00 through the restart, even though events during that period survived. This tells us which evidence is missing. It cannot time the actual outage or identify its cause.
+**Interruptions ([#74](https://github.com/qayshp/AmbientGuardian/issues/74)).** Read the saved minute warnings, never the running process's new totals. For each room show the longest interval with no checks, no usable replies, person checks without scene replies, an incomplete schedule or a session change. Group matching room intervals. A restart can erase checks from 22:00 through the restart, even though events during that period survived. This tells us which evidence is missing. It cannot time the actual outage or identify its cause.
 
 Keep observed motion and individual trip decisions visible. Exclude a night with an explicit interruption from the movement median on either side of the comparison. Withhold a routine estimate when its supporting interval intersects a warning of this kind, including a missing start of the night. An entirely historical report without a checks section still supplies only the older event-based view. Dark scenes with usable motion readings can inform the routine even when person detection is unavailable. Preserve saved reports and previously pinned estimates with their corrections.
 

@@ -63,7 +63,8 @@ function morningBriefing(report, saveCorrection = null) {
   const caution = node("div", "", "brief-caution");
   // A dark scene can still report motion and light.
   const interrupted = gap => ["No checks measured.", "No usable person checks or scene replies.",
-    "Incomplete sampling schedule.", "Camera session or timing changed."].includes(gap.reason);
+    "Incomplete sampling schedule.", "Camera session or timing changed.",
+    "Person checks available. No scene replies."].includes(gap.reason);
   if (report.storageProblem) caution.append(node("strong", "Storage problem"), node("p", "Some records may be missing."));
   if (bathroom) {
     const {gaps, rooms} = bathroom;

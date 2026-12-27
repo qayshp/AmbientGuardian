@@ -52,7 +52,7 @@ def _losses(checks):
     losses, sparse = [], set()
     for gap in checks["gaps"] if checks else ():
         a, b, why = gap["start"], gap["end"], gap["reason"]
-        if why in INTERRUPTIONS or why == "Person checks available. No scene replies.":
+        if why in INTERRUPTIONS:
             losses.append((a, b))
         elif why not in (SCENE_ONLY, LIMITED_PERSON):
             # Sparse readings are still evidence. Count each affected minute once across rooms.

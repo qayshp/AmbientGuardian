@@ -153,7 +153,8 @@ def assess(rows, keys, labels, checks, series, clock):
                 status = "Review"
             else:
                 status = "Unresolved"
-            detail = f"No person detection in {labels[2]} between sightings."
+            detail = (f"No person detection in {labels[2]} between sightings." if covered else
+                      f"The available checks cannot rule out a crossing through {labels[2]}.")
             if edge:
                 detail += f" {labels[2]} registered motion near a crossing."
             if reason:

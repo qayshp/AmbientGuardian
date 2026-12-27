@@ -167,6 +167,11 @@ class WeekTests(unittest.TestCase):
             x, y, timezone.utc)
         self.assertNotIn("median", self.week()["summary"])
         del self.copies[str(self.day)]
+        # Person-only replies cannot support a movement comparison.
+        for gap in checks["gaps"]:
+            gap["reason"] = "Person checks available. No scene replies."
+        self.copies[key] = render(snapshot, a, b, timezone.utc)
+        self.assertIn("interruptions", self.week()["rows"][1])
         # A dark room can still give useful motion and lighting checks.
         for gap in checks["gaps"]:
             gap["reason"] = "Scene replies only. Person detection unavailable."

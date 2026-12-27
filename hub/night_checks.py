@@ -23,7 +23,8 @@ UNMEASURED = "No checks measured."
 NO_REPLY = "No usable person checks or scene replies."
 OFF_SCHEDULE = "Incomplete sampling schedule."
 NEW_SESSION = "Camera session or timing changed."
-INTERRUPTIONS = {UNMEASURED, NO_REPLY, OFF_SCHEDULE, NEW_SESSION}
+NO_SCENE = "Person checks available. No scene replies."
+INTERRUPTIONS = {UNMEASURED, NO_REPLY, OFF_SCHEDULE, NEW_SESSION, NO_SCENE}
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,7 +124,7 @@ def _quality(points, minute, previous):
     if len(person) < MIN_RESULTS or sparse(person, "person"):
         return LIMITED_PERSON if good_scene else "Limited person and scene checks."
     if not good_scene:
-        return "Limited scene replies." if scene else "Person checks available. No scene replies."
+        return "Limited scene replies." if scene else NO_SCENE
     return ""
 
 
