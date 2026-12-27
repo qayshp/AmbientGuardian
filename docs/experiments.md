@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 27, 2026 · Disposable coverage recovery
+
+[Research #75](../experiments/coverage-restart.md) at [`d1abe75`](https://github.com/qayshp/AmbientGuardian/commit/d1abe75) preserved 594 of 600 invented minutes for each of three sources. The six missing minutes remained visible across a repeated hour. Exiting a child inside a transaction and reaching a test database's page limit each left earlier complete minutes intact. Persisting the latest accepted time boundary fixed a case where a second restart after a clock rollback could backfill a gap.
+
+On Windows ARM64 with Python 3.12, time-zone data and optional viewer dependencies, 300 tests passed and one integration with #32 was skipped. Reproduce with the [host suite](../CONTRIBUTING.md#host-baseline) and the two commands in the experiment. The SQLite trial stores quality flags only. A repeated positive or session change can alter the route decision with identical flags. Require a retention and withdrawal decision before any integration. The planned briefing rollout remains pinned to [#76](https://github.com/qayshp/AmbientGuardian/pull/76) and excludes this experiment.
+
 ## December 27, 2026 · Overnight interruptions
 
 On Windows ARM64, the [#74 restart fixture](../tests/test_night_checks.py) reproduced an arrival estimate inside an unmeasured interval at `acdba51`. After closing the dashboard and reopening its disposable SQLite history the old events remained but the running check counters were empty. The old routine rule ignored an unmeasured start to the night. At [`b4a5aa6`](https://github.com/qayshp/AmbientGuardian/commit/b4a5aa6) the arrival is unknown. A pair spanning the restart and another spanning a six-minute scheduler pause stayed unresolved. A later pair still qualified. The one-minute missing feed appeared separately. A second reopen preserved the original text and independent correction. Both expired at the normal boundary.

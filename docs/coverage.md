@@ -46,6 +46,8 @@ Run `python -m unittest discover -s tests -p test_offline_dashboard.py -v` for t
 
 ## When to report elapsed time
 
+The [restart experiment](../experiments/coverage-restart.md) preserved check quality across two writers. Identical minute counts hid the timing of missed checks. Even matching slot quality could hide a suppressed detection or session change. A restored quality record cannot clear a route or certify attendance. No storage change has been approved.
+
 Prefer point counts for sampled cameras. Consider bounded validity between neighboring samples only after a capability-specific validation study. For event-only sensors, require explicit validity or an independently tested heartbeat and loss contract. An asserted occupancy interval describes a reading. It cannot certify the sensor's availability outside that interval.
 
 Feed only justified half-open spans to [measure_coverage](../hub/coverage.py) per source and capability, splitting windows by placement and generation first. Omit a key when availability is unknown. Supply an empty list only for explicitly zero usable time. Preserve unknown reasons separately. Never borrow coverage from another room or signal.
