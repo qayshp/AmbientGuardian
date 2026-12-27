@@ -11,6 +11,7 @@ from hub.history import iso
 from hub.morning import render, window
 from hub.night_checks import NightChecks, Point, review_checks
 from hub.passage import BRIGHT, DIM, PERSON, Route, analyze, describe
+from hub.report_store import RETENTION
 from hub.rooms import RoomState
 
 
@@ -51,6 +52,94 @@ def frame(seq, person=False, session="test"):
 
 
 class NightChecksTests(unittest.TestCase):
+    def test_reopen_archive_between_sightings_then_pause_schedule_and_lose_one_feed(self):
+        """A real disposable database, a fresh dashboard and two independent interruptions."""
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        def reopen():
+            return Dashboard([(k, "http://127.0.0.1:1/v1/frame", "unused") for k in ROOMS],
+                             root/"settings.json", False, history_path=root/"data.sqlite3",
+                             morning_reports=True, morning_route=ROUTE)
+
+        def events(app, rows):
+            for second, room, signal in rows:
+                app.state._timeline.archive.import_event(dict(
+                    id=f"{second:024x}", source_id=room, room=room, label="private", direction=None,
+                    at=iso(at(second)), type=signal))
+
+        def sample(app, first, end):
+            baseline = time.monotonic()
+            for s in range(first, end, 2):
+                if 600 <= s < 960:  # Scheduler stopped for six minutes.
+                    continue
+                available = set(ROOMS) - ({"c"} if 1020 <= s < 1080 else set())
+                now, wall = baseline+s-first, at(s)/1000
+                slot, _ = app.state.begin_round(available, now=now, wall=wall)
+                for key in available:
+                    app.state.observe(key, frame(s), poll_round=slot, now=now, wall=wall)
+
+        pair = BASE + [(55, "b", "motion_in_view"), (295, "b", "motion_in_view")]
+        first = reopen()
+        try:
+            first.set_settings(dict(rooms=ROOMS, sources=[dict(id=k, **v) for k, v in SETTINGS.items()]))
+            # A plausible arrival, then the first of two passage sightings.
+            events(first, [(12, "c", PERSON), (13, "c", "motion_in_view"), (25, "b", PERSON),
+                           (26, "b", "motion_in_view"), (35, "a", PERSON)])
+            events(first, [(60+s, room, kind) for s, room, kind in pair if s < 90])
+            sample(first, 0, 150)
+            self.assertEqual(first.snapshot()["night_slots"], dict.fromkeys(ROOMS, 75))
+        finally:
+            first.state.close()
+
+        second = reopen()
+        self.addCleanup(second.state.close)
+        self.assertEqual(len(second.overnight(START, END)["events"]), 8)
+        self.assertFalse(second.snapshot()["night_slots"])
+        # One pair across lost history, one across the stall, one with good checks.
+        for offset in (60, 480, 1200):
+            events(second, [(offset+s, room, kind) for s, room, kind in pair if offset+s >= 180])
+        sample(second, 180, (END-START)//1000)
+        writer = second.reports
+        self.assertEqual(writer.check(second.morning_snapshot, END+60_000), "ready")
+        saved = writer.download(str(DAY))
+        def stamp(t):
+            dt = datetime.fromtimestamp(at(t)/1000).astimezone()
+            return dt.strftime("%H:%M %z" if END-START != 9*3600000 else "%H:%M")
+
+        for index in (1, 2, 3):
+            self.assertIn(f"Gap | {index} | {stamp(0)} to {stamp(180)} | No checks measured.", saved.decode())
+            self.assertIn(f"Gap | {index} | {stamp(600)} to {stamp(960)} | No checks measured.", saved.decode())
+        self.assertIn(f"Gap | 3 | {stamp(1020)} to {stamp(1080)} | No usable person checks or scene replies.",
+                      saved.decode())
+        self.assertIn(b"Bathroom trips | 1 possible", saved)
+        self.assertEqual(saved.count(b"| Unresolved |"), 2)
+        context = second.morning_context(str(DAY))
+        row = context["week"]["rows"][0]
+        self.assertEqual(row["possible"], 1)
+        self.assertIsNone(row["routine"]["arrival"]["time"])
+        self.assertIn("10:10 PM", row["interruptions"])
+        self.assertIn("Den", row["interruptions"])
+        self.assertIn("10:16 PM", row["interruptions"])
+        self.assertEqual(row["interruptedBins"], [])
+        self.assertNotIn("private", json.dumps(row))
+        self.assertEqual(writer.download(str(DAY)), saved)
+        correction = dict(date=str(DAY), version=row["correction"]["version"],
+                          bedtime=None, arrival="22:01", start=None)
+        edited = second.morning_context(str(DAY), correction)["week"]["rows"][0]
+        self.assertEqual(edited["correction"]["arrival"]["value"], "22:01")
+        self.assertIsNone(edited["routine"]["arrival"]["time"])
+        # Restart once more after publishing. Check history is gone, the verified report survives.
+        second.state.close()
+        third = reopen()
+        self.addCleanup(third.state.close)
+        self.assertEqual(third.reports.check(third.morning_snapshot, END+90_000), "ready")
+        self.assertEqual(third.reports.download(str(DAY)), saved)
+        self.assertEqual(third.morning_context(str(DAY))["week"]["rows"][0], edited)
+        third.reports.check(third.morning_snapshot, START + RETENTION)
+        self.assertIsNone(third.reports.download(str(DAY)))
+        self.assertIsNone(third.morning_context(str(DAY)))
+        self.assertNotIn(str(DAY), third.reports.annotations.read_text())
+
     def test_inner_interval_inclusive_before_and_after_are_context(self):
         for s in [60, 110, 300]:
             self.assertEqual(outcome({}, (s, "c", PERSON)), "Excluded")

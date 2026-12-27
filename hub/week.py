@@ -7,9 +7,10 @@ from statistics import median
 
 from .history import millis
 from .morning import DAY, period, render, window
+from .night_checks import INTERRUPTIONS, saved_checks
 from .passage import MINUTE, MOTION
 from .routine import EVENING, MORNING, estimate
-from .story import QUARTER, _clock, _duration, followup, movement_groups, replay
+from .story import QUARTER, _clock, _duration, followup, interruptions, movement_groups, replay
 
 UNAVAILABLE = (OSError, ValueError, OverflowError, sqlite3.Error)  # includes WindowTooLarge
 
@@ -76,8 +77,10 @@ def _describe(rows):
     """Describe what was recorded. Do not pool partial nights into a trip rate."""
     total = sum(row["state"] == "records" for row in rows)
     message = f"{total} of 7 nights had records."
-    current = rows[0]["periods"]
-    prior = [r["periods"] for r in rows[1:] if r["periods"] is not None]
+    current = None if rows[0].get("interruptions") else rows[0]["periods"]
+    prior = [r["periods"] for r in rows[1:] if r["periods"] is not None and not r.get("interruptions")]
+    if any(r.get("interruptions") for r in rows):
+        message += " Nights with missing or interrupted checks are left out of the movement comparison."
     if current is not None and len(prior) >= 3:
         noun = "period" if current == 1 else "periods"
         message += (f" The cameras recorded {current} movement {noun} starting after midnight, "
@@ -141,6 +144,18 @@ def comparison(day, read, saved, layout, *, zone=None):
                     row["note"] = "Retained records differ from the saved night. Open its original briefing."
                     continue
             _night(row, report, start, end, zone)
+            checks = saved_checks(copy, start, end, zone)
+            if checks:
+                detail = interruptions(checks, _clock(start, end, zone))
+                if detail:
+                    row["interruptions"] = detail
+                    midnight = start + 120 * MINUTE
+                    missing = set()
+                    for g in checks["gaps"]:
+                        if g["reason"] in INTERRUPTIONS:
+                            missing.update(range(max(0, (g["start"]-midnight)//QUARTER),
+                                                 (g["end"]-midnight+QUARTER-1)//QUARTER))
+                    row["interruptedBins"] = sorted(missing)
             if night:
                 evening = lookback < start and lookback > now - health["retention_days"] * 86_400_000
                 # Check the route for the hours actually used. On the first
@@ -150,7 +165,7 @@ def comparison(day, read, saved, layout, *, zone=None):
                 if not route and since < start:
                     since, route = start, layout(start, end)
                 approach = (since, route[0]) if route else None
-                row["routine"] = estimate(early + night + morning, start, end, now, copy,
+                row["routine"] = estimate(early + night + morning, start, end, now, checks=checks,
                                           evening=evening, zone=zone, approach=approach)
             if not copy or not night:
                 continue

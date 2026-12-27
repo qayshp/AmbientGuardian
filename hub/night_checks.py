@@ -8,6 +8,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import pairwise
+import re
 
 from .history import millis
 from .passage import EDGE_MOTION, MINUTE, MOTION, PERSON, _label
@@ -18,6 +19,9 @@ MIN_RESULTS = 15
 MAX_BREAK = 10_000
 SCENE_ONLY = "Scene replies only. Person detection unavailable."
 LIMITED_PERSON = "Limited person checks."
+UNMEASURED = "No checks measured."
+NO_REPLY = "No usable person checks or scene replies."
+INTERRUPTIONS = {UNMEASURED, NO_REPLY, "Incomplete sampling schedule.", "Camera session or timing changed."}
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +96,7 @@ def _long_break(times, start, end):
 
 def _quality(points, minute, previous):
     if not points:
-        return "No checks measured."
+        return UNMEASURED
     if any(p.changed for p in points):
         return "Camera session or timing changed."
     def sparse(times, field):
@@ -113,7 +117,7 @@ def _quality(points, minute, previous):
         if good_scene:
             return SCENE_ONLY
         return ("Few scene replies and no usable person checks." if scene else
-                "No usable person checks or scene replies.")
+                NO_REPLY)
     if len(person) < MIN_RESULTS or sparse(person, "person"):
         return LIMITED_PERSON if good_scene else "Limited person and scene checks."
     if not good_scene:
@@ -151,6 +155,37 @@ def camera_checks(route, rooms, aliases, series, start, end):
                            scene=sum(p.scene for p in points)))
         gaps.extend(_blocks(points, i, start, end))
     return tuple(keys), dict(rooms=totals, gaps=gaps, other=labels[2], outcomes=[])
+
+
+def saved_checks(copy, start, end, zone):
+    """Read only the minute warnings actually written by morning._check_lines."""
+    if not copy or "\nCamera checks | Hub local time\n" not in copy:
+        return None
+    section = copy.split("\nCamera checks | Hub local time\n", 1)[1]
+    rooms, gaps, stamps = [], [], {}
+    for ms in range(start, end + 1, MINUTE):
+        dt = datetime.fromtimestamp(ms / 1000, zone)
+        if zone is None:
+            dt = dt.astimezone()
+        stamps[dt.strftime("%H:%M %z")] = ms
+        # Never resolve an ambiguous repeated hour to the second occurrence.
+        local = dt.strftime("%H:%M")
+        stamps[local] = None if local in stamps else ms
+    for line in section.splitlines():
+        if line.startswith("Room "):
+            rooms.append(dict(label=line.split(" | ", 3)[-1]))
+        elif line.startswith("Gap | "):
+            match = re.fullmatch(r"Gap \| ([123]) \| ([^|]+) to ([^|]+) \| (.+)", line)
+            if not match:
+                raise ValueError("Unknown camera warning")
+            index, first, last, why = match.groups()
+            a, b = stamps.get(first), stamps.get(last)
+            if a is None or b is None or a >= b:
+                raise ValueError("Unknown camera interval")
+            gaps.append(dict(index=int(index), start=a, end=b, reason=why))
+        else:
+            break
+    return dict(rooms=rooms, gaps=gaps)
 
 
 def review_checks(report, review, route, rooms, aliases, series, start, end):

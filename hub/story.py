@@ -6,6 +6,7 @@ from itertools import pairwise
 import re
 
 from .history import millis
+from .night_checks import INTERRUPTIONS
 from .passage import BRIGHT, DIM, MINUTE, MOTION, PERSON, _label
 from .route_review import assess
 
@@ -107,7 +108,20 @@ def _account(groups, rows, times, midnight, clock, other, other_label):
     return " ".join(text)
 
 
-def _coverage(checks, start, clock):
+def interruptions(checks, clock):
+    """Bound the preview to the longest missed or interrupted interval per room."""
+    grouped = {}
+    for i, room in enumerate(checks["rooms"], 1):
+        candidates = (g for g in checks["gaps"] if g["index"] == i and g["reason"] in INTERRUPTIONS)
+        gap = max(candidates, key=lambda g: g["end"] - g["start"], default=None)
+        if gap:
+            key = gap["start"], gap["end"], gap["reason"]
+            grouped.setdefault(key, []).append(room["label"])
+    return " ".join(f"{_names(group)} · {clock(a)} to {clock(b)}. {why}"
+                    for (a, b, why), group in sorted(grouped.items()))
+
+
+def _coverage(checks):
     if not checks:
         return "Earlier camera checks are unavailable. Some activity may be missing."
     rooms = checks["rooms"]
@@ -115,10 +129,8 @@ def _coverage(checks, start, clock):
     if not attempts:
         return "No camera checks are available for these rooms. Recorded events may be incomplete."
     notes = []
-    missing = [gap["end"] for gap in checks["gaps"]
-               if gap["start"] == start and gap["reason"] == "No checks measured."]
-    if len(missing) == len(rooms):
-        notes.append(f"Camera checks were unmeasured until {clock(min(missing))}.")
+    if any(g["reason"] in INTERRUPTIONS for g in checks["gaps"]):
+        notes.append("Some checks are missing or interrupted. Activity may have gone unobserved.")
     silent = [r["label"] for r in rooms if not r["scene"] and not r["person"]]
     if silent:
         notes.append("No usable checks in " + _names(silent) + ".")
@@ -155,7 +167,7 @@ def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
             trips.append(dict(start=clock(item["first"]), end=clock(item["last"]),
                               status=item["status"], note=item["note"]))
     return dict(summary=_account(groups, rows, times, start + 120*MINUTE, clock, keys[2], labels[2]),
-                coverage=_coverage(checks, start, clock), periods=periods, pauses=pauses, trips=trips,
+                coverage=_coverage(checks), periods=periods, pauses=pauses, trips=trips,
                 tracks=tracks, labels=ticks, replay=replay)
 
 

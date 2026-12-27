@@ -2,10 +2,9 @@
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
-import re
 
 from .history import millis
+from .night_checks import INTERRUPTIONS, LIMITED_PERSON, SCENE_ONLY, saved_checks
 from .passage import MINUTE, MOTION, PERSON, _label
 from .story import MARGIN, _clock, _duration, movement_groups
 
@@ -48,30 +47,14 @@ def _periods(rows):
                    not corroborated.isdisjoint(group)) for group in movement_groups(rows, times)]
 
 
-def _losses(copy, start, end, zone):
-    """Separate explicit losses from sparse minutes and unmeasured historical intervals."""
-    if not copy or "\nCamera checks | Hub local time\n" not in copy:
-        return [], set()
-    # Key by displayed hub minute, including the offset on a clock-change night.
-    stamps = {}
-    for ms in range(start, end + 1, MINUTE):
-        dt = datetime.fromtimestamp(ms / 1000, zone)
-        if zone is None:
-            dt = dt.astimezone()
-        stamps[dt.strftime("%H:%M %z")] = ms
-        stamps[dt.strftime("%H:%M")] = ms
+def _losses(checks):
+    """A missing prefix might be a restart. Never use it to infer quiet."""
     losses, sparse = [], set()
-    for first, last, why in re.findall(r"^Gap \| \d+ \| ([^|\n]+) to ([^|\n]+) \| (.+)$", copy, re.M):
-        # The prefix may predate the measurement feature. It does not establish a failure.
-        if why == "No checks measured." and stamps.get(first) == start:
-            continue
-        if first not in stamps or last not in stamps or stamps[first] >= stamps[last]:
-            return [(start, end)], set()
-        a, b = stamps[first], stamps[last]
-        if why in ("No usable person checks or scene replies.", "No checks measured.",
-                   "Person checks available. No scene replies.", "Camera session or timing changed."):
+    for gap in checks["gaps"] if checks else ():
+        a, b, why = gap["start"], gap["end"], gap["reason"]
+        if why in INTERRUPTIONS or why == "Person checks available. No scene replies.":
             losses.append((a, b))
-        elif why not in ("Scene replies only. Person detection unavailable.", "Limited person checks."):
+        elif why not in (SCENE_ONLY, LIMITED_PERSON):
             # Sparse readings are still evidence. Count each affected minute once across rooms.
             sparse.update(range(a, b, MINUTE))
     return losses, sparse
@@ -206,11 +189,11 @@ def _arrival(rows, approach, end, clock, checks):
     return _estimate(at, note, clock, checks, departure, at + 1)
 
 
-def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None, approach=None):
+def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None, approach=None, checks=None):
     """Caller supplies the selected night's ordered records including any edge context."""
     groups = _periods(rows)
     clock = _clock(start, end, zone)
-    checks = _losses(copy, start, end, zone)
+    checks = _losses(checks if checks is not None else saved_checks(copy, start, end, zone))
     bed = (_bedtime(groups, start, end, clock, checks) if evening else
            _unknown("Earlier evening records are outside the available history."))
     morning = (_morning(groups, end, clock, checks) if now >= end + MORNING else
