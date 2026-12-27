@@ -56,6 +56,20 @@ class CoverageComparisonTests(unittest.TestCase):
         self.assertEqual(review({})[0]["status"], "Unresolved")
         self.assertIsNone(widest_spacing({}))
 
+    def test_quality_only_cannot_recover_a_suppressed_positive_or_session_change(self):
+        base = samples()
+        def flags(series):
+            return {k: [(p.slot, p.person, p.scene) for p in rows] for k, rows in series.items()}
+
+        self.assertEqual(review(base)[0]["status"], "Possible")
+        for change, status in [({"positive": at(120)}, "Excluded"), ({"changed": True}, "Unresolved")]:
+            altered = dict(base, c=tuple(replace(p, **change) if p.slot == at(120) else p
+                                         for p in base["c"]))
+            self.assertEqual(flags(base), flags(altered))
+            self.assertEqual(review(altered)[0]["status"], status)
+        # A restored quality block is not a source of Point objects.
+        self.assertEqual(review({})[0]["status"], "Unresolved")
+
 
 if __name__ == "__main__":
     unittest.main()
