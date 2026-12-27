@@ -158,6 +158,15 @@ class WeekTests(unittest.TestCase):
         self.assertEqual(row["bins"][1], "M")
         self.assertNotIn("median", result["summary"])
         self.assertIn("left out", result["summary"])
+        self.add(4, 132)
+        self.assertIn("median", self.week()["summary"])
+        # An interruption on the selected date also suppresses comparison.
+        x, y = self.bounds[0]
+        self.copies[str(self.day)] = render(dict(self.reports[x], bathroom_review=dict(checks, gaps=[
+            dict(index=1, start=x, end=x+MINUTE, reason="Incomplete sampling schedule.")])),
+            x, y, timezone.utc)
+        self.assertNotIn("median", self.week()["summary"])
+        del self.copies[str(self.day)]
         # A dark room can still give useful motion and lighting checks.
         for gap in checks["gaps"]:
             gap["reason"] = "Scene replies only. Person detection unavailable."

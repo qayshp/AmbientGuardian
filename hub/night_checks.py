@@ -21,7 +21,9 @@ SCENE_ONLY = "Scene replies only. Person detection unavailable."
 LIMITED_PERSON = "Limited person checks."
 UNMEASURED = "No checks measured."
 NO_REPLY = "No usable person checks or scene replies."
-INTERRUPTIONS = {UNMEASURED, NO_REPLY, "Incomplete sampling schedule.", "Camera session or timing changed."}
+OFF_SCHEDULE = "Incomplete sampling schedule."
+NEW_SESSION = "Camera session or timing changed."
+INTERRUPTIONS = {UNMEASURED, NO_REPLY, OFF_SCHEDULE, NEW_SESSION}
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +100,7 @@ def _quality(points, minute, previous):
     if not points:
         return UNMEASURED
     if any(p.changed for p in points):
-        return "Camera session or timing changed."
+        return NEW_SESSION
     def sparse(times, field):
         if _long_break(times, minute, minute + MINUTE):
             return True
@@ -109,7 +111,7 @@ def _quality(points, minute, previous):
 
     if (len(points) < 24 or (not previous and points[0].slot > minute + 2000)
             or sparse([p.slot for p in points], None)):
-        return "Incomplete sampling schedule."
+        return OFF_SCHEDULE
     person = [p.slot for p in points if p.person]
     scene = [p.slot for p in points if p.scene]
     good_scene = len(scene) >= MIN_RESULTS and not sparse(scene, "scene")

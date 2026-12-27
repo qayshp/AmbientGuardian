@@ -279,6 +279,13 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .brief-bin[data-signal="L"]::before { content: ""; position: absolute; background: var(--light);
   width: min(.45rem, 100%); aspect-ratio: 1; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(45deg); }
 .brief-bin.selected { z-index: 1; outline: 2px solid #1b302d; outline-offset: 1px; }
+.brief-gap-key::before, .brief-bin.check-gap, .week-bin.check-gap {
+  background-image: repeating-linear-gradient(135deg, #955321 0 2px, transparent 2px 5px);
+}
+.week-bin.active.check-gap, .brief-bin.check-gap:not([data-signal="L"])::before,
+.brief-bin.check-gap::after {
+  background-image: repeating-linear-gradient(135deg, #ffdda9 0 2px, transparent 2px 5px);
+}
 .brief-inspector { border-radius: .5rem; background: #eaf4f0; padding: .55rem .6rem .75rem; margin: .85rem 0 .5rem; }
 .brief-stepper { display: grid; align-items: center; text-align: center;
   grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem; gap: .25rem;

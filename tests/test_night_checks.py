@@ -128,7 +128,7 @@ class NightChecksTests(unittest.TestCase):
         edited = second.morning_context(str(DAY), correction)["week"]["rows"][0]
         self.assertEqual(edited["correction"]["arrival"]["value"], "22:01")
         self.assertIsNone(edited["routine"]["arrival"]["time"])
-        # Restart once more after publishing. Check history is gone, the verified report survives.
+        # Restart once more after publishing. The verified report survives.
         second.state.close()
         third = reopen()
         self.addCleanup(third.state.close)

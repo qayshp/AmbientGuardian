@@ -61,6 +61,9 @@ function morningBriefing(report, saveCorrection = null) {
   fragment.append(period);
 
   const caution = node("div", "", "brief-caution");
+  // A dark scene can still report motion and light.
+  const interrupted = gap => ["No checks measured.", "No usable person checks or scene replies.",
+    "Incomplete sampling schedule.", "Camera session or timing changed."].includes(gap.reason);
   if (report.storageProblem) caution.append(node("strong", "Storage problem"), node("p", "Some records may be missing."));
   if (bathroom) {
     const {gaps, rooms} = bathroom;
@@ -70,8 +73,7 @@ function morningBriefing(report, saveCorrection = null) {
     const preview = new Map();
     for (const [i, room] of rooms.entries()) {
       const candidates = gaps.filter(gap => gap.index === i + 1);
-      const loss = candidates.filter(gap =>
-        /No checks measured|No usable person checks or scene replies|Incomplete sampling schedule/.test(gap.reason));
+      const loss = candidates.filter(interrupted);
       const first = report.story ?
         (loss.length ? loss : candidates).sort((a, b) => (b.until-b.from) - (a.until-a.from))[0] : candidates[0];
       if (!first) continue;
@@ -81,6 +83,10 @@ function morningBriefing(report, saveCorrection = null) {
     }
     if (report.story) caution.append(node("p", report.story.coverage));
     for (const [line, group] of preview) caution.append(node("p", names(group) + " · " + line));
+    if (gaps.some(gap => gap.reason === "No checks measured.")) {
+      caution.append(note("A dashboard restart can erase earlier checks while leaving events intact. " +
+        "The missing interval does not tell us how long a camera was offline."));
+    }
     if (!gaps.length && !report.story) caution.append(node("p", "Cameras can miss activity between checks."));
     const details = fold(gaps.length ? "All gaps (" + number(gaps.length) + ") and camera checks" : "Camera checks by room");
     for (const [i, room] of rooms.entries()) {
@@ -513,7 +519,9 @@ function morningBriefing(report, saveCorrection = null) {
     block.append(node("p", week.summary, "week-summary"));
     if (estimates) weekComparison(block);
     block.append(...(estimates ? [note("Dates refer to the morning. The times shown are the original estimates.")] : []),
-      note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. First motion covers 7–8:45 AM."),
+      note("Periods start between midnight and 7 AM. Green marks show 15-minute intervals with motion. " +
+        "First motion covers 7–8:45 AM." + (week.rows.some(r => r.interruptedBins?.length) ?
+        " Stripes mark intervals with missing or interrupted checks in at least one room." : "")),
       columns);
     for (const row of week.rows) {
       const dayLabel = shortDate.format(new Date(row.date));
@@ -548,13 +556,19 @@ function morningBriefing(report, saveCorrection = null) {
       } else {
         grid.append(count, node("span", row.gap || "—", "week-gap"), first);
       }
-      const legend = [checks[row.coverage]];
+      const warning = typeof row.interruptions === "string" && row.interruptions;
+      const legend = [warning ? "Interrupted checks" : checks[row.coverage]];
       if (recorded && row.possible) legend.push(number(row.possible) + " possible " + (row.possible === 1 ? "trip" : "trips"));
       if (recorded && row.review) legend.push(number(row.review) + (row.review === 1 ? " passage" : " passages") + " to review");
       if (recorded && row.bins) {
         const strip = node("span", "", "week-strip");
         strip.setAttribute("aria-hidden", "true");
-        for (const code of row.bins) strip.append(node("span", "", "week-bin" + (code === "M" ? " active" : "")));
+        const missing = new Set(Array.isArray(row.interruptedBins) ? row.interruptedBins : []);
+        for (const [i, code] of [...row.bins].entries()) {
+          const mark = node("span", "", "week-bin" + (code === "M" ? " active" : ""));
+          if (missing.has(i)) mark.classList.add("check-gap");
+          strip.append(mark);
+        }
         grid.append(strip);
         if (current && row.bins.length === 28) {
           const hours = node("span", "", "week-hours");
@@ -578,6 +592,7 @@ function morningBriefing(report, saveCorrection = null) {
       function metric(name, value, css) {
         metrics.append(node("dt", name), node("dd", value, css));
       }
+      if (warning) metric("Longest interruption per room", warning, "week-interruptions");
       if (routine) {
         for (const [key, label] of fieldsFor(routine)) {
           metric("Estimated " + label.toLowerCase(), routine[key].reason, "week-" + key + "-reason");
@@ -613,6 +628,13 @@ function morningBriefing(report, saveCorrection = null) {
       const item = node("span", symbols[code]);
       item.dataset.signal = code;
       legend.append(item);
+    }
+    const losses = bathroom.gaps.filter(interrupted);
+    if (losses.length) legend.append(node("span", "Interrupted checks", "brief-gap-key"));
+    const begin = Date.parse(report.start.replace(" ", "T"));
+    function overlaps(gap, i) {
+      const start = begin + i * 900000;
+      return gap.from < start + 900000 && gap.until > start;
     }
     chart.append(legend, note("Each mark spans 15 minutes. Tap a row or use the arrows to check a time."));
     const axis = node("div", "", "brief-axis");
@@ -653,21 +675,24 @@ function morningBriefing(report, saveCorrection = null) {
       next.disabled = current === labels.length - 1;
       interval.textContent = labels[i] + " – " + (labels[i + 1] || cutoff);
       readings.replaceChildren(...(lines.length ? lines : [node("p", "No signals recorded in these rooms.")]));
-      const start = Date.parse(report.start.replace(" ", "T")) + i * 900000;
-      const affected = bathroom.rooms.filter((room, index) => bathroom.gaps.some(gap =>
-        gap.index === index + 1 && gap.from < start + 900000 && gap.until > start));
-      if (affected.length) readings.append(node("p", "Limited or missing checks in " + names(affected) + "."));
+      const gaps = bathroom.rooms.filter((room, index) => losses.some(gap =>
+        gap.index === index + 1 && overlaps(gap, i)));
+      if (gaps.length) readings.append(node("p", "Interrupted checks in " + names(gaps) + "."));
+      const limited = bathroom.rooms.filter((room, index) => !gaps.includes(room) && bathroom.gaps.some(gap =>
+        gap.index === index + 1 && overlaps(gap, i)));
+      if (limited.length) readings.append(node("p", "Limited checks in " + names(limited) + "."));
     }
-    for (const track of tracks) {
+    for (const [index, track] of tracks.entries()) {
       const row = node("button", "", "brief-track");
       row.type = "button";
       const first = track.bins.search(/[^.]/);
       row.setAttribute("aria-label", track.label + (first < 0 ? " · No signals recorded" :
         " · Show first activity at " + labels[first]) + ". Use left and right arrow keys to explore.");
       const strip = node("span", "", "brief-strip");
-      const marks = Array.from(track.bins, code => {
+      const marks = Array.from(track.bins, (code, i) => {
         const mark = node("span", "", "brief-bin");
         mark.dataset.signal = code;
+        if (losses.some(gap => gap.index === index + 1 && overlaps(gap, i))) mark.classList.add("check-gap");
         return mark;
       });
       strip.append(...marks);
