@@ -50,6 +50,59 @@ A recent heartbeat requires both HTTP loop and poll progress. It is refreshed ab
 - Run `check` before `enable`. Check inspects existing inputs read-only and may fail after an interrupted SQLite transaction. Only a writer lease owner may open the existing file read/write for normal journal recovery. Never delete a journal or generate a replacement archive. Restore matching prerequisites on failure. Archive identity, viewer key, host options and source configuration are bound at enable. Stop and re-enable after an authorized change. Normal display edits remain possible via the paired dashboard.
 - For rollback, issue `stop`, verify both locks free, disable the approved startup entry and restore the previous known-good launcher with its matching configuration. Keep the archive, keys, consent and saved reports. Validate advancing per-source samples, past records, one writer, sleep policy and Stop again. Rehearse with disposable data first.
 
+## Per-user startup examples
+
+These optional [examples](../tools/dashboard_startup.py) recover the **watcher after sign-in**. The watcher recovers the worker. Both examples invoke only `watch`. An explicit `enable` is still required. When paused the minute check exits without starting a server. No password, elevated service, shell wrapper, camera command, sleep override or automatic enable is included. Do not depend on a session surviving sign-out or on missed ticks being replayed. An unattended boot would need a separately reviewed account, machine startup, protected executable and secret storage, network readiness, disk access before sign-in and power policy.
+
+Finish the [demo rehearsal](#camera-free-rehearsal) first and leave it paused with both locks free. Use the same user, activated venv, reviewed checkout and absolute private demo directory. Keep code and dependencies protected from other writers. Avoid shared drives, links, expanding paths and writable downloads. The renderer prints a definition to standard output. It cannot check ownership or the physical disk. Treat the output, scheduler history and paths as private. Never point an example at the pilot. Only the preview steps below belong in a coding assignment.
+
+### Windows preview
+
+In an ordinary PowerShell window from the checkout, substitute the demo directory. This parses the XML in memory. No task is registered.
+
+```powershell
+$directory = 'C:\Private\Clock demo'
+$sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$xml = (python -B -E -s tools/dashboard_startup.py --home $directory --windows-sid $sid) -join [Environment]::NewLine
+if ($LASTEXITCODE -ne 0) { throw 'Preview failed' }
+$service = New-Object -ComObject Schedule.Service
+$service.Connect()
+$definition = $service.NewTask(0)
+$definition.XmlText = $xml
+$definition.XmlText
+```
+
+Review the [interactive principal](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskschedulerschema-logontype-principaltype-element), the same SID on the logon trigger, least privilege, [one-minute repetition](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskschedulerschema-duration-repetitiontype-element), `IgnoreNew` and no execution limit. Verify the actual venv's `pythonw.exe`, checkout, home and final `watch` argument. The sample permits operation on battery. It cannot prevent sleep.
+
+**Only for a separately approved Windows trial.** Check that the name `AmbientGuardian Demo Watch` is unused in the root of Task Scheduler. Register the reviewed definition once using [Register-ScheduledTask](https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/register-scheduledtask). Decline any overwrite, credential request or elevation. A manual run checks only this session. The repeating logon trigger needs a new sign-in.
+
+```powershell
+$taskName = 'AmbientGuardian Demo Watch'
+Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Xml $xml -ErrorAction Stop
+Get-ScheduledTaskInfo -TaskName $taskName -TaskPath '\'
+```
+
+After `enable`, sign in again to test the trigger. Use `Start-ScheduledTask -TaskName $taskName -TaskPath '\'` for a manual invocation only. Check Task Scheduler **History** if available and use `Get-ScheduledTaskInfo` for the last run. After the Stop check below, compare `Export-ScheduledTask` with the intended action, principal and home. Remove only the matching trial with `Unregister-ScheduledTask -TaskName $taskName -TaskPath '\' -Confirm`.
+
+### macOS preview
+
+On a Mac in a regular user session, substitute the demo directory. Render into a fresh private temporary directory outside `~/Library/LaunchAgents`. Inspect every argument, the checkout and the venv. Never use `sudo`. See [Apple's launchd guide](https://support.apple.com/guide/terminal/script-management-with-launchd-apdc6c1077b-5d5d-4d35-9c19-60f2397b2369/mac) and the installed `man launchd.plist` and `man launchctl`.
+
+```sh
+directory="$HOME/Private/Clock demo"
+label=com.qayshp.ambientguardian.dashboard
+scratch=$(mktemp -d) &&
+  preview="$scratch/$label.plist" &&
+  python -B -E -s tools/dashboard_startup.py --home "$directory" > "$preview" &&
+  plutil -lint "$preview" && plutil -p "$preview"
+```
+
+**Only for a separately approved macOS trial.** Confirm the label is unused in `gui/$(id -u)` and no matching file exists. After a successful preview place the reviewed file as `~/Library/LaunchAgents/com.qayshp.ambientguardian.dashboard.plist`, owned by the account, mode 0600. After `enable`, sign out and in. The agent requests a run at load and every 60 seconds. No `KeepAlive` loop. Check `launchctl print "gui/$(id -u)/$label"` and local Console entries for the label. After the Stop check below verify the job and path, then use `launchctl bootout "gui/$(id -u)/$label"` and move only the matching plist outside LaunchAgents. Keep the profile and history.
+
+### Check Stop and rollback
+
+Use `python -m hub.supervisor --home "<absolute demo directory>" status` with the actual directory. Scheduler success cannot establish a working dashboard. Verify one watcher and one writer, prior history, advancing samples and recovery after a controlled interruption of only the disposable process. Use the same command with `stop`. Wait for `paused` with both locks free. Recheck across two minute ticks and a fresh sign-in. Resume with `check` then `enable` and verify again. Before removal Stop once more. After removal verify the entry is gone and the profile stays paused across sign-in. Keep status and logs local. Do not post paths, account IDs or raw logs. See [existing profiles and rollback](#existing-profiles-and-rollback) before any change of host.
+
 ## Verification and next work
 
 **December 25, 2026 · Windows 11 ARM64, CPython 3.12.10.** Run `python -m unittest discover -s tests -p test_supervisor.py -v` then the [host suite](../CONTRIBUTING.md#host-baseline). At `f4bfdf4`, an interrupted disposable transaction left a hot rollback journal and a read-only restart failed. At `e9d96dc`, all 141 tests passed, including recovery under the writer lease, SQLite integrity, a simulated full disk during Stop and replacement-archive rejection. The browser rehearsal passed with demo data.
@@ -58,4 +111,6 @@ After adding two cross-launch and stale heartbeat tests, all 143 host tests pass
 
 **Combined check with [#28](https://github.com/qayshp/AmbientGuardian/pull/28) at `56902a0`.** The 155-test Windows host suite and the paired browser rehearsal passed together after the merge into this branch. The disposable worker recovered in 4.91 s with both Stop and the optional passage review enabled for testing. A newly invoked watcher preserved the worker, route and prior records. An unapproved change of route blocked the next worker. The running private host continues to use its own adapter.
 
-The next gate is to review per-user startup examples, then separately approve and test each OS. Record sign-in versus unattended boot, elapsed recovery, duplicate starts, single writer, intact history, progressing sources, Stop, restart while stopped and rollback. These tests establish no machine startup, sleep behavior or hardware acceptance.
+**Per-user examples on `3eac2d6` plus this change, Windows 11 ARM64.** All 160 host tests passed in 50.2 s. A disposable child recovered in 5.03 s during the existing process-loss test. Windows Task Scheduler parsed the XML in memory, preserving a path with spaces, Unicode and an ampersand. A separate test ran the rendered `pythonw.exe` action directly through paused, enabled, advancing samples, duplicate invocation, Stop and paused retry. The macOS plist was parsed with Python. On non-Windows CI the same test uses the plist arguments directly. No startup entry was registered. No reboot, logon, launchd or Mac hardware result is established.
+
+Review the definitions and separately approve any OS trial. Record sign-in versus unattended boot, elapsed recovery, duplicate starts, single writer, intact history, progressing sources, Stop, restart while stopped and rollback. Test sleep policy independently.

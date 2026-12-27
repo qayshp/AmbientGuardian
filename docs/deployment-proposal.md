@@ -107,6 +107,8 @@ Add a **Network health** view showing display visibility and minute advancement,
 
 ### Updates after a merge
 
+See the [release authority comparison](release-authority.md) for the approval options, repository checks and trust decisions that remain open.
+
 **Goal.** A contributor using any computer, coding assistant or model opens a pull request. Once reviewed work merges to `main`, GitHub builds and tests the resulting commit. An enrolled household computer can automatically deploy eligible hub and dashboard changes, verify recovery and show the result. The contributor can close the laptop after merging. Use the always-on Windows pilot host as the first target. [Comparing future hubs](#capacity-experiment) remains independent.
 
 **Today.** At [59ad73f](https://github.com/qayshp/AmbientGuardian/commit/59ad73f) the [host workflow](../.github/workflows/guardianhub.yml) tests PRs and pushes to `main` on Windows and Linux. [Android CI](../.github/workflows/android.yml) runs on selected paths or manual dispatch. Neither workflow updates a household. The [Windows installation](experiments.md#december-25-2026--passage-review-and-portal-interruption) uses operator-verified exports and a private launcher. [Supervision](dashboard-supervision.md) recovers an installed version. It does not select or install a successor.
@@ -174,6 +176,8 @@ The milestones below preserve the [original D1–D14 checks](https://github.com/
 The [reviewed M0 lab](../android/m0test/README.md) isolates the original experiment from production. It records installer requests, boot and package replacement separately. Verify that the actual system prompt is visible and the installed version advances. An emulator ADB upgrade or a test service starting on boot cannot establish OEM installer support or camera recovery.
 
 ### Clock recovery
+
+Review the [device-by-interruption comparison](clock-return.md) before selecting a route. It distinguishes the ordinary launcher entry, existing startup integrations and a possible default Home role.
 
 **[M0C](https://github.com/qayshp/AmbientGuardian/issues/4) is the first implementation task.** The [Portal incident](experiments.md#portal-clock-interruption) shows why a working camera endpoint or a running process alone cannot verify the display. Investigate the crash cause separately from restoring the clock.
 

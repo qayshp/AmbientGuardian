@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Hub updates · Offline preview</title>
+<style>
+:root { color-scheme:light; --teal:#075e57; --ink:#112823; --muted:#445957; --line:#91a8a0;
+  color:var(--ink); background:#f9faf7; font:clamp(16px,1.82vw,28px)/1.34 "Segoe UI",Roboto,Arial,sans-serif }
+* { box-sizing:border-box }
+body,h1,h2,p,dl,dd { margin:0 }
+header { color:white; background:var(--teal) }
+.bar, .row, .notice, .buttons, label { display:flex; align-items:center }
+.bar,.row { justify-content:space-between; gap:.85rem }
+.bar { margin:auto; width:min(93%,51rem); height:2.85rem; font-size:1.1rem; font-weight:600 }
+.bar strong { font-size:1.5rem; letter-spacing:-.035em }
+main { width:min(88.4%,48.5rem); margin:1.4rem auto 2rem }
+h1,h2,dd { line-height:1.1; letter-spacing:-.035em; font-weight:750 }
+h1 { font-size:2.42rem }
+h2,dd { font-size:1.48rem }
+p,dt { font-weight:500; color:var(--muted); letter-spacing:-.015em }
+p,dd { margin-top:.21rem }
+#intro { margin-top:.25rem }
+button,select,summary { font:inherit; cursor:pointer; letter-spacing:-.02em }
+button { font-weight:650; color:var(--teal); background:transparent; border:.085rem solid; border-radius:.35rem;
+  padding:.38rem 1.1rem; min-height:max(44px,2.3rem) }
+button:hover { background:#e2f0ec }
+button.primary { color:white; background:var(--teal); border-color:var(--teal) }
+button.primary:hover { background:#064840 }
+button:focus-visible,summary:focus-visible,select:focus-visible { outline:3px solid #a75505; outline-offset:4px }
+label { font-weight:700; gap:1rem; position:relative; font-size:1.08rem; letter-spacing:-.02em }
+select { border:.075rem solid #657d78; appearance:none; color:var(--ink); background:#fff;
+  padding:.24rem 1.7rem .24rem .6rem; font-size:1rem; border-radius:.34rem; width:10rem; min-height:max(44px,2.18rem) }
+.chevron { width:.64rem; height:.64rem; pointer-events:none; transform:translateY(-.12rem) rotate(45deg);
+  border:solid currentColor; border-width:0 .11rem .11rem 0; display:inline-block }
+label .chevron { position:absolute; right:.83rem }
+#status { margin:1.12rem 0 1.4rem; border:.1rem solid #829e93; border-radius:.55rem; overflow:hidden; background:white }
+.notice { min-height:4.43rem; gap:1.3rem; padding:.72rem 1.53rem }
+.notice + .notice { border-top:.06rem solid var(--line) }
+.notice h2 { font-size:1.22rem; letter-spacing:-.023em }
+.notice svg { width:2.08rem; flex-shrink:0; color:#23872c }
+.notice[data-tone=warn] { background:#fff5df }
+.notice[data-tone=warn] svg { color:#ca6900 }
+.notice[data-tone=info] { background:#e7f3f0 }
+.notice[data-tone=info] svg { color:var(--teal) }
+section,details { border-top:.075rem solid var(--line); padding:.85rem 0 1.19rem }
+dl { display:grid; grid-template-columns:1fr 1.07fr 1fr; margin-top:.65rem }
+dl div + div { border-left:.075rem solid var(--line); padding-left:2.35rem }
+dt { line-height:1.04 }
+#policy { padding-bottom:1.1rem }
+#policy p { margin-top:.3rem }
+.buttons { flex-wrap:wrap; gap:1rem }
+#policy { flex-wrap:wrap }
+summary { display:flex; align-items:center; gap:.75rem; color:var(--teal); font-weight:650;
+  width:fit-content; text-decoration:underline; text-underline-offset:.13rem; min-height:2.7rem }
+summary::-webkit-details-marker { display:none }
+details { padding-top:.2rem }
+details[open] .chevron { transform:translateY(.1rem) rotate(225deg) }
+ol { padding-left:1.3rem; margin:.45rem 0 }
+li { margin:.38rem 0 }
+dialog { color:inherit; border:1px solid var(--line); border-radius:.62rem; padding:1.3rem; max-width:min(29rem,93vw) }
+dialog::backdrop { background:#0a201eb0 }
+dialog p { margin:.72rem 0 }
+dialog .buttons { flex-wrap:wrap; gap:.6rem; margin-top:1.15rem; justify-content:flex-end }
+#reason { color:var(--ink) }
+[hidden] { display:none!important }
+@media(max-width:760px) {
+  .bar { height:3.45rem; width:90% } .bar strong { font-size:1.23rem } .bar span { font-size:.94rem }
+  main { margin-top:1.12rem; width:90% } h1 { font-size:2.05rem }
+  .row { flex-wrap:wrap } label { justify-content:space-between; width:100%; gap:.4rem }
+  select { width:64%; max-width:13rem; font-size:1rem }
+  #intro { margin-top:.67rem } #status { margin:.95rem 0 1rem }
+  .notice { align-items:flex-start; padding:.94rem .74rem; gap:.69rem }
+  .notice h2 { font-size:1.13rem } .notice svg { width:1.53rem }
+  h2,dd { font-size:1.32rem } dl div + div { padding-left:.7rem } dl { grid-template-columns:1fr 1.45fr 1fr }
+  dt { font-size:.91rem } #policy { gap:.84rem }
+  .buttons { flex-wrap:wrap; gap:.55rem; width:100% } button { flex:1 1 8.5rem; padding:.48rem .36rem }
+  dialog button { flex-basis:100% }
+}
+@media(max-width:355px) { dt { font-size:.82rem } dd { font-size:1.13rem } dl div + div { padding-left:.44rem } }
+@media(forced-colors:active) { svg { forced-color-adjust:none } }
+</style>
+</head>
+<body>
+<header><div class="bar"><strong>GuardianHub</strong><span>Offline preview</span></div></header>
+<main>
+  <div class="row">
+    <h1>Hub updates</h1>
+    <label>Start from<select id="example"></select><span class="chevron" aria-hidden="true"></span></label>
+  </div>
+  <p id="intro">Sample data only. These controls do not change your home.</p>
+  <noscript>This offline preview needs JavaScript. No device is connected.</noscript>
+  <div id="status" aria-live="polite" aria-atomic="true"></div>
+  <section>
+    <h2>Version details</h2>
+    <dl>
+      <div><dt>Running</dt><dd id="running"></dd></div>
+      <div><dt>Last healthy</dt><dd id="healthy"></dd></div>
+      <div><dt>Offered</dt><dd id="offered"></dd></div>
+    </dl>
+  </section>
+  <section class="row" id="policy">
+    <div><h2>Update policy</h2><p id="window"></p></div>
+    <div class="buttons"><button id="reset">Reset example</button><button id="review" class="primary">Review update</button></div>
+  </section>
+  <details id="activity">
+    <summary><span id="disclosure">Show activity</span><span class="chevron" aria-hidden="true"></span></summary>
+    <ol id="log"></ol>
+  </details>
+</main>
+<dialog id="sheet" aria-labelledby="heading" aria-describedby="reason">
+  <h2 id="heading">Review update</h2>
+  <p id="reason"></p><p>This example runs only on this page. Nothing will be sent or installed.</p>
+  <div class="buttons"><button id="close" autofocus>Close</button><button id="alternate"></button><button id="next" class="primary"></button></div>
+</dialog>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const select = byId('example'), dialog = byId('sheet');
+const old = '1.7.2', offer = '1.8.0';
+const sources = {
+  ok: ['ok','Monitoring is running','All 3 sources are reporting.'],
+  lost: ['warn','Coverage is incomplete','2 of 3 sources are reporting. One needs attention.'],
+  hold: ['info','Monitoring is stopped','The owner chose Stop. An update cannot resume monitoring.'],
+  error: ['warn','Monitoring needs attention','The hub could not be verified after recovery. Check locally.'],
+  wait: ['info','Monitoring is being checked','Waiting for fresh responses from all 3 sources.']
+};
+const examples = {
+  rollback: {
+    label:'Rollback', source:'ok', tone:'warn', policy:'Paused for review',
+    title:'Update 1.8.0 was rolled back',
+    detail:'A source stopped reporting during the update. Version 1.7.2 is back in use.',
+    review:'Version 1.8.0 is on hold. Review the failed check before trying again. A retry must pass the same approval and source checks.',
+    action:['Recheck in preview','approval'],
+    events:['Version 1.8.0 was tried.', 'One source stopped reporting.', 'Version 1.7.2 was restored. All 3 sources responded.']
+  },
+  approval: {
+    label:'Approval', source:'ok', tone:'info', policy:'Waiting for approval',
+    title:'Version 1.8.0 is ready for review', detail:'Your approval is required before an update can begin.',
+    review:'In this example, the release, compatibility and source checks passed. Approval covers version 1.8.0 only. Monitoring may pause briefly during the switch.',
+    action:['Approve in preview','updating'], other:['Pause updates','paused']
+  },
+  paused: {
+    label:'Paused', source:'ok', tone:'info', policy:'Paused by owner',
+    title:'Updates are paused', detail:'Monitoring continues on version 1.7.2.',
+    review:'Resume review to consider this update again. The version still needs approval.',
+    action:['Resume review','approval']
+  },
+  updating: {
+    label:'Updating', source:'wait', tone:'info', policy:'Checking recovery',
+    title:'Checking version 1.8.0', detail:'The dashboard and local archive opened. Source checks are next.',
+    review:'Choose a simulated outcome. The previous version is kept for recovery. The update needs fresh responses from all sources.',
+    action:['All checks pass','current'], other:['A source fails','rollback']
+  },
+  current: {
+    label:'Current', source:'ok', tone:'ok', policy:'No update pending',
+    title:'Version 1.8.0 passed its checks', detail:'The dashboard, archive, reports and all 3 sources responded.',
+    review:'The hub is up to date. The successful version is now the recovery point.'
+  },
+  delay: {
+    label:'Delayed', source:'ok', tone:'info', policy:'Waiting for a safe time',
+    title:'The morning report is being saved', detail:'The update will wait until the report is complete.',
+    review:'The sample maintenance window is 10 AM to 2 PM. Check again after the report finishes.',
+    action:['Report finishes','approval'], other:['Pause updates','paused']
+  },
+  gap: {
+    label:'Source gap', source:'lost', tone:'info', policy:'Waiting for coverage',
+    title:'Update postponed', detail:'A source was already missing before the proposed update.',
+    review:'Restore the missing source before considering an update. A dark but responding source can still count as connected.',
+    action:['Source returns','approval']
+  },
+  offline: {
+    label:'Offline', source:'ok', tone:'info', policy:'Waiting for internet',
+    title:'Update service unavailable', detail:'Local monitoring continues. No new version can be verified.',
+    review:'The computer needs a connection to check for a new release. Local data collection is independent.',
+    action:['Connection returns','approval']
+  },
+  stopped: {
+    label:'Stopped', source:'hold', tone:'info', policy:'Blocked by Stop',
+    title:'No update will run', detail:'Version 1.7.2 remains installed.',
+    review:'Respect the local Stop. Neither a new version nor a retry can turn on a camera or restart this session.'
+  },
+  failed: {
+    label:'Failed return', source:'error', tone:'warn', policy:'Manual recovery needed',
+    title:'The previous version could not restart', detail:'Further attempts are blocked. The archive has been left in place.',
+    review:'An authorized operator must inspect the host. Do not start a second writer or restore an older archive over new events.'
+  }
+};
+const glyphs = {
+  ok:'<circle cx="16" cy="16" r="15" fill="currentColor"/><path d="M8.5 16.4l5.1 5L24 10.6" stroke="white"/>',
+  warn:'<path d="M15 4a1.2 1.2 0 0 1 2 0L30 27a1.2 1.2 0 0 1-1 1.7H3A1.2 1.2 0 0 1 2 27Z M16 13v6 M16 23h.01"/>',
+  info:'<circle cx="16" cy="16" r="14"/><path d="M16 15v8M16 9h.01"/>'
+};
+function notice(tone,title,detail) {
+  const box = document.createElement('div');
+  box.className = 'notice';
+  box.dataset.tone = tone;
+  box.innerHTML = '<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round">' + glyphs[tone] + '</svg><div><h2></h2><p></p></div>';
+  box.querySelector('h2').textContent = title;
+  box.querySelector('p').textContent = detail;
+  return box;
+}
+for (const [key,x] of Object.entries(examples)) select.add(new Option(x.label,key));
+let key, events;
+function show(next,reset=false) {
+  key = next;
+  const x = examples[key];
+  if (reset) {
+    events = x.events ? [...x.events] : [x.title];
+    byId('activity').open = false;
+  } else {
+    events = [...events, x.title].slice(-12);
+  }
+  const current = key === 'current';
+  byId('status').replaceChildren(notice(...sources[x.source]),notice(x.tone,x.title,x.detail));
+  byId('running').textContent = ['failed','stopped'].includes(key) ? 'None' : current || key === 'updating' ? offer : old;
+  byId('healthy').textContent = current ? offer : old;
+  byId('offered').textContent = key === 'offline' ? 'Unknown' : current ? 'None' : offer;
+  byId('window').textContent = x.policy + ' · 10 AM – 2 PM';
+  byId('review').textContent = x.action ? 'Review update' : 'View details';
+  byId('log').replaceChildren(...events.map(line => {
+    const item = document.createElement('li');
+    item.textContent = line;
+    return item;
+  }));
+}
+function choice(id,step) {
+  const button = byId(id);
+  button.hidden = !step;
+  button.onclick = null;
+  if (!step) return;
+  button.textContent = step[0];
+  button.onclick = () => { dialog.close(); show(step[1]); };
+}
+byId('activity').ontoggle = e => {
+  byId('disclosure').textContent = e.target.open ? 'Hide activity' : 'Show activity';
+};
+byId('review').onclick = () => {
+  const x = examples[key];
+  byId('reason').textContent = x.review;
+  choice('next',x.action);
+  choice('alternate',x.other);
+  dialog.showModal();
+};
+byId('close').onclick = () => dialog.close();
+byId('reset').onclick = select.onchange = () => show(select.value,true);
+select.value = 'rollback';
+show(select.value,true);
+</script>
+</body>
+</html>

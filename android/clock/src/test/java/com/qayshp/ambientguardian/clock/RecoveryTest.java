@@ -3,6 +3,7 @@ package com.qayshp.ambientguardian.clock;
 import android.Manifest;
 import android.app.Application;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import com.qayshp.ambientguardian.node.CaptureService;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -57,6 +58,58 @@ public class RecoveryTest {
             assertNull(shadowOf(app).getNextStartedService());
             assertFalse(Recovery.prefs(app).contains("live"));
             assertTrue(controller.get().findViewById(R.id.clock_pane).isShown());
+        }
+    }
+
+    private void assertClockOnly(ClockActivity clock) {
+        assertTrue(clock.findViewById(R.id.clock_pane).isShown());
+        assertNull(shadowOf(clock).getLastRequestedPermission());
+        assertNull(shadowOf(app).getNextStartedService());
+    }
+
+    @Test public void cameraRecoveryOffIgnoresLeftoverLiveMarker() {
+        interrupted();
+        Recovery.prefs(app).edit().putBoolean("camera", false).commit();
+        assertTrue(Recovery.prefs(app).contains("live"));
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            assertClockOnly(controller.get());
+            controller.pause().resume();
+            assertClockOnly(controller.get());
+        }
+    }
+
+    @Test public void bothOptionsOnWithoutAnInterruptedSessionLeavesClockOnly() {
+        Recovery.prefs(app).edit().putBoolean("enabled", true).putBoolean("camera", true)
+                .remove("live").commit();
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            assertClockOnly(controller.get());
+            controller.pause().resume();
+            assertClockOnly(controller.get());
+        }
+    }
+
+    @Test @Config(sdk = 33)
+    public void deniedNotificationsConsumeMarkerAndLaterGrantCannotResumeCamera() {
+        interrupted();
+        assertTrue(Recovery.prefs(app).contains("live"));
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
+        assertEquals(PackageManager.PERMISSION_DENIED,
+                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS));
+        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            assertClockOnly(controller.get());
+            assertFalse(Recovery.prefs(app).contains("live"));
+            controller.pause();
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
+            assertEquals(PackageManager.PERMISSION_GRANTED,
+                    app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS));
+            controller.resume();
+            assertClockOnly(controller.get());
         }
     }
 
