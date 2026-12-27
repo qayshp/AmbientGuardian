@@ -31,8 +31,9 @@ Neither file is a published release. The Windows demo cannot replace the private
 ```sh
 python -m tools.build_pull_client ../check-hub.pyz
 python -I -B ../check-hub.pyz
-mkdir ../hub-cache
-python -I -B ../check-hub.pyz --cache ../hub-cache
+cd ..
+mkdir hub-cache
+python -I -B check-hub.pyz --cache hub-cache
 ```
 
 The first check only requests public metadata. The second uses an existing, private, hard-link capable directory outside production. It writes a new ZIP only after checking the current offer twice. Nothing is executed from the download. No Git, login, webhook, private key, device connection, running supervisor, browser or camera is needed. Keep the filename and returned metadata with the test record. The client sends ordinary HTTPS requests for public repository resources to GitHub, which can see the caller's network address and request times.
@@ -46,5 +47,7 @@ The first check only requests public metadata. The second uses an existing, priv
 ## Before activation
 
 The client always reports `authorized: false`. The same GitHub account can change code and workflows. Job names, runner labels, PR association and matching bytes help identify a candidate but cannot establish independent approval, hosted provenance or safe changes. Require an independently authorized manifest, verified dependencies and compatibility, a durable sequence and quarantine, operator Stop and an approved local window. An expired or missing offer must never advance that state. Exercise the [managed host procedure](operator-trials.md#managed-computer) first. Preserve the existing morning rollout independently.
+
+An offline integration test connects a synthetic cached package to [disposable signature verification](../experiments/hub-stage.md), then switches and restores an inert CSS file. Missing approval, changed bytes and expired claims all stop before the handoff. No production signing key or installer is supplied.
 
 Run `python -m unittest discover -s tests -p "test_hub_pull.py" -v` and `python -m unittest discover -s tests -p "test_bundle_archive.py" -v` for offline fixtures. Use the full [contributor checks](../CONTRIBUTING.md#host-baseline) before merging.

@@ -16,7 +16,7 @@ import re
 import sys
 from tempfile import NamedTemporaryFile
 import time
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from experiments import hub_bundle
 
@@ -181,10 +181,14 @@ def fetch(offer):
     return data
 
 
+def filename(offer):
+    return f"guardianhub-{offer.revision}-{offer.sha256}.zip"
+
+
 def cache(offer, folder):
-    """Create one immutable file in a caller-owned local folder. No writer contact."""
+    """Create one content-addressed file in a caller-owned local folder. No writer contact."""
     require(folder.is_dir() and folder.resolve() == folder.absolute(), "cache-path")
-    target = folder / f"guardianhub-{offer.revision}-{offer.sha256}.zip"
+    target = folder / filename(offer)
     if target.exists() or target.is_symlink():
         require(not target.is_symlink() and target.is_file() and target.stat().st_size == offer.size,
                 "cache-conflict")
@@ -209,7 +213,7 @@ def cache(offer, folder):
 
 def inventory_digest(offer, folder):
     """Compare runtime content across CI revisions, independent of commit metadata."""
-    file = folder / f"guardianhub-{offer.revision}-{offer.sha256}.zip"
+    file = folder / filename(offer)
     with file.open("rb") as stream:
         data = stream.read(offer.size + 1)
     require(len(data) == offer.size and sha256(data).hexdigest() == offer.sha256, "cache-conflict")
@@ -229,7 +233,7 @@ def main():
         if args.cache:
             info["inventory_sha256"] = inventory_digest(offer, args.cache)
         print(json.dumps(info))
-    except (Hold, ValueError, TypeError, KeyError, IndexError, OSError, HTTPException, RecursionError) as exc:
+    except (Hold, ValueError, TypeError, KeyError, IndexError, OSError, HTTPException, BadZipFile, RecursionError, OverflowError) as exc:
         print(json.dumps(dict(state="held", reason=str(exc) if isinstance(exc, Hold)
                               else "unavailable-or-invalid", authorized=False)))
         return 1

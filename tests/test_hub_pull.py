@@ -203,3 +203,56 @@ class Portable(unittest.TestCase):
             rev = "c" * 40
             self.assertEqual(identity(SHA, b"one"), identity(rev, b"one"))
             self.assertNotEqual(identity(SHA, b"one"), identity(rev, b"two"))
+
+
+class Handoff(unittest.TestCase):
+    """Exercise the boundary between cache, independent approval and local software.
+
+    All inputs are invented. No downloaded module is imported or executed.
+    """
+    def test_cached_bytes_need_independent_approval_and_can_be_restored(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from experiments import hub_bundle, hub_stage
+        from tools.maintenance_files import Replacement, switch
+        import json
+
+        requirements = b"fixture==1.0"
+        asset = "hub/web/style.css"
+        package = hub_bundle._bundle(SHA, [(hub_stage.REQUIREMENTS, requirements), (asset, b"new")])
+        api = sample()
+        api["actions/runs/5/artifacts?per_page=100"]["artifacts"][0].update(
+            digest="sha256:" + sha256(package).hexdigest(), size_in_bytes=len(package))
+        with (TemporaryDirectory() as scratch,
+              patch.object(client, "api", side_effect=api.__getitem__),
+              patch.object(client, "fetch", return_value=package)):
+            folder = Path(scratch).resolve()
+            offer = client.discover()
+            client.cache(offer, folder)
+            data = (folder / client.filename(offer)).read_bytes()
+            live, previous = folder / "live.css", folder / "backup.css"
+            for path in (live, previous):
+                path.write_bytes(b"old")
+            key = Ed25519PrivateKey.generate()
+            expected = hub_stage.Expected(key.public_key(), "sample/repo", "lab-run", SHA, "lab",
+                                          2, 4, sha256(requirements).hexdigest(),
+                                          frozenset((asset, hub_stage.REQUIREMENTS)))
+            claims = dict(format=1, component=hub_stage.COMPONENT, repository="sample/repo",
+                          workflow="lab-run", revision=offer.revision, channel="lab", protocol=2,
+                          requires_sha256=expected.requires_sha256, size=offer.size, sha256=offer.sha256,
+                          expires=200, sequence=5)
+            statement = json.dumps(claims, sort_keys=True).encode()
+            signature = key.sign(statement)
+            for observed, proof, at in [(data, b"", 100), (data, signature, 200),
+                                        (data + b"changed", signature, 100)]:
+                with self.assertRaises(hub_stage.Rejected):
+                    with hub_stage.stage(expected, at, statement, proof, observed):
+                        self.fail("invalid offer reached handoff")
+            self.assertEqual(live.read_bytes(), b"old")
+            with hub_stage.stage(expected, 100, statement, signature, data) as stage:
+                change = Replacement(live, previous, stage / asset, sha256(b"old").hexdigest(),
+                                     sha256(b"new").hexdigest())
+                switch([change])
+                self.assertEqual(live.read_bytes(), b"new")
+            self.assertFalse(stage.exists())
+            switch([change], restore=True)
+            self.assertEqual(live.read_bytes(), b"old")
