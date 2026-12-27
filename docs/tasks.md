@@ -8,8 +8,8 @@
 
 | Outcome | Next assignment or review | What still needs evidence |
 | --- | --- | --- |
-| Clock recovery · GC-01/06 | Review [permission tests #59](https://github.com/qayshp/AmbientGuardian/pull/59) for [DEV-1 #6](https://github.com/qayshp/AmbientGuardian/issues/6) and [marker tracing #30](https://github.com/qayshp/AmbientGuardian/pull/30) for [SPIKE-2 #12](https://github.com/qayshp/AmbientGuardian/issues/12). Review [supported launch paths #11](https://github.com/qayshp/AmbientGuardian/issues/11) ([PR #63](https://github.com/qayshp/AmbientGuardian/pull/63)). | Under [M0C #4](https://github.com/qayshp/AmbientGuardian/issues/4), distinguish automatic display, advancing time, consent and fresh frames. |
-| Readability · GC-02–05 | Compare [two layouts #40](https://github.com/qayshp/AmbientGuardian/issues/40) ([PR #67](https://github.com/qayshp/AmbientGuardian/pull/67)). Connect [period editing #41](https://github.com/qayshp/AmbientGuardian/issues/41) to the completed [schedule helper #7](https://github.com/qayshp/AmbientGuardian/issues/7). | Verify comfort and distance before selecting a default. |
+| Clock recovery · GC-01/06 | [M0C #4](https://github.com/qayshp/AmbientGuardian/issues/4) remains open after the [combined checks](experiments.md#december-27-2026--clock-recovery-review). Simulate a late frame after Stop and an earlier foreground resume before boot delivery. Verify no unauthorized restart. | The [proposed trial](clock-return.md#smallest-reversible-trial) requires a separate operator decision. Observe display return and advancing time independently of camera delivery. |
+| Readability · GC-02–05 | [#67](https://github.com/qayshp/AmbientGuardian/pull/67) added the [offline comparison](../experiments/clock-comparison.md). Record design feedback under [#40](https://github.com/qayshp/AmbientGuardian/issues/40) before connecting [period editing #41](https://github.com/qayshp/AmbientGuardian/issues/41) to the completed [schedule helper #7](https://github.com/qayshp/AmbientGuardian/issues/7). | Check both layouts from the usual seat in daylight and dim light. No default chosen. |
 | Morning review · AC-01–07 | Review [missing evidence #31](https://github.com/qayshp/AmbientGuardian/pull/31) and [private summaries #32](https://github.com/qayshp/AmbientGuardian/pull/32). Review [passage estimates #42](https://github.com/qayshp/AmbientGuardian/issues/42) ([PR #68](https://github.com/qayshp/AmbientGuardian/pull/68)) and the study of [durable coverage #43](https://github.com/qayshp/AmbientGuardian/issues/43) ([PR #69](https://github.com/qayshp/AmbientGuardian/pull/69)). | Compare [the new automatic rule](coverage.md#overnight-camera-checks) with the independent labels, including weak contrast and interrupted scheduling. Separate observed pairs from possible visits. Require one usable measurement block wholly between sightings for a possible destination. Check for gaps hidden by aggregate counts. Resolve retention and comparability before storing more evidence. |
 | Existing pilot | [Two-room pilot #1](https://github.com/qayshp/AmbientGuardian/issues/1), [activity evidence #2](https://github.com/qayshp/AmbientGuardian/issues/2) and [observer scoring #54](https://github.com/qayshp/AmbientGuardian/issues/54). Review [sign-in examples #29](https://github.com/qayshp/AmbientGuardian/pull/29) for [supervision #19](https://github.com/qayshp/AmbientGuardian/issues/19). | Desktop sign-in and unattended boot are distinct. Keep the current archive isolated. |
 | Capacity · AR-01–03 | Review [the three-source workload #20](https://github.com/qayshp/AmbientGuardian/issues/20) ([PR #70](https://github.com/qayshp/AmbientGuardian/pull/70)) with deterministic fixtures, then compare real candidates. | Only a matched comparison can qualify a host. |
@@ -51,13 +51,7 @@ Give a contributor or coding model one ID, its linked sources and the checks bel
 
 ### DEV-1 · Test clock recovery when capture is disallowed
 
-[Issue #6](https://github.com/qayshp/AmbientGuardian/issues/6) · GC-01, GC-06 · [#4](https://github.com/qayshp/AmbientGuardian/issues/4)
-
-Extend [RecoveryTest.java](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/RecoveryTest.java) only. Read [ClockActivity](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java). Six existing API 28 tests already cover basic retry limits, exit, notification Stop, changed installation, missing CAMERA and one-shot resume.
-
-**Acceptance.** Grant CAMERA throughout. On API 28 test clock recovery with camera recovery off despite a leftover marker, then both enabled without a marker in a separate case. In a method-local @Config(sdk = 33) test deny POST_NOTIFICATIONS and restore it before the second resume. Assert the clock pane is visible, no camera service start or permission prompt occurs on resume, and a second resume stays safe. Confirm a denied permission consumes the attempted marker. Run the clock checks.
-
-**Limits.** Tests only. Report unexpected behavior to #4. No lifecycle fixes, changed permissions on a device or inferred device success.
+Completed [#6](https://github.com/qayshp/AmbientGuardian/issues/6) in [#59](https://github.com/qayshp/AmbientGuardian/pull/59). [RecoveryTest](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/RecoveryTest.java) covers disarmed and missing sessions on API 28 and denied notification permission followed by a grant on API 33. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/7b1b64a2746a55d1abcc9b53ff18c953a0762f14/docs/tasks.md#dev-1--test-clock-recovery-when-capture-is-disallowed)
 
 ### DEV-2 · Evaluate custom day periods without changing the clock UI
 
@@ -79,25 +73,11 @@ Completed in [#10](https://github.com/qayshp/AmbientGuardian/issues/10). The [le
 
 ### SPIKE-1 · Find a supported route back to a visible clock
 
-[Issue #11](https://github.com/qayshp/AmbientGuardian/issues/11) · GC-06 · [#4](https://github.com/qayshp/AmbientGuardian/issues/4)
-
-Review [the trial](experiments.md#december-18-2026--portal-recovery-trial), [Recovery](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/Recovery.java), [manifest](../android/clock/src/main/AndroidManifest.xml) and [startup history](orientation-clock-setup.md). Compare ordinary launch, supported launcher integration and an optional Home role using primary documentation.
-
-**Acceptance.** Return a device-by-interruption table for crash, reboot, wake and displacement with cited restrictions, required privileges, operator actions, rollback and unknowns. Recommend one reversible test or manual fallback. Specify how to observe two unaided minute changes after the launcher settles.
-
-**Limits.** Desk research only. Mark unsupported or untested routes. No launcher changes, special access, extra retries, camera work or promises of automatic recovery.
+Completed the [#11](https://github.com/qayshp/AmbientGuardian/issues/11) desk review in [#63](https://github.com/qayshp/AmbientGuardian/pull/63). The [device comparison](clock-return.md) keeps manual return as the fallback. No Home role or startup change was tested. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/7b1b64a2746a55d1abcc9b53ff18c953a0762f14/docs/tasks.md#spike-1--find-a-supported-route-back-to-a-visible-clock)
 
 ### SPIKE-2 · Trace loss of the live-camera marker separately from display recovery
 
-[Source review and simulated boundaries](camera-recovery.md) record what can clear the marker. The reboot cause remains unresolved. Keep the original acceptance criteria below for review.
-
-[Issue #12](https://github.com/qayshp/AmbientGuardian/issues/12) · GC-06, PV-02 · [#4](https://github.com/qayshp/AmbientGuardian/issues/4)
-
-Trace [CaptureService](../android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java), [ClockActivity](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java) and [Recovery](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/Recovery.java) against the [two physical outcomes](experiments.md#december-18-2026--portal-recovery-trial). Coordinate with DEV-1 without editing its tests.
-
-**Acceptance.** Produce a transition table for arm, publication failure, Home, both Stops, exit, error, destruction, process loss, reboot, permission loss, update, one-shot consumption and retry exhaustion. Separate observed transitions from possible ones. Give a minimal simulation or tracing plan that could distinguish shutdown clearing from other causes and propose the regression for a later fix.
-
-**Limits.** No production edits or live traces. Never convert an opt-in alone into authorization. Preserve default-off, previously live, current permission, explicit Stop and upgrade checks. A teardown path alone does not prove causation.
+Completed the [#12](https://github.com/qayshp/AmbientGuardian/issues/12) investigation in [#30](https://github.com/qayshp/AmbientGuardian/pull/30). [Simulated transitions](camera-recovery.md) separate teardown and failure from display retry exhaustion. The actual reboot sequence remains unknown. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/7b1b64a2746a55d1abcc9b53ff18c953a0762f14/docs/tasks.md#spike-2--trace-loss-of-the-live-camera-marker-separately-from-display-recovery)
 
 ### SPIKE-3 · Determine when a source contributes usable coverage
 
