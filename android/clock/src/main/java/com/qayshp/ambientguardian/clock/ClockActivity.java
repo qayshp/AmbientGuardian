@@ -211,7 +211,7 @@ public final class ClockActivity extends Activity {
     }
 
     private void startCamera() {
-        Intent intent = new Intent(this, CaptureService.class);
+        Intent intent = CaptureService.clockStart(this);
         intent.putExtra(CaptureService.EXTRA_SCENE_EVENTS, true);
         intent.putExtra(CaptureService.EXTRA_PORTAL_WIDE, PortalFraming.isSupportedDevice());
         try {
@@ -226,11 +226,7 @@ public final class ClockActivity extends Activity {
     private void stopCamera() {
         startingUntil = 0;
         preview.hide();
-        stopping = CaptureService.stopActive();
-        if (!stopping) {
-            // A queued Start still needs an ordered service command.
-            startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
-        }
+        stopping = CaptureService.stopFromClock(this);
         refreshNow();
     }
 

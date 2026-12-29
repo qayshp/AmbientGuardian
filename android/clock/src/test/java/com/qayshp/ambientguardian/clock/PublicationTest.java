@@ -202,6 +202,21 @@ public class PublicationTest {
         stopUsingClock();
     }
 
+    @Test public void delayedStartCannotReplaceANewerSession() {
+        Intent cancelled = CaptureService.clockStart(app);
+        Intent newer = CaptureService.clockStart(app);
+        assertTrue(publish(0, 0));
+        armed();
+        assertEquals(CaptureService.START_NOT_STICKY, service.onStartCommand(cancelled, 0, 2));
+        assertFalse(shadowOf(service).isStoppedBySelf());
+        assertEquals(1, CaptureService.previewFrame().sequence);
+        armed();
+        assertTrue(ReflectionHelpers.<Boolean>callStaticMethod(CaptureService.class,
+                "takeClockRequest", from(Intent.class, new Intent(newer))));
+        assertFalse(ReflectionHelpers.<Boolean>callStaticMethod(CaptureService.class,
+                "takeClockRequest", from(Intent.class, newer)));
+    }
+
     @Test public void stalePreferencesAloneCannotReviveAStoppedSession() throws Exception {
         assertTrue(publish(0, 0));
         armed();

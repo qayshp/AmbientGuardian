@@ -61,7 +61,7 @@ public class RecoveryTest {
         }
     }
 
-    @Test public void stopWhileStartIsQueuedStillRequestsAnOrderedStop() {
+    @Test public void stopWhileStartIsQueuedVetoesTheOriginalRequest() {
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
         try (ActivityController<ClockActivity> controller =
                      Robolectric.buildActivity(ClockActivity.class).setup()) {
@@ -74,11 +74,18 @@ public class RecoveryTest {
             assertFalse(CaptureService.isActive());
             assertTrue(clock.findViewById(R.id.camera_stop).isEnabled());
             assertTrue(clock.findViewById(R.id.camera_stop).performClick());
-            Intent stop = shadowOf(app).getNextStartedService();
-            assertNotNull(stop);
-            assertEquals(CaptureService.class.getName(), stop.getComponent().getClassName());
-            assertEquals(CaptureService.ACTION_STOP, stop.getAction());
             assertNull(shadowOf(app).getNextStartedService());
+            // Now deliver only the original Start, after the Stop tap.
+            org.robolectric.android.controller.ServiceController<CaptureService> service =
+                    Robolectric.buildService(CaptureService.class).create();
+            try {
+                assertEquals(CaptureService.START_NOT_STICKY, service.get().onStartCommand(request, 0, 1));
+                assertFalse(CaptureService.isActive());
+                assertTrue(shadowOf(service.get()).isStoppedBySelf());
+                assertNull(CaptureService.previewFrame());
+            } finally {
+                service.destroy();
+            }
             assertFalse(Recovery.prefs(app).contains("live"));
         }
     }
