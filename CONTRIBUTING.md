@@ -18,6 +18,8 @@ python -m unittest discover -s tests -v
 
 Expect no broken requirements and an `OK` test summary. [Host CI](.github/workflows/guardianhub.yml) uses Windows and Ubuntu, Python 3.12 and UTF-8 mode. The requirements file pins direct dependencies. Transitive versions can vary. If pip cannot find a wheel, check the interpreter version and architecture against CI before changing pins. The [NanoDet graph](hub/models/README.md) and [public images](tests/fixtures/README.md) are tracked. The core tests run locally after setup.
 
+Review the skip reasons in verbose output. For parity with the optional viewer tests and timezone data on Windows, use a **disposable test environment** and run `python -m pip install --only-binary=:all: -r hub/requirements.txt -r hub/requirements-notices.txt`, then repeat `python -m pip check` and the suite. Install Node.js for the parser checks. The [historical route integration](tests/fixtures/routes/README.md) is expected to skip on `main`. A Windows account without symbolic link privileges can skip a filesystem check. Report any other omissions. Never change permissions or install test dependencies on a running pilot for these checks.
+
 | Change | Additional check | Look for |
 | --- | --- | --- |
 | Rooms, timeline or viewer | [Browser checks](#browser-checks), [isolated dashboard](#isolated-dashboard) and [scenario table](docs/two-room-pilot.md#rehearse-without-cameras) | Last sighting survives ambiguity, current evidence expires, labels and older pages behave correctly. |
@@ -44,6 +46,8 @@ Open [the demo](http://localhost:8876/) in a separate browser profile, choose th
 ## Browser checks
 
 Start with the [host baseline](#host-baseline). For the optional browser tests use Node.js, Playwright for Node and an installed Chrome browser. From a clean checkout, use a separate package directory outside Git. For example run `npm install --prefix "BROWSER_DIR" --no-save --ignore-scripts --package-lock=false playwright@1.66.1` with an absolute scratch path in place of `BROWSER_DIR`. Set `NODE_PATH` in the same shell to its `node_modules` subdirectory (`$env:NODE_PATH = 'BROWSER_DIR\node_modules'` in PowerShell or `export NODE_PATH='BROWSER_DIR/node_modules'` on POSIX). Verify with `node -p "require('playwright/package.json').version"`. Newer package or browser versions can differ from the [tested combination](docs/experiments.md#december-29-2026--project-continuity).
+
+For the default Chrome runs, start with `AG_GALLERY_WEBKIT` and `AG_BROWSER` unset. In particular, the morning rehearsal can interpret a nonempty `0` as a request for WebKit.
 
 - `python tests/browser/timeline.py` runs Chrome on a new local dashboard with two tabs, a temporary key and archive. Expect 203 events and one still unchanged after reopening. The [fixture](tests/browser/timeline.py) never starts pollers. The first data request must succeed after unlocking. A 401 in WebKit on HTTP loopback is a known limitation. Preserve the secure cookie settings.
 - `python tests/browser/morning.py` exercises [briefings, edits and downloads](hub/README.md#last-7-nights) on invented data. Leave `AG_QA_DIR` unset for ordinary runs. The optional WebKit subset uses Playwright's matching WebKit build with `AG_GALLERY_WEBKIT=1` set in that shell. Install the matching browser with `node "BROWSER_DIR/node_modules/playwright/cli.js" install webkit` if needed. It simulates the viewer and has different access requirements from the local settings editor.

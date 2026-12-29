@@ -42,7 +42,8 @@ def check(root):
             if not history.import_event(event, still if i == 0 else None):
                 raise AssertionError("Fixture import failed")
     before = originals(archive)
-    assert len(before[0]) == 203 and before[1] == [("0" * 24, still)]
+    if len(before[0]) != 203 or before[1] != [("0" * 24, still)]:
+        raise AssertionError("Expected exactly 203 original events and the public fixture still")
 
     # Construct the dashboard without starting any source pollers.
     sources = [(name, "http://127.0.0.1:1/v1/frame", "unused") for name in ("cam", "other")]
@@ -65,14 +66,16 @@ def check(root):
     reopened = Dashboard(sources, settings, True, history_path=archive)
     try:
         state = reopened.snapshot()
-        assert state["room_aliases"] == {"Old room": "Keep room"}
-        assert state["rooms"]["Keep room"] == "Study"
+        if state["room_aliases"] != {"Old room": "Keep room"} or state["rooms"]["Keep room"] != "Study":
+            raise AssertionError("Merged room or display label lost on reopen")
         actual = {s["id"]: (s["label"], s["room"]) for s in state["sources"]}
-        assert actual == {"cam": ("Moved camera", "Elsewhere"),
-                          "other": ("Other camera", "Elsewhere")}
+        expected = {"cam": ("Moved camera", "Elsewhere"), "other": ("Other camera", "Elsewhere")}
+        if actual != expected:
+            raise AssertionError("Camera labels or assignments changed on reopen")
     finally:
         reopened.state.close()
-    assert originals(archive) == before
+    if originals(archive) != before:
+        raise AssertionError("Original events or still bytes changed")
     print("Timeline passed. Settings survived reopen, 203 events and one public still unchanged.")
 
 

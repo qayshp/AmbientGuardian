@@ -99,7 +99,7 @@ async function run() {
   const port = Number(process.argv[2]);
   assert(Number.isInteger(port) && port > 0 && port <= 65535);
   const key = fs.readFileSync(0, "utf8");
-  const browser = process.env.AG_GALLERY_WEBKIT
+  const browser = process.env.AG_GALLERY_WEBKIT === "1"
     ? await webkit.launch()
     : await chromium.launch({channel: process.env.AG_BROWSER || "chrome"});
   try {
