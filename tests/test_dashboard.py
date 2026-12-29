@@ -63,6 +63,23 @@ class DashboardTests(unittest.TestCase):
         return {"sources": [{"id": key, "label": key.capitalize()+" camera", "room": room, "enabled": True}
                             for key, room in (("left", "West room"), ("right", "East room"))]}
 
+    def test_stage_totals_require_explicit_direct_operator_read(self):
+        opt_in = {"X-Guardian-Check-Timings": "1"}
+        self.assertEqual(self.request("GET", "/api/state", headers=opt_in)[0], 401)
+        for headers, expected in (({}, False), ({"X-Guardian-Check-Timings": "0"}, False), (opt_in, True)):
+            code, reply, body = self.request("GET", "/api/state", token=self.token, headers=headers)
+            self.assertEqual(code, 200)
+            self.assertEqual(reply["Cache-Control"], "no-store")
+            self.assertEqual("stage_us" in json.loads(body)["source_health"]["left"], expected)
+        origin = "http://127.0.0.1:" + str(self.server.server_port)
+        browser = {"Origin": origin, "X-Guardian-Browser": "a" * 64}
+        code, reply, _ = self.request("POST", "/api/session", headers=browser, token=self.token, data={})
+        self.assertEqual(code, 200)
+        browser["Cookie"] = reply["Set-Cookie"].split(";")[0]
+        code, _, body = self.request("GET", "/api/state", headers={**browser, **opt_in})
+        self.assertEqual(code, 200)
+        self.assertNotIn("stage_us", json.loads(body)["source_health"]["left"])
+
     def test_morning_photo_index_requires_an_explicit_gateway_grant(self):
         path = "/api/mornings/2030-05-03/context"
         with patch.object(self.dashboard, "morning_context", return_value={"week": {}}) as context:

@@ -66,7 +66,10 @@ def check():
             start = time.monotonic()
             client = http.client.HTTPConnection(*server.server_address, timeout=3.)
             try:
-                client.request("GET", path, headers={"Authorization": "Bearer " + key})
+                headers = {"Authorization": "Bearer " + key}
+                if path == "/api/state":
+                    headers["X-Guardian-Check-Timings"] = "1"
+                client.request("GET", path, headers=headers)
                 response = client.getresponse()
                 assert response.status == 200
                 data = response.read()
@@ -98,7 +101,13 @@ def check():
         print("seconds", round(time.monotonic()-start, 2), "reads", len(timings),
               "read-p95-ms", sorted(timings)[int(.95*len(timings))], "bytes", db.stat().st_size,
               "events", len(timeline), "images", sum(bool(e["has_image"]) for e in timeline))
-        print("By enabled source, first read as baseline", window.summary(), flush=True)
+        summary = window.summary()
+        print("By enabled source, first read as baseline", summary, flush=True)
+        for sample in summary:
+            measured = sample["stage_mean_ms"]["fixture-production"]
+            assert measured["usable"]["count"] == sample["person_usable"]
+            assert sum(row["count"] for row in measured.values()) <= sample["slots"]
+        assert summary[2]["stage_mean_ms"]["fixture-production"]["low_contrast"]["count"] >= 21
         for name in "abc":
             print(name, totals[name], status[name]["recoveries"], status[name].get("losses"),
                   status[name].get("low_contrast_scene"), flush=True)

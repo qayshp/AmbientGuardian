@@ -268,9 +268,9 @@ class Dashboard:
                              sort_keys=True, ensure_ascii=True).encode()
         return hashlib.sha256(encoded).hexdigest()
 
-    def snapshot(self):
+    def snapshot(self, *, timings=False):
         with self.lock:
-            return {**self.state.snapshot(), "rooms": dict(self.rooms), "demo": self.demo,
+            return {**self.state.snapshot(timings=timings), "rooms": dict(self.rooms), "demo": self.demo,
                     "morning_reports": self.reports.status() if self.reports else None,
                     "room_aliases": dict(self.room_aliases),
                     "settings_version": self.version}
@@ -712,7 +712,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == "/api/session":
             self.session_status()
         elif self.path == "/api/state":
-            state = self.server.dashboard.snapshot()
+            # Only a direct, authenticated operator request opts in. The
+            # private viewer never relays incoming headers to the hub.
+            timings = self.bearer and self.headers.get_all("X-Guardian-Check-Timings") == ["1"]
+            state = self.server.dashboard.snapshot(timings=timings)
             state["still_review"] = self.server.stills.enabled
             state["nightly_numbers"] = self.server.dashboard.numbers_enabled
             if state["nightly_numbers"]:

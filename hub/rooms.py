@@ -13,11 +13,13 @@ from .night_checks import NightChecks
 
 MAX_AGE_S = 2.0
 GAP_CHECKS = 3
+TIME_BASES = ("sensor-realtime", "image-delivery", "fixture-production")
+TIMED_OUTCOMES = ("usable", "low_contrast", "arrival", "processing", "publication", "repeat")
 
 
 @dataclass
 class SourceHealth:
-    """Session-only runs of checks without either usable signal. Never infer power state."""
+    """Session-only counters and gaps. Never infer power state."""
     last_reply: float | None = None
     last_recovery: float | None = None
     previous_gap: int = 0
@@ -28,6 +30,33 @@ class SourceHealth:
     retry_at: float | None = None
     losses: dict[str, int] = field(default_factory=dict)
     low_contrast_scene: int = 0
+    stage_us: dict = field(default_factory=dict)
+
+    def measure(self, reading, row, age_ms, delay_s):
+        """Accumulate only settled, comparable timings. Never keep individual rows."""
+        kind = "usable" if reading.status in ("positive", "negative") else reading.cause
+        basis = row.get("time_basis")
+        times = row.get("timings_ms")
+        if kind not in TIMED_OUTCOMES or basis not in TIME_BASES or not isinstance(times, dict):
+            return
+        request, elapsed = times.get("request"), times.get("processing")
+        # Core's processing clock starts before the request. Round the
+        # cumulative boundaries once, then subtract to keep the sum additive.
+        # The protocol accepts up to 18 decimal digits. Ignore invalid or
+        # incomplete measurements without affecting the classification.
+        if (not all(type(t) in (float, int) and 0 <= t < 10**18 for t in (request, elapsed, age_ms, delay_s))
+                or not request <= elapsed <= age_ms):
+            return
+        sent, done, age = (round(t * 1000) for t in (request, elapsed, age_ms))
+        buckets = self.stage_us.setdefault(basis, {})
+        if kind not in buckets:
+            buckets[kind] = dict(count=0, source_age=0, request=0, after_receipt=0, publication=0)
+        sums = buckets[kind]
+        sums["count"] += 1
+        sums["source_age"] += age - done
+        sums["request"] += sent
+        sums["after_receipt"] += done - sent
+        sums["publication"] += round(delay_s * 1_000_000)
 
     def missing(self, cause, *, deferred=False, retry_at=None):
         cause = "retry" if deferred else cause
@@ -47,14 +76,18 @@ class SourceHealth:
         self.consecutive = 0
         self.retry_at = None
 
-    def snapshot(self, now):
+    def snapshot(self, now, *, timings=False):
         def age(when):
             return None if when is None else max(0., now - when)
-        return dict(last_reply_s=age(self.last_reply), last_recovery_s=age(self.last_recovery),
-                    last_gap_checks=self.previous_gap, consecutive=self.consecutive,
-                    gap=self.consecutive >= GAP_CHECKS, longest=self.longest, recoveries=self.recoveries,
-                    backoff=self.backoff, retry_in_s=None if self.retry_at is None else max(0., self.retry_at - now),
-                    losses=self.losses.copy(), low_contrast_scene=self.low_contrast_scene)
+        result = dict(last_reply_s=age(self.last_reply), last_recovery_s=age(self.last_recovery),
+                      last_gap_checks=self.previous_gap, consecutive=self.consecutive,
+                      gap=self.consecutive >= GAP_CHECKS, longest=self.longest, recoveries=self.recoveries,
+                      backoff=self.backoff, retry_in_s=None if self.retry_at is None else max(0., self.retry_at - now),
+                      losses=self.losses.copy(), low_contrast_scene=self.low_contrast_scene)
+        if timings:
+            result["stage_us"] = {basis: {k: v.copy() for k, v in buckets.items()}
+                                  for basis, buckets in self.stage_us.items()}
+        return result
 
 
 @dataclass
@@ -158,7 +191,7 @@ def _classify(row, now, cursor):
             return unhealthy()
         return unknown("Frame freshness unconfirmed")
     basis = row.get("time_basis")
-    if basis not in ("sensor-realtime", "image-delivery", "fixture-production") or age is None:
+    if basis not in TIME_BASES or age is None:
         return unknown("Frame timing unverified")
     session = row.get("session")
     seq, capture = row.get("sequence"), row.get("capture_elapsed_ms")
@@ -342,6 +375,8 @@ class RoomState:
                 self._health[source_id].received(now, low_contrast=reading.cause == "low_contrast")
             else:
                 self._health[source_id].missing(reading.cause, deferred=deferred, retry_at=retry_at)
+            if sampled_at is not None:
+                self._health[source_id].measure(reading, row, age, now - sampled_at)
             if trusted:
                 self._timeline.observe(source_id, setting, row, reading.status, now, wall, jpeg)
             self._settle_reading(source_id, reading, now, wall)
@@ -399,7 +434,7 @@ class RoomState:
         with self._lock:
             self._timeline.attach(key, reference, jpeg, time.monotonic() if now is None else now)
 
-    def snapshot(self, now=None, wall=None):
+    def snapshot(self, now=None, wall=None, *, timings=False):
         """A read never changes last_seen. Its age is time since the hub observed it."""
         with self._lock:
             now = time.monotonic() if now is None else now
@@ -435,7 +470,7 @@ class RoomState:
             return dict(current=dict(room=current, reason=reason), last_seen=seen, sources=sources,
                         **({"night_slots": {key: len(points) for key, points in self._night.points.items()}}
                            if self._night else {}),
-                        source_health={key: value.snapshot(now) for key, value in self._health.items()
+                        source_health={key: value.snapshot(now, timings=timings) for key, value in self._health.items()
                                        if self._settings[key]["enabled"]},
                         sample_checks={key: vars(value).copy() for key, value in self._checks.items()
                                        if self._settings[key]["enabled"]},

@@ -52,6 +52,8 @@ The demo moves a colored rectangle across the public Chelsea cat photograph and 
 
 ### Sample quality
 
+For a slow source, compare [usable checks and current results](../docs/coverage.md#usable-checks-and-current-readings) before changing settings. The optional [timing breakdown](../docs/coverage.md#where-a-frame-spends-its-two-seconds) measures stages on the local hub without another camera request.
+
 **Room overview** flags a [sample gap](../docs/coverage.md#source-interruptions) after three consecutive checks with neither a usable person result nor a valid scene reply. The device row shows the last usable reply and retry delay when known. For one minute after the first usable reply, it shows the previous gap length. Expand **Sample quality since startup** to see the longest run, skipped retries and how many gaps have ended. A scene-only recovery can leave person evidence unknown. Leave an unavailable device in the roster.
 
 In **Room overview** expand **Sample quality since startup**. Each enabled device has separate counts for settled checks, usable person results, valid motion and light replies and missed deadlines. Low contrast can make person detection unusable while a scene reply is valid. A usable negative counts as a person result. A retry can consume a check without returning either result.

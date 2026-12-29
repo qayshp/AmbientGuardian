@@ -51,6 +51,21 @@ For an approved comparison, feed snapshots to `window.observe(state)` from one v
 
 Run `python -m unittest discover -s tests -p test_feed_freshness.py -v`. On December 29, 2026, with the application at `11a0aa5` on Windows ARM64, the public rehearsal returned 45 usable results on A. Of 172 state reads, 163 were current, eight had expired and one preceded a result. The median upper age at publication was 91 ms. Use the same readings and cadence when comparing candidates. The [pilot](experiments.md#december-29-2026--viewer-rollout-and-feed-checks) has different source and transport costs. The next [timing comparison #112](https://github.com/qayshp/AmbientGuardian/issues/112) must separate source age, request, processing and publication before tuning.
 
+### Where a frame spends its two seconds
+
+For [#112](https://github.com/qayshp/AmbientGuardian/issues/112), run `python -m unittest discover -s tests -p test_check_timing.py -v` and the [three-source exercise](#three-local-feeds-under-load). The exercise returns **mean milliseconds** per timed reply alongside the age percentiles. Compare the same time basis and outcome. Means of complete replies cannot explain an attempt that never returned.
+
+| Stage | What it measures |
+| --- | --- |
+| `source_age` | Age reported by the node. Image delivery can be later than sensor capture. |
+| `request` | Start of the sample through receipt of the complete reply, including work on the node and the route. This cannot isolate Wi-Fi time. |
+| `after_receipt` | The processing timer less the request. This includes validation and any detector work. |
+| `publication` | Sample return through route recheck and entry into room state. It excludes subsequent writes and browser delivery. |
+
+The sum estimates the conservative age at publication. The request can overlap the node's reported age. Keep the full bound. The [controlled test](../tests/test_check_timing.py) moves 800 ms among stages and checks that the four parts still total 1,800 ms. Split usable results, low contrast, repeats and expiry at arrival, during processing or before publication. Keep unavailable routes, deadlines, busy slots and retries in the [loss counts](#source-interruptions). An incomplete timer contributes no duration.
+
+For an approved run, the **direct local operator** can add `X-Guardian-Check-Timings: 1` to existing bearer-authenticated `GET /api/state` reads. Default reads, cookie sessions and the private gateway omit the breakdown. `source_health[id].stage_us` contains counts and integer microsecond sums per time basis and outcome in memory. Older hubs omit this field. Never log the response. [FreshnessWindow](../experiments/feed_freshness.py) subtracts the first snapshot from the last, including checks between reads. Discard a run across a restart or settings change. Preserve cadence, age limits, pairing, image settings and workload across comparisons.
+
 ### Three local feeds under load
 
 For an optional 90-second exercise run `python -m experiments.check_loss` from the repository root. The [manual check](../experiments/check_loss.py) runs the real dashboard scheduler and NanoDet with three request-driven loopback publishers, a temporary database, authenticated state and timeline reads, [public walk and cat photos](../tests/fixtures/README.md) and synthetic flat frames. Each round is two seconds. A 3.25-second delay and two later HTTP 503 replies affect only B. Each source must settle 45 checks, both peers must keep delivering and the last replies must be current. Timing assertions are deliberately outside CI.
