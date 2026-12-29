@@ -52,6 +52,8 @@ The demo moves a colored rectangle across the public Chelsea cat photograph and 
 
 ### Sample quality
 
+**Waiting for the next camera check** means a previously usable result expired. A working camera can show this between replies. **Current location unknown** stays in place if conflicting detections expire one at a time. Only a new unambiguous hub result can name a current room. **Last seen** keeps its original time.
+
 For a slow source, compare [usable checks and current results](../docs/coverage.md#usable-checks-and-current-readings) before changing settings. The optional [timing breakdown](../docs/coverage.md#where-a-frame-spends-its-two-seconds) measures stages on the local hub without another camera request.
 
 **Room overview** flags a [sample gap](../docs/coverage.md#source-interruptions) after three consecutive checks with neither a usable person result nor a valid scene reply. The device row shows the last usable reply and retry delay when known. For one minute after the first usable reply, it shows the previous gap length. Expand **Sample quality since startup** to see the longest run, skipped retries and how many gaps have ended. A scene-only recovery can leave person evidence unknown. Leave an unavailable device in the roster.
