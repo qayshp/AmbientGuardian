@@ -2,6 +2,13 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Recovered host rehearsals
+
+Two early checks were tied to an operator workspace. The portable versions on `8332323` plus this change use fresh, disposable inputs. No production setting or process changed.
+
+- [Archive copy](../tests/test_archive_copy.py) passed three cases on Windows ARM64 with Python 3.12.10. Two committed events and a public still were in the write-ahead log. A deliberately incomplete base-file copy passed SQLite integrity checks with zero events. The SQLite backup matched both events, settings and the still. An equal-length byte substitution was detected. The read-only check rejected roster and consent mismatches without purging anything. [Reproduction and limits](deployment-proposal.md#moving-history-without-losing-events)
+- [Display timing](../experiments/source-schedule.md#when-a-displayed-reading-expires) reproduced expired readings with three responsive local publishers. The sample count describes what the dashboard can display, independently of delivery count. Preserve the two-second freshness limit and measure before attributing a gap to the network.
+
 ## December 29, 2026 · Project continuity
 
 **Repository reconciliation.** At the start of the audit the advertised heads and local branches differed from `main` by three tips and 11 commits. [#134](https://github.com/qayshp/AmbientGuardian/pull/134) preserved their ancestry. The [held work](handoff.md#history-only-integrations) stays excluded. Immediately after that merge all local branches, fetched branches and tags were reachable from `ad83cdb`. An older rehearsal checkout contained staged copies of files already in the tree or earlier history. It was left intact. The [experiment guide](../experiments/README.md) connects the portable work to its evidence. Private operating scripts, raw traces, third-party clones, environment files and generated outputs remain outside the source tree.
