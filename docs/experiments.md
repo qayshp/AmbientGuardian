@@ -2,6 +2,22 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Passage motion comparison
+
+**Offline experiment [#118](https://github.com/qayshp/AmbientGuardian/issues/118).** From the repository root run `python -m experiments.passage_motion` and `python -m unittest discover -s tests -p test_passage_motion.py -v`. The [32 invented scripts](../experiments/passage_motion.py) label 14 out-and-back movements independently of the reported signals. Match both start times, using the first detection if motion is missing. Extra and missed suggestions are counted separately. These deliberately conflicting scripts cannot measure household accuracy.
+
+| Review rule | Found | Missed | Extra | Duplicates |
+| --- | ---: | ---: | ---: | ---: |
+| [Combined motion and sightings](../hub/outings.py) at [9cacafe](https://github.com/qayshp/AmbientGuardian/commit/9cacafe490554ba4f780ad093ca0aa3190d5ee62) | 12 | 2 | 5 | 0 |
+| Time motion alone, require a person detection near both bursts | 12 | 2 | 1 | 0 |
+| Also accept repeated detections on one side and repeated motion on the other | 13 | 1 | 2 | 0 |
+
+A detection in the pause could split or join bursts in the combined rule. The two-sided rule recovered both such examples but missed a return with no motion record and another with no person detection on one side. Two unrelated people still produced an indistinguishable pair. The looser rule also accepted a repeated background detection. Preserve those weaker observations for inspection.
+
+Holding the two-sided rule fixed, splitting bursts at 105 seconds added a hesitation, while three minutes missed a short return. Separating periods at ten minutes split a longer return. Fifteen minutes merged adjacent outings and joined unrelated signals. Keep two and twelve minutes provisional. Use a single rule across nights. The [tests](../tests/test_passage_motion.py) also cover camera changes, missing checks, photo expiry, boundaries, conflicting evidence and the one-second change in eligibility in #118. The saved route rule correctly withheld a destination without independent samples. Keep that rule unchanged.
+
+**Next step [#119](https://github.com/qayshp/AmbientGuardian/issues/119).** Show these distinctions in the on-demand briefing with timed evidence. Do not feed the alternate grouping into saved decisions or correction keys.
+
 ## December 29, 2026 · Frame timing checks
 
 The [first comparison](https://github.com/qayshp/AmbientGuardian/pull/113) showed why even a feed with no missed checks can have expired results. The [four-stage breakdown](https://github.com/qayshp/AmbientGuardian/pull/114) measures the age already spent by publication. It uses the same polls, pairing checks and two-second upper bound. It cannot measure the total duration of coverage.
