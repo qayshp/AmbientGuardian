@@ -58,3 +58,30 @@ The process CPU figure uses one logical core as 100% and includes the fixtures a
 ## Next comparison
 
 [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) alternates at most two inputs. Match all three publication clocks, deadlines, outages, model, images, viewer reads and writes before comparing the Portal with a computer. Report unmatched settings under the [capacity experiment](../docs/deployment-proposal.md#capacity-experiment). Verify clock visibility, heat, power and restart recovery separately in an approved physical trial. No host qualifies for M6 from these results.
+
+## Tablet encoding intervals
+
+The [ordinary Android callback](../android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java) can encode the first available image at least 1,000 ms after the previous start. A scene event can advance that deadline. Wide and hybrid modes follow separate rules. [#116](https://github.com/qayshp/AmbientGuardian/issues/116) asks whether the extra work of a shorter interval improves results with the same two-second polls.
+
+As a first check, run this standard Python example. Each starting alignment is held through its complete repeating cycle. The output gives callbacks per second, minimum ms, actual interval in ms, encodes per second, polls per cycle and the minimum, mean and maximum cycle-average age across starting alignments in ms.
+
+```python
+from math import ceil, gcd
+from statistics import mean
+
+# Tick in thousandths of a frame. Poll every two seconds. Each phase
+# is a different starting alignment. No events, losses, jitter or encode time.
+for fps in (10, 15, 30):
+    for minimum_ms in (1000, 750, 500):
+        frames = ceil(fps * minimum_ms / 1000)
+        step, poll = 1000 * frames, 2000 * fps
+        cycle = step // gcd(step, poll)
+        ages = [mean((phase + n * poll) % step for n in range(cycle)) / fps
+                for phase in range(step)]
+        print(fps, minimum_ms, round(step / fps, 2), round(fps / frames, 2), cycle,
+              [round(stat(ages), 1) for stat in (min, mean, max)])
+```
+
+On December 29, 2026, against the policy in `124c432`, the 15 callbacks/s example gave mean ages of 500, 400 and about 267 ms with 1, 1.25 and 1.875 encodes/s respectively. At 10 callbacks/s a reader starting 100 ms after the first encode always sees 100 ms with either a 1,000 or 500 ms minimum. Halving that minimum doubles the number of encodes in this case with no age improvement.
+
+These figures use equally weighted alignments and instantaneous encoding. They predict neither device costs nor usable replies. Next compare identical callback and request delays across candidates, including busy, restart, Stop and event cases. Keep both the poll interval and the age limit fixed. Separate [check and read outcomes](../docs/coverage.md#where-a-frame-spends-its-two-seconds) and report bytes independently of encode count.
