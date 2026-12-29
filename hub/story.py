@@ -170,7 +170,7 @@ def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
         # the saved estimate. The dated context supplies observational detail.
         visits = [] if replay else outings.periods(rows, keys[1], midnight, end, checks)
         if visits:
-            summary += " " + outings.account(visits, labels[1])
+            summary += " " + outings.account(visits, labels[1], clock)
         edges = {pair for visit in visits if (pair := visit.sightings())}
         for item in assess(rows, keys, labels, None if replay else checks, series, clock, paired_edges=edges):
             trips.append(dict(start=clock(item["first"]), end=clock(item["last"]),

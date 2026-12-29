@@ -280,7 +280,7 @@ class Dashboard:
             report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
 
-    def morning_context(self, key, change=None):
+    def morning_context(self, key, change=None, *, include_stills=True):
         """Bind the comparison and any correction to a verified, unexpired download."""
         if change is not None:
             validate_correction(change)
@@ -312,7 +312,7 @@ class Dashboard:
             return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
 
         result = comparison(date.fromisoformat(key), read, saved, layout,
-                            available=self.state.available_images if change is None else None)
+                            available=self.state.available_images if include_stills and change is None else None)
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
         self.reports.corrections(result, int(time.time() * 1000), change)
         return result
@@ -616,7 +616,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.json_reply(200, self.server.dashboard.snapshot())
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
             try:
-                result = self.server.dashboard.morning_context(match[1])
+                # An older gateway cannot confirm the peer's image grant.
+                # A local paired browser already has access to timeline stills.
+                index = not self.bearer or self.headers.get_all("X-Guardian-Still-Index", []) == ["1"]
+                result = self.server.dashboard.morning_context(match[1], include_stills=index)
             except (ValueError, WindowTooLarge, sqlite3.Error, OSError):
                 result = None
             if result is None:

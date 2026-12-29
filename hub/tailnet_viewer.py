@@ -175,6 +175,8 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None):
             raise ValueError("Invalid viewer configuration")
         # No incoming request headers, cookies, redirects or methods are relayed.
         headers = {"Authorization": "Bearer " + token}
+        if images and correction is None and target.endswith("/context"):
+            headers["X-Guardian-Still-Index"] = "1"
         if correction is None:
             upstream.request("GET", target, headers=headers)
         else:

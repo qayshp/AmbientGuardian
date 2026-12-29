@@ -25,6 +25,8 @@ git branch -a --no-merged origin/main
 
 A fetch updates references without replacing work. Review divergence and uncommitted files before switching branches. Offline, state the last local SHA and mark remote status unknown.
 
+**Passage briefing · December 28, 2026.** Follow [#81](https://github.com/qayshp/AmbientGuardian/issues/81) for source and check status. Start at [the caregiver view](../hub/README.md#passage-and-room-evidence) and [measurement rules](coverage.md#overnight-camera-checks). Read [outings](../hub/outings.py) for grouping, [route review](../hub/route_review.py) for the new-report decision, and [week](../hub/week.py) for the optional dated comparison. Run `python -m unittest discover -s tests -p test_outings.py -v` and [browser verification](../hub/README.md#last-7-nights). Before rollout, confirm a non-image viewer receives no references, a stale photo cannot reappear, and an earlier download remains byte-identical. No pilot change is implied. A new measured night and caregiver review on a phone still need separate field verification.
+
 Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. Recheck before assuming a task is available. See the [pilot and source status](roadmap.md#pilot-and-source-status) and [current assignments](tasks.md) for work under review. DEV-2 delivered the custom day-period evaluator. The editor and display integration remain open.
 
 ## Current implementation and chosen direction

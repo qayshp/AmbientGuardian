@@ -619,8 +619,85 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
-let morningRequest = 0, linkedMorning = null;
+let morningRequest = 0, linkedMorning = null, closeGallery = null;
+
+// Fetch only the requested photo, through the same grant as the timeline.
+// Closing, backgrounding or stepping through the gallery invalidates late replies.
+function openGallery(photos, current) {
+  if (!current() || document.hidden || !photos.length) return;
+  closeGallery?.();
+  const box = element("dialog", "", "review-gallery");
+  box.setAttribute("aria-label", "Retained event photos");
+  const close = element("button", "Close");
+  const count = element("strong");
+  const heading = element("div", "", "section-title");
+  heading.append(count, close);
+  const caption = element("p");
+  caption.setAttribute("aria-live", "polite");
+  const status = element("p", "", "sub");
+  status.setAttribute("role", "status");
+  const image = element("img");
+  const actions = element("div", "", "review-actions");
+  const prev = element("button", "Previous"), next = element("button", "Next");
+  actions.append(prev, next);
+  actions.hidden = photos.length === 1;
+  box.append(heading, caption, image, status, actions);
+  let index = 0, version = 0, url = null;
+  function clear() {
+    ++version;
+    image.hidden = true;
+    image.removeAttribute("src");
+    image.alt = "";
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+  }
+  function dismiss() {
+    if (closeGallery !== dismiss) return;
+    closeGallery = null;
+    clear();
+    box.close();
+    box.remove();
+  }
+  async function display(i) {
+    clear();
+    index = i;
+    const photo = photos[i], ticket = version;
+    const active = () => ticket === version && box.open && current() && !document.hidden;
+    count.textContent = "Photo " + (index + 1) + " of " + photos.length;
+    caption.textContent = [photo.time, photo.room, eventName(photo)].join(" · ");
+    prev.disabled = i === 0;
+    next.disabled = i === photos.length - 1;
+    status.textContent = "Loading photo…";
+    try {
+      const blob = await request("/api/events/" + photo.id + "/image", "GET", undefined, true);
+      if (!active()) return;
+      if (blob.type !== "image/jpeg") throw new Error();
+      image.src = url = URL.createObjectURL(blob);
+      await image.decode();
+      if (!active()) return;
+      image.alt = "Event still · " + caption.textContent;
+      image.hidden = false;
+      status.textContent = "Hub time · Selected stills, not continuous footage.";
+    } catch (error) {
+      if (!active()) return;
+      clear();
+      if ([401, 403].includes(error.status)) { reset(); return; }
+      status.textContent = "Photo unavailable. It may have expired. The event is still in the report.";
+    }
+  }
+  closeGallery = dismiss;
+  close.onclick = dismiss;
+  box.onclose = dismiss;
+  box.oncancel = dismiss;
+  prev.onclick = () => display(index - 1);
+  next.onclick = () => display(index + 1);
+  document.body.append(box);
+  box.showModal();
+  display(0);
+}
+
 function closeMorning() {
+  closeGallery?.();
   ++morningRequest;
   el("morning-briefing").replaceChildren();
   el("morning-briefing").hidden = true;
@@ -699,6 +776,10 @@ async function readMorning(copy, date) {
       if (!saved.story && extra.story?.replay === true) saved.story = extra.story;
       if (typeof extra.morning === "string") saved.morning = extra.morning;
       if (extra.week?.end === date) saved.week = extra.week;
+      if (saved.week && extra.passageActivity) {
+        saved.passageActivity = extra.passageActivity;
+        saved.stills = extra.stills;
+      }
     }
   } catch (error) {
     if ([401, 403].includes(error.status)) throw error;
@@ -745,7 +826,8 @@ async function openMorning(preview) {
       }
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
-        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null));
+        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null,
+          photos => openGallery(photos, current)));
       } catch {
         brief.replaceChildren();
       }
@@ -926,7 +1008,7 @@ async function poll(id) {
     }
     if (settingsChanged || archiveRecovered) {
       if (!el("overnight").hidden) loadNight();
-      if (settingsChanged) closePreview();
+      if (settingsChanged) { closePreview(); closeGallery?.(); }
       if (!el("settings").hidden) {
         for (const checkbox of el("editor").querySelectorAll('input[name="event_images"]')) {
           checkbox.parentElement.lastChild.textContent = stillsCaption();
@@ -1126,6 +1208,7 @@ window.addEventListener("pagehide", reset);
 window.addEventListener("pageshow", restoreSession);
 window.addEventListener("online", () => { if (pendingLock || !latest) restoreSession(); });
 document.addEventListener("visibilitychange", () => {
+  if (document.hidden) closeGallery?.();
   if (tailnetViewer) {
     if (document.hidden) reset();
     else restoreSession();

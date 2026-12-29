@@ -86,6 +86,7 @@ class StoryTests(unittest.TestCase):
         self.assertNotIn(photos[0]["id"].encode(), saved)
         self.assertNotIn("Private name", json.dumps(result))
         self.assertNotIn(photos[0]["id"], json.dumps(result["week"]))
+        self.assertNotIn("stills", self.dash.morning_context(str(self.day), include_stills=False))
         allow(False)
         self.assertNotIn("stills", read())
         self.assertEqual(self.dash.reports.download(str(self.day)), saved)

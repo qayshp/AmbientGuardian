@@ -30,14 +30,14 @@ class Period:
     def end(self):
         return self.bursts[-1][-1][0]
 
-    def sightings(self):
-        """Inner person timestamps, only for independently supported endpoints."""
+    def sightings(self, *, require_motion=True):
+        """Inner person timestamps. Only supported endpoints qualify for route assessment."""
         if not self.pair:
             return None
         sides = []
         for burst in self.pair:
             people = [t for t, e in burst if e["type"] == PERSON]
-            if not people or not any(e["type"] in MOTION for _, e in burst):
+            if not people or (require_motion and not any(e["type"] in MOTION for _, e in burst)):
                 return None
             sides.append(people)
         return sides[0][-1], sides[1][0]
@@ -91,16 +91,27 @@ def periods(rows, passage, midnight, end, checks):
     return result
 
 
-def account(groups, room):
+def account(groups, room, clock):
+    """Describe the largest separation between paired patterns, without inferring sleep."""
     if not groups:
         return ""
-    n = len(groups)
-    pairs = sum(g.pair is not None for g in groups)
-    label = "period" if n == 1 else "periods"
-    detail = (f"{pairs} showed two short bursts consistent with a possible outing." if pairs else
-              "There was no clear pair of short bursts.")
-    return (f"{room} recorded {n} activity {label} starting between midnight and 7 AM. "
-            f"{detail} These patterns cannot confirm waking or a destination.")
+    pairs = [(g.start, g.pair[-1][-1][0]) for g in groups if g.pair]
+    if not pairs:
+        return f"{room} recorded activity after midnight, but no clear pair of short bursts stood out."
+
+    def describe(part):
+        a, b = clock(part[0][0]), clock(part[-1][1])
+        if len(part) == 1:
+            return f"one pair of activity bursts from {a} to {b}"
+        return f"{len(part)} pairs of activity bursts between {a} and {b}"
+
+    # Split the sentence only. Never pick a different threshold per night.
+    gap, i = max(((right[0]-left[1], i) for i, (left, right) in enumerate(pairwise(pairs), 1)),
+                 default=(0, 0))
+    detail = describe(pairs)
+    if gap >= 60*MINUTE:
+        detail = describe(pairs[:i]) + " and " + describe(pairs[i:])
+    return f"After midnight, {room} recorded {detail}."
 
 
 def _examples(items, limit=3):
@@ -161,24 +172,31 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=()):
         hits = timed[bisect_left(times, first):bisect_right(times, last)]
         across = [(t, e) for t, e in hits if e["room_id"] == other and e["type"] == PERSON]
         movements = [(t, e) for t, e in hits if e["room_id"] == other and e["type"] in MOTION]
-        edges = group.sightings()
+        edges = group.sightings(require_motion=False)
         overlap = [x for x in across if edges and edges[0] <= x[0] <= edges[1]]
+        near = []
+        if group.pair and not across:
+            near = [(t, e) for t, e in timed[bisect_left(times, first-90_000):bisect_right(times, last+90_000)]
+                    if e["room_id"] == other and e["type"] == PERSON]
         photos = []
         for burst in _examples(core, 3):
             people = [x for x in burst if x[1]["type"] == PERSON]
             photos.extend(_examples(people or burst, 2))
-        photos.extend(_examples(overlap or across or movements, 3))
+        photos.extend(_examples(overlap or across or near or movements, 3))
         galleries[key] = sorted(photos, key=lambda x: x[0])
         limited = any(g["start"] <= last and g["end"] > first for g in checks["gaps"])
         items.append(dict(key=key, start=clock(first), end=clock(last), paired=bool(group.pair),
                           trail=clock(group.end) if last != group.end else None,
                           edges=[clock(t) for t in edges] if edges else [],
+                          supported=bool(group.sightings()),
+                          nearby=clock(near[0][0]) if near else None,
                           interrupted=group.interrupted, limited=limited,
                           bursts=[clock(b[0][0]) for b in core],
                           otherSighting=clock((overlap or across)[0][0]) if across else None,
                           between=bool(overlap), otherMotion=bool(movements)))
     highlights = _highlights(timed, other, clock, galleries)
-    detail = dict(room=labels[hall], other=labels[other], items=items, highlights=highlights)
+    detail = dict(room=labels[hall], other=labels[other], items=items, highlights=highlights,
+                  account=account(groups, labels[hall], clock))
     if not available:
         return detail, {}
     # The saved decision uses the two closest sightings, sometimes before

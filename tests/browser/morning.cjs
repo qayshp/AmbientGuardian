@@ -299,7 +299,8 @@ async function checkNotices(page, base) {
 async function checkReadOnly(browser, base, token, ending, digest, earlier, measured, narrative) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
-  let denied = false, unexpected = 0, withhold = false;
+  let denied = false, unexpected = 0, withhold = false, expired = false;
+  const photoReads = [];
   const reads = [];
   await page.route("**/*", async route => {
     const request = route.request();
@@ -312,12 +313,17 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
       return route.abort();
     }
     if (api && denied) return route.fulfill({status: 403, body: ""});
+    if (request.url().endsWith("/image")) {
+      photoReads.push(request.url());
+      if (expired) return route.fulfill({status: 404, body: ""});
+    }
     if (request.url().endsWith(measured + "/context")) {
       // Legacy report must still open if the optional replay is unavailable.
       return route.fulfill({status: 503, body: ""});
     }
     if (api) {
       const paired = {...headers, authorization: "Bearer " + token};
+      if (request.url().endsWith("/context")) paired["X-Guardian-Still-Index"] = "1";
       if (request.url().startsWith(base + "api/mornings/")) reads.push(request.url().slice(base.length));
       if (request.url().startsWith(base + "api/overnight?")) unexpected++;
       if (withhold && request.url() === base + "api/state") {
@@ -390,6 +396,42 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await page.locator(".brief-prev").click();
   await page.locator(".brief-trip summary").first().click();
   assert.match(await page.locator(".brief-trip").first().innerText(), /brightened and dimmed/);
+  assert.match(await page.locator(".passage-lead").innerText(), /1 possible outing/);
+  assert.equal(photoReads.length, 0);
+  const dialog = page.locator(".review-gallery");
+  await page.locator(".brief-trip .review-photos").first().click();
+  await dialog.locator("img").waitFor();
+  assert.equal(photoReads.length, 1);
+  assert.match(await dialog.innerText(), /Main passage/);
+  const blob = await dialog.locator("img").getAttribute("src");
+  await dialog.getByText("Next").click();
+  await dialog.locator("img").waitFor();
+  assert.equal(photoReads.length, 2);
+  assert.notEqual(photoReads[0], photoReads[1]);
+  assert.notEqual(blob, await dialog.locator("img").getAttribute("src"));
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state: "detached"});
+  await page.locator(".review-jump").click();
+  const evidence = page.locator(".passage-evidence-row").first();
+  await evidence.locator("summary").click();
+  assert.match(await evidence.innerText(), /uneven/);
+  expired = true;
+  await evidence.locator("button").click();
+  await dialog.getByText(/Photo unavailable/).waitFor();
+  assert.equal(await dialog.locator("img[src]").count(), 0);
+  expired = false;
+  await dialog.getByText("Close").click();
+  await page.locator(".passage-highlight summary").first().click();
+  await page.locator(".passage-highlight .review-photos").first().click();
+  await dialog.locator("img").waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await dialog.waitFor({state: "detached"});
+  await checkCleared(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await page.locator(".brief-story").waitFor();
+  await evidence.locator("summary").click();
+  await page.locator(".passage-highlight summary").first().click();
+  console.log("PASS dated passage pairs, no image prefetch, photo navigation, dismissal, expiry and backgrounding");
   await page.locator(".brief-pauses summary").click();
   for (const width of [320, 390, 1200]) {
     await page.setViewportSize({width, height: 844});
@@ -397,6 +439,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
     if (process.env.AG_QA_DIR && width === 390) {
       await page.locator(".brief-chart").screenshot({path: path.join(process.env.AG_QA_DIR, "chart.png")});
       await page.locator(".brief-story").screenshot({path: path.join(process.env.AG_QA_DIR, "story.png")});
+      await page.locator(".passage-evidence").screenshot({path: path.join(process.env.AG_QA_DIR, "evidence.png")});
     }
   }
   console.log("PASS automatic story, timeline navigation, review evidence, post-cutoff update and width checks");
@@ -511,6 +554,7 @@ async function checkCorrections(browser, base, token, date) {
   assert.match(await card.locator(".routine-corrected-bedtime").innerText(), /11:14 PM/);
   assert.match(await card.locator(".routine-corrected-arrival").innerText(), /12:31 AM/);
   assert.match(await card.locator(".routine-corrected-start").innerText(), /6:48 AM/);
+  assert.match(await page.locator(".passage-split").innerText(), /1 began before the corrected morning start at 6:48 AM/);
   const comparison = page.locator(".week-comparison");
   assert.match(await comparison.innerText(), /163 min/);
   assert.match(await comparison.innerText(), /No estimate to compare/);

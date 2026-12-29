@@ -35,6 +35,8 @@ Agree on the rooms, access and image retention before enabling a household timel
 
 ## Morning snapshots
 
+The hub package and optional viewer ship separately. The viewer sets a private upstream request header for the morning photo index only after verifying the device's image grant. It never forwards a browser-supplied header. A previous viewer can still read the report through a newer hub but will have no morning photo buttons. The viewer also strips the photo index for readers without the grant.
+
 The optional morning context selects a few retained event references for a dated review. It checks for images by ID without reading the JPEGs. The source must still permit images. No image, event ID or device ID is added to a saved text report, seven-night summary, caregiver correction or notification. A private viewer without image access receives no morning photo index. Each image request still passes the ordinary timeline access and expiry checks. A still may expire between loading the review and opening it.
 
 [Automatic morning reports](../hub/README.md#automatic-morning-reports) require explicit opt-in. Plain text includes times, room names and grouped observations. With a [passage profile](../hub/README.md#experimental-passage-review) it can also expose the home layout, inferred routes and intervals between sightings. Keep the profile private alongside the other settings. Keep the index and files in the private archive directory, outside source control and cloud sync. They inherit host storage protection. No images, audio, identifying device fields, or credentials. The exporter keeps the report local. Room names can still be sensitive. Every paired viewer can read these reports.

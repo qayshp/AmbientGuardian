@@ -122,7 +122,9 @@ class TailnetViewerTest(unittest.TestCase):
             response.headers.replace_header("Content-Length", str(len(payload)))
             response.read.return_value = payload
             self.assertEqual(json.loads(viewer.fetch(path, viewer.JSON, False, key, None)[1]), {"digest": "test"})
+            self.assertNotIn("X-Guardian-Still-Index", client.request.call_args.kwargs["headers"])
             self.assertEqual(viewer.fetch(path, viewer.JSON, True, key, None), (200, payload))
+            self.assertEqual(client.request.call_args.kwargs["headers"]["X-Guardian-Still-Index"], "1")
 
     def test_correction_worker_identity_and_private_errors(self):
         key = Mock()
