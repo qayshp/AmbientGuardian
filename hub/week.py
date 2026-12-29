@@ -128,8 +128,10 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                 lookback = start
                 data = read(start, until)
             health, now = data["history"], data["as_of_ms"]
-            if (not health.get("persistent") or health["status"] != "ok" or health.get("unsaved_dropped")
-                    or now < end or start <= now - health["retention_days"] * 86_400_000):
+            if not health.get("persistent") or health["status"] != "ok" or health.get("unsaved_dropped"):
+                continue
+            cutoff = health.get("event_cutoff_ms", now - health["retention_days"] * 86_400_000)
+            if now < end or start <= cutoff:
                 continue
             early, night, morning = [], [], []
             for event in data["events"]:
@@ -173,7 +175,7 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                                                  (g["end"]-midnight+QUARTER-1)//QUARTER))
                     row["interruptedBins"] = sorted(missing)
             if night:
-                evening = lookback < start and lookback > now - health["retention_days"] * 86_400_000
+                evening = lookback < start and lookback > cutoff
                 # Check the route for the hours actually used. On the first
                 # verified night the evening may predate the approved layout.
                 since = lookback if evening else start

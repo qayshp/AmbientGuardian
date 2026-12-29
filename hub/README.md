@@ -99,7 +99,7 @@ Renames follow current labels. Moving a camera leaves past events in the origina
 Opt in by adding `--morning-reports` to a dashboard with persistent history, or by passing `morning_reports=True` to `Dashboard` in a supervised host. Off by default. The running dashboard checks every 30 seconds. No browser, separate scheduler, mail account or Internet connection is needed. Keep the host clock and time zone correct.
 
 - At 07:01 host time, save the previous 22:00 through 07:00 window, allowing one minute for the final sample. [Text rendering](morning.py) includes room totals, clock hours and both gap settings across all signals. Missing coverage stays unknown. The report date is the **ending morning**. Browser dates use the viewer's zone and the **starting day**.
-- First use starts with the latest completed window. [The exporter](report_store.py) catches up after downtime, newest first, one window per pass, within the archive's 15-day limit. Downtime cannot recreate missing observations. A snapshot keeps its original labels and counts. Use the on-demand view for later room name changes.
+- First use starts with the latest completed window. [The exporter](report_store.py) catches up after downtime, newest first, one window per pass, within the archive's selected event lifetime. Downtime cannot recreate missing observations. A snapshot keeps its original labels and counts. Use the on-demand view for later room name changes.
 - The private sibling directory `<history-file>.reports` contains `overnight-YYYY-MM-DD.txt` and a managed index. Use a local private filesystem with hard links. Keep the folder, index and matching archive together. An unknown directory or altered file is left alone. Failed reads or writes retry without stopping collection. A fixed window above 50,000 rows requires manual review in smaller intervals.
 - [Privacy and expiry](../docs/privacy.md#morning-snapshots) also apply to downloaded copies. The exporter never sends the report. An optional [iPhone reminder](#iphone-morning-reminder) links to the saved copy.
 
@@ -137,7 +137,7 @@ In a measured morning report, open **Estimated routine → Correct times** or ex
 - Use hub time. For bedtime and bedroom arrival, a time from 6 PM through 11:59 PM belongs to the previous evening. Midnight to before noon belongs to the named morning. Morning start is on that date. Future times, skipped or repeated local minutes and a corrected start at or before either corrected evening or overnight time are refused.
 - For example, if someone settled on the sofa at 11 PM and went to the bedroom at 12:30 AM, record the times separately on that morning's row. Someone reading in the bedroom may arrive first and settle later. Leave unknown times blank.
 - **Caregiver times** shows the difference in minutes from the original. Plus means later, minus means earlier. The weekly comparison gives the median absolute difference for comparable entries only. An unknown estimate can have a caregiver time but contributes no difference.
-- The [private record](../docs/privacy.md#morning-snapshots) keeps the first estimate and explanation for each corrected field, even after clearing. Each edit replaces that field's previous caregiver value. The same date appears consistently across weeks. The normal 15-day retention applies. Corrections never change the estimator, overnight events, original download or reminder. Older two-time corrections remain readable. When rolling back after an arrival edit, retain the file and use a hub version that understands all three fields. A two-field hub cannot display or rotate an extended correction file.
+- The [private record](../docs/privacy.md#morning-snapshots) keeps the first estimate and explanation for each corrected field, even after clearing. Each edit replaces that field's previous caregiver value. The same date appears consistently across weeks. The selected [event lifetime](#one-year-event-history) applies. Corrections never change the estimator, overnight events, original download or reminder. Older two-time corrections remain readable. When rolling back after an arrival edit, retain the file and use a hub version that understands all three fields. A two-field hub cannot display or rotate an extended correction file.
 - The paired dashboard allows edits. The [private viewer](#read-only-tailscale-viewer) defaults to viewing only. Refresh after an approved access change.
 
 #### Last 7 nights
@@ -181,7 +181,7 @@ Relative paths resolve beside the private source configuration. Use a separate r
 
 **If startup refuses an archive**, leave the writer stopped. Check the settings, route configuration, history paths and source IDs against the same trusted backup. Restore the full roster, room registry and current consent decisions before trying again. For legacy settings, establish and write each missing consent field deliberately. Never substitute sample settings, guess consent or reverse a withdrawal. If uncertain, leave history closed. Older hub builds may erase stills when settings or a source are missing. [Migration](../docs/deployment-proposal.md#moving-history-without-losing-events) · [Startup](dashboard.py) · [Consent checks](history.py)
 
-The configured hub stores its timeline in a private SQLite file on the computer. Event records and their opted-in stills expire on a rolling 15-day schedule. **Load older events** adds the next batch below the entries already on screen. New events wait while you scroll through history. Select **Show new events** to return to the latest entries. Room and event-type filters apply across the archive. Restarting the hub preserves the timeline. The archive has a 10 GiB budget and targets at least 1 GiB of free space on its volume. Under storage pressure the hub evicts the oldest stills first so more of the text timeline can survive.
+The configured hub stores its timeline in a private SQLite file on the computer. New archives keep events for 15 days. The [explicit upgrade](#one-year-event-history) keeps them for a calendar year. Opted-in stills always expire within 15 days. **Load older events** adds the next batch below the entries already on screen. New events wait while you scroll through history. Select **Show new events** to return to the latest entries. Room and event-type filters apply across the archive. Restarting the hub preserves the timeline. The archive has a 10 GiB budget and targets at least 1 GiB of free space on its volume. Under storage pressure the hub evicts the oldest stills first so more of the text timeline can survive.
 
 Under **Device settings**, enable stills only for devices whose event frames may be saved. **View still** opens the matching JPEG. Turning off **Keep event stills** or excluding a device (`enabled: false`) deliberately removes its retained images, even when offline. Event metadata remains subject to rotation. Re-enabling cannot recover deleted stills. Keep the device included during an outage.
 
@@ -194,6 +194,27 @@ The startup output identifies the archive and viewer key by path. The default ar
 ```sh
 python -m hub.history --import-from http://127.0.0.1:8765 --viewer-token-file PATH_TO_EXISTING_VIEWER_KEY --database PRIVATE_ARCHIVE_PATH
 ```
+
+### One-year event history
+
+New archives default to 15 days. The optional upgrade keeps detailed events, managed morning text and routine corrections for **one UTC calendar year**. The anniversary is measured from the event time or the start of the overnight window. February 29 records expire by March 1 of the next year. Earlier gaps remain gaps. The existing budget still applies. The original text, camera controls, room IDs, permissions and 9 AM reminder are unchanged.
+
+Opted-in photos always expire **15 elapsed days from the event** or sooner on withdrawal or storage pressure. Reopening a report or attaching a delayed still cannot renew that deadline. The hub bounds reads even before its next cleanup. On-disk cleanup resumes on startup after downtime. No permanent aggregate, automatic hold or new recipient is enabled.
+
+**Before upgrading** obtain approval for the archive and its existing readers. Check current consent, the host clock and disk space. Rehearse with an owner-only disposable archive first. Stop the single writer through its supervisor and hold its normal maintenance lock to prevent relaunch. Use an existing archive with an initialized source roster and matching settings. Never test on a live archive. From the new release, substitute the absolute private paths for both arguments.
+
+```sh
+python -m hub.retention --database ARCHIVE --settings SETTINGS --enable-year --preview
+python -m hub.retention --database ARCHIVE --settings SETTINGS --enable-year
+```
+
+The [conversion](retention.py) also takes the standard writer lease. It checks both markers, roster and still decisions, validates existing managed files against the archive and short limits, and atomically changes two SQLite markers. The preview leaves those markers untouched. Repeating an already applied change cannot renew the policy date. Never edit the database header manually. If a preflight fails, inspect the matching settings and check for incomplete writes or overdue cleanup in the **original** format before retrying.
+
+Start a compatible dashboard and viewer. Check `history.event_retention` is `calendar_year`, `photo_retention_days` is 15 and the timeline shows both. Check source counters advance, old report hashes match, corrections load and the morning worker is ready. The [report store](report_store.py) bounds annual indexes at 64 KiB and corrections at 2 MiB with at most 384 entries each. A process-local file stamp avoids rehashing unchanged text every cycle. Every download and removal verifies the bytes.
+
+**Recovery.** A conversion interruption leaves the original or upgraded transaction. Check the format before starting a writer. Old dashboards refuse the annual database. During the first 24 hours, if *all* records still fit the old lifetime and file limits, stop the writer and run the two commands above with `--undo-upgrade` replacing `--enable-year`. This preserves intervening writes. Only use the old release after verifying the original format. Otherwise recover with an annual-compatible build. Never replace a newer archive with a stale copy. Restores must reconcile current consent, original timestamps and prior withdrawals before serving data. [Privacy and external copies](../docs/privacy.md#morning-snapshots)
+
+Run `python -m unittest discover -s tests -p test_year_history.py -v` for the real writer against disposable data. The earlier [simulation](../experiments/nightly-history.md) documents design limits.
 
 ### Last sighting and remote viewing
 

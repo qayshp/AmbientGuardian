@@ -342,7 +342,7 @@ class RoomState:
         with self._lock:
             as_of_ms = int(time.time() * 1000)
             rows = self._timeline.window(time.monotonic(), start_ms, min(end_ms, as_of_ms + 1))
-            result = rows, self._timeline.health(), as_of_ms
+            result = rows, self._timeline.health(as_of_ms), as_of_ms
             if with_checks and self._night:
                 return (*result, self._night.snapshot(self._settings, start_ms, end_ms))
             return result
@@ -350,6 +350,10 @@ class RoomState:
     def report_scope(self):
         with self._lock:
             return self._timeline.archive.report_scope()
+
+    def annual_since(self):
+        with self._lock:
+            return self._timeline.archive.annual_since
 
     def close(self):
         with self._lock:

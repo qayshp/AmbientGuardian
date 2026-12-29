@@ -16,14 +16,13 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
+from .retention import APP_ID, DAYS, PHOTO_MS, archive_policy, cutoff
 
-DAYS = 15
 PAGE_SIZE = 100
 BUDGET = 10 * 1024**3
 RESERVE = 1024**3
 MAX_JPEG = 2_097_152
 TYPES = {"person_detected", "view_brighter", "view_darker", "motion_in_view", "doorway_motion"}
-APP_ID = 0x41474831
 
 
 class ArchiveSettingsError(ValueError):
@@ -93,8 +92,9 @@ class PageCursor:
 
 def supervisor_identity(db, decisions):
     """Check exact roster and consent without reconciling or purging any data."""
-    if not decisions or db.execute("PRAGMA application_id").fetchone() != (APP_ID,):
+    if not decisions:
         raise ArchiveSettingsError("Restore the approved event archive.")
+    archive_policy(db)
     values = dict(db.execute("SELECT key,value FROM settings WHERE key IN ('cursor','source_roster')"))
     try:
         roster = json.loads(values["source_roster"], object_pairs_hook=unique_fields)
@@ -132,14 +132,16 @@ class History:
             app = self.scalar("PRAGMA application_id")
             if existing and (confirmed_removals or supervisor_identity(self.db, decisions) != expected_archive):
                 raise ArchiveSettingsError("The archive changed after enable.")
-            if app != APP_ID and (app != 0 or self.scalar("SELECT count(*) FROM sqlite_master")):
-                raise ValueError("This file is not an AmbientGuardian event archive.")
+            new = app == 0 and not self.scalar("SELECT count(*) FROM sqlite_master")
+            self.annual_since = None if new else archive_policy(self.db)
             self.db.execute("PRAGMA foreign_keys=ON")
             self.db.execute("PRAGMA secure_delete=ON")
-            if app != APP_ID:
+            if new:
                 self.db.execute("PRAGMA auto_vacuum=FULL")
             with self.db:
-                self.db.execute(f"PRAGMA application_id={APP_ID}")
+                if new:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    self.db.execute(f"PRAGMA application_id={APP_ID}")
                 self.db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value BLOB NOT NULL)")
                 self.db.execute("INSERT OR IGNORE INTO settings VALUES ('cursor',?)", (secrets.token_bytes(32),))
                 self.db.execute("""CREATE TABLE IF NOT EXISTS events (
@@ -153,6 +155,7 @@ class History:
             self.page_bytes = self.scalar("PRAGMA page_size")
             self.db.execute(f"PRAGMA max_page_count={max(1, BUDGET//self.page_bytes)}")
             self.last_prune = -float("inf")
+            self.photo_watermark = None
             if decisions is not None and not existing:
                 self.reconcile(decisions, confirmed_removals)
             self.prune()
@@ -165,15 +168,41 @@ class History:
 
     def report_scope(self):
         """Identify this archive across moves without exporting the private cursor key."""
-        return hmac.digest(self.cursor.key, b"AmbientGuardian/morning-archive/v1", "sha256").hex()
+        return report_scope(self.cursor.key)
 
-    @staticmethod
-    def cutoff():
-        return int((time.time() - DAYS*86400) * 1000)
+    def cutoff(self):
+        return cutoff(int(time.time() * 1000), self.annual_since)
+
+    def _expire_images(self, until):
+        # On first open scan only the image index. Then walk the newly expired
+        # part of the event time index. Never select JPEGs or rescan a year
+        # of events on each pass. A failed batch leaves the old watermark.
+        if self.photo_watermark is None or until < self.photo_watermark:
+            cursor = ""
+            while True:
+                keys = self.db.execute("""SELECT i.id FROM images i CROSS JOIN events e ON e.id=i.id
+                    WHERE i.id>? AND e.ms<=? ORDER BY i.id LIMIT 32""", (cursor, until)).fetchall()
+                if not keys:
+                    break
+                with self.db:
+                    self.db.executemany("DELETE FROM images WHERE id=?", keys)
+                cursor = keys[-1][0]
+        else:
+            while True:
+                with self.db:
+                    removed = self.db.execute("""DELETE FROM images WHERE id IN (
+                        SELECT e.id FROM events e CROSS JOIN images i ON i.id=e.id
+                        WHERE e.ms>? AND e.ms<=? ORDER BY e.ms,e.id LIMIT 32)""",
+                        (self.photo_watermark, until)).rowcount
+                if removed < 32:
+                    break
+        self.photo_watermark = until
 
     def prune(self):
         now = time.monotonic()
         if now-self.last_prune >= 60:
+            if self.annual_since is not None:
+                self._expire_images(photo_cutoff())
             cutoff = self.cutoff()
             while True:
                 with self.db:
@@ -197,7 +226,7 @@ class History:
             deficit = max(used + needed - BUDGET, RESERVE + needed - free - free_pages)
             if deficit <= 0:
                 return True
-            batch = self.db.execute("""SELECT i.id,length(i.jpeg) FROM events e JOIN images i ON i.id=e.id
+            batch = self.db.execute("""SELECT i.id,length(i.jpeg) FROM images i CROSS JOIN events e ON i.id=e.id
                                      ORDER BY e.ms,e.id LIMIT 8""").fetchall()
             if batch:
                 keys, reclaimed = [], 0
@@ -224,7 +253,7 @@ class History:
         key, ms = event["id"], millis(event["at"])
         if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{24}", key) or event["type"] not in TYPES:
             raise ValueError("Invalid event identity.")
-        if ms <= self.cutoff():
+        if ms <= self.cutoff() or (self.annual_since is not None and ms > int(time.time() * 1000)):
             return False
         if jpeg is not None and (not isinstance(jpeg, bytes) or not 0 < len(jpeg) <= MAX_JPEG):
             raise ValueError("Invalid event image length.")
@@ -248,13 +277,14 @@ class History:
     def attach(self, key, jpeg):
         if len(jpeg) > MAX_JPEG:
             raise ValueError("Invalid event image length.")
+        if not self.scalar("SELECT EXISTS(SELECT 1 FROM events WHERE id=? AND ms>?)", (key, photo_cutoff())):
+            return False
         if not self._make_space(len(jpeg) + self.page_bytes*2, keep_metadata=True):
             self.skipped_images += 1
             return False
         with self.db:
-            self.db.execute("""INSERT OR IGNORE INTO images SELECT id,? FROM events
-                               WHERE id=? AND ms>?""", (jpeg, key, self.cutoff()))
-        return True
+            return self.db.execute("""INSERT OR IGNORE INTO images SELECT id,? FROM events
+                               WHERE id=? AND ms>?""", (jpeg, key, photo_cutoff())).rowcount == 1
 
     def purge(self, source):
         while True:
@@ -318,7 +348,10 @@ class History:
             # find the immediately newer raw event without scanning skipped rooms.
             neighbor = """(SELECT n.id FROM events n WHERE (n.ms,n.id)>(e.ms,e.id)
                            ORDER BY n.ms,n.id LIMIT 1)"""
-        image = "EXISTS(SELECT 1 FROM images i WHERE i.id=e.id)" if check_images else "NULL"
+        image = "NULL"
+        if check_images:
+            image = "CASE WHEN e.ms>? THEN EXISTS(SELECT 1 FROM images i WHERE i.id=e.id) ELSE 0 END"
+            args.insert(0, photo_cutoff())
         sql = f"""SELECT e.ms,e.id,e.type,e.source_id,e.label,e.room,e.direction,
             {image}, {neighbor} FROM events e WHERE """
         sql += " AND ".join(where) + " ORDER BY e.ms DESC,e.id DESC"
@@ -352,11 +385,11 @@ class History:
             return set()
         sql = ("SELECT e.id, e.source_id FROM events e WHERE e.ms>? AND e.id IN ("
                + ",".join("?" for _ in keys) + ") AND EXISTS(SELECT 1 FROM images WHERE id=e.id)")
-        return {key for key, source in self.db.execute(sql, (self.cutoff(), *keys)) if source in allowed}
+        return {key for key, source in self.db.execute(sql, (photo_cutoff(), *keys)) if source in allowed}
 
     def image(self, key, allowed=None):
         sql = "SELECT i.jpeg FROM images i JOIN events e ON i.id=e.id WHERE i.id=? AND e.ms>?"
-        args = [key, self.cutoff()]
+        args = [key, photo_cutoff()]
         if allowed is not None:
             if not allowed:
                 return None
@@ -373,6 +406,14 @@ class History:
 
     def __exit__(self, *_):
         self.close()
+
+
+def report_scope(cursor):
+    return hmac.digest(cursor, b"AmbientGuardian/morning-archive/v1", "sha256").hex()
+
+
+def photo_cutoff():
+    return int(time.time() * 1000) - PHOTO_MS
 
 
 def import_dashboard(base, token_file, database):
@@ -406,7 +447,7 @@ def import_dashboard(base, token_file, database):
             jpeg = None
             if not re.fullmatch(r"[a-f0-9]{24}", event["id"]):
                 raise ValueError("Invalid event ID in dashboard response.")
-            if event["source_id"] in allowed and event.get("has_image"):
+            if event["source_id"] in allowed and event.get("has_image") and millis(event["at"]) > photo_cutoff():
                 code, kind, body = fetch("/api/events/"+event["id"]+"/image", MAX_JPEG)
                 if code == 200 and kind == "image/jpeg" and body.startswith(b"\xff\xd8"):
                     jpeg = body
@@ -416,7 +457,7 @@ def import_dashboard(base, token_file, database):
                     raise OSError("Could not verify an event image from the existing dashboard.")
             if history.import_event(event, jpeg):
                 count += 1
-                if jpeg is not None:
+                if jpeg is not None and millis(event["at"]) > photo_cutoff():
                     if history.image(event["id"], allowed) != jpeg:
                         raise OSError("Imported event image did not pass verification.")
                     available += 1

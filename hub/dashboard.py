@@ -234,7 +234,8 @@ class Dashboard:
         self.measure_night = bool(morning_reports and morning_route and morning_route.other_room)
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
                                expected_archive=expected_archive, measure_night=self.measure_night)
-        self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
+        self.reports = (MorningReports(history_path, self.state.report_scope(), annual_since=self.state.annual_since())
+                        if morning_reports else None)
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
         for room in self.state.event_page()["rooms"]:
@@ -833,7 +834,7 @@ def main():
     mode.add_argument("--config", type=Path, help="private hub source configuration")
     parser.add_argument("--settings", type=Path, help="private source display settings file")
     parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
-    parser.add_argument("--history", type=Path, help="private 15-day SQLite archive (configured cameras default to the settings directory)")
+    parser.add_argument("--history", type=Path, help="private SQLite archive (new archives keep 15 days by default)")
     parser.add_argument("--morning-reports", action="store_true",
                         help="save private text summaries beside persistent history after 07:00 host time")
     parser.add_argument("--morning-route", type=Path,
@@ -893,7 +894,8 @@ def main():
         if environment_token is None:
             print(f"Private viewer pairing file: {token_file}", flush=True)
         if history is not None:
-            print(f"Private 15-day event history: {history}", flush=True)
+            duration = "one calendar year" if dashboard.state.annual_since() is not None else "15 days"
+            print(f"Private event history ({duration}, photos up to 15 days): {history}", flush=True)
         poller = threading.Thread(target=dashboard.poll, args=(stop,), daemon=True)
         try:
             poller.start()

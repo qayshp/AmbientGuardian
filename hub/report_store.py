@@ -12,10 +12,14 @@ import time
 
 from .corrections import CorrectionError, annotate, check_record
 from .events import WindowTooLarge
-from .history import DAYS, unique_fields
+from .history import report_scope, unique_fields
 from .morning import DAY, render, window
+from .retention import DAYS, PHOTO_MS, cutoff
 
-RETENTION = DAYS * 86_400_000
+RETENTION = PHOTO_MS  # Short-format compatibility
+SHORT_INDEX, YEAR_INDEX = 16 * 1024, 64 * 1024
+SHORT_EDITS, YEAR_EDITS = 128 * 1024, 2 * 1024 * 1024
+MAX_DATES = 384
 MAX_TEXT = 2 * 1024 * 1024
 ERRORS = (OSError, ValueError, TypeError, KeyError, OverflowError, sqlite3.Error)
 
@@ -30,7 +34,7 @@ def _check(path, *, folder=False):
     info = path.lstat()
     if ((stat.S_ISDIR if folder else stat.S_ISREG)(info.st_mode)
             and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
-        return
+        return info
     raise ValueError("Expected an ordinary private file or folder")
 
 
@@ -68,22 +72,29 @@ class MorningReports:
     No browser-supplied path is opened. Index the digest before publishing, so
     interruption can leave a retryable missing file but no unowned final file.
     """
-    def __init__(self, history, scope, *, zone=None):
+    def __init__(self, history, scope, *, zone=None, annual_since=None):
         self.folder = Path(str(history) + ".reports")
         self.index = self.folder / ".guardian-mornings.json"
         self.scope = scope
         self.zone = zone
+        self.annual_since = annual_since
+        self._index_limit = YEAR_INDEX if annual_since is not None else SHORT_INDEX
+        self._edit_limit = YEAR_EDITS if annual_since is not None else SHORT_EDITS
         self._lock = threading.Lock()
         self._edit_lock = threading.Lock()
         self.annotations = self.folder / ".guardian-routine-corrections.json"
         self._status = "starting"
         self._saved = {}
+        self._checked = {}
 
     def _file(self, name):
         return self.folder / f"overnight-{_day(name)}.txt"
 
     def _store(self, index, *, replace=True):
-        _write(self.index, json.dumps(index, sort_keys=True).encode("ascii"), replace=replace)
+        data = json.dumps(index, sort_keys=True).encode("ascii")
+        if len(data) > self._index_limit or len(index["files"]) > MAX_DATES:
+            raise ValueError("Too many report entries")
+        _write(self.index, data, replace=replace)
 
     def _open(self, latest):
         self.folder.mkdir(exist_ok=True, mode=0o700)
@@ -103,9 +114,16 @@ class MorningReports:
             if not isinstance(staged, dict) or staged != dict(initial, first=str(_day(staged["first"]))):
                 raise ValueError("Unrecognized pending index")
             os.link(pending, self.index)
-        index = json.loads(_read(self.index, 16384))
+        index = self._read_index()
+        if pending.exists():
+            _check(pending)
+            pending.unlink()
+        return index
+
+    def _read_index(self):
+        index = json.loads(_read(self.index, self._index_limit), object_pairs_hook=unique_fields)
         if (not isinstance(index, dict) or index["format"] != 1 or index["archive"] != self.scope
-                or not isinstance(index["files"], dict)):
+                or not isinstance(index["files"], dict) or len(index["files"]) > MAX_DATES):
             raise ValueError("Unknown report index")
         _day(index["first"])
         for key, meta in index["files"].items():
@@ -113,9 +131,6 @@ class MorningReports:
             if (not isinstance(meta, list) or len(meta) != 2 or type(meta[0]) is not int
                     or not isinstance(meta[1], str) or not re.fullmatch("[a-f0-9]{64}", meta[1])):
                 raise ValueError("Invalid report metadata")
-        if pending.exists():
-            _check(pending)
-            pending.unlink()
         return index
 
     def _verified(self, key, meta):
@@ -132,7 +147,7 @@ class MorningReports:
     def download(self, key):
         with self._lock:
             meta = self._saved.get(key)
-        if meta and meta[0] > int(time.time() * 1000) - RETENTION:
+        if meta and meta[0] > cutoff(int(time.time() * 1000), self.annual_since):
             try:
                 return self._verified(key, meta)
             except ERRORS:
@@ -144,7 +159,7 @@ class MorningReports:
         """One new report per pass, newest first. Defer transient failures."""
         try:
             status, saved = self._cycle(snapshot, now_ms)
-        except ERRORS:
+        except (*ERRORS, RecursionError):
             status, saved = "error", {}
         with self._lock:
             self._status, self._saved = status, saved
@@ -165,7 +180,7 @@ class MorningReports:
             if context is not None:
                 context["correctionUnavailable"] = True
 
-    def _corrections(self, context, now, change):
+    def _corrections(self, context, now, change, *, inspect_only=False):
         _check(self.folder, folder=True)
         path = self.annotations
         staging = ".writing-corrections"
@@ -173,18 +188,26 @@ class MorningReports:
         exists = path.exists() or path.is_symlink()
         doc = dict(format=1, archive=self.scope, days={})
         if exists:
-            doc = json.loads(_read(path, 131072), object_pairs_hook=unique_fields)
+            doc = json.loads(_read(path, self._edit_limit), object_pairs_hook=unique_fields)
             if (not isinstance(doc, dict) or set(doc) != {"format", "archive", "days"}
                     or doc["format"] != 1 or doc["archive"] != self.scope or not isinstance(doc["days"], dict)):
                 raise ValueError("Unknown annotations")
         days = doc["days"]
+        if len(days) > MAX_DATES:
+            raise ValueError("Too many corrections")
         before = json.dumps(doc, sort_keys=True)
+        boundary = cutoff(now, self.annual_since)
         for key in list(days):
             day = _day(key)
             check_record(day, days[key], self.zone)
-            if window(day, self.zone)[0] <= now - RETENTION:
+            start, end = window(day, self.zone)
+            if inspect_only and (start <= boundary or end > now):
+                raise ValueError("Correction outside short lifetime")
+            if start <= boundary:
                 del days[key]
-        if change is not None and window(_day(change["date"]), self.zone)[0] <= now - RETENTION:
+        if inspect_only:
+            return
+        if change is not None and window(_day(change["date"]), self.zone)[0] <= boundary:
             raise CorrectionError(404)
         updates = annotate(context, days, self.zone, now, change) if context else []
         if context is None or change is not None:
@@ -193,7 +216,7 @@ class MorningReports:
                 pending.unlink()
             after = json.dumps(doc, sort_keys=True)
             if after != before:
-                if len(after) > 131072:
+                if len(after) > self._edit_limit or len(days) > MAX_DATES:
                     raise ValueError("Too many annotations")
                 _write(path, after.encode("ascii"), replace=exists, staging=staging)
         for row, routine, correction in updates:
@@ -206,14 +229,21 @@ class MorningReports:
         index = self._open(latest)
         first = _day(index["first"])
         files = index["files"]
-        cutoff = now - RETENTION
-        healthy, missing, errors = {}, [], []
+        boundary = cutoff(now, self.annual_since)
+        healthy, missing, errors, checked = {}, [], [], {}
         for key, meta in list(files.items()):
             try:
-                self._verified(key, meta)
-                if meta[0] <= cutoff:
+                if meta[0] <= boundary:
+                    self._verified(key, meta)
                     self._file(key).unlink()
                 else:
+                    # Avoid re-reading up to a year of text every 30 seconds.
+                    # Downloads and deletion still verify the actual bytes.
+                    info = _check(self._file(key))
+                    stamp = (*meta, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+                    if self.annual_since is None or self._checked.get(key) != stamp:
+                        self._verified(key, meta)
+                    checked[key] = stamp
                     healthy[key] = meta
                     continue
             except FileNotFoundError:
@@ -224,13 +254,16 @@ class MorningReports:
             del files[key]
             self._store(index)
 
-        for days in range(DAYS):
+        self._checked = checked
+        for days in range(367 if self.annual_since is not None else DAYS):
             morning = latest - days * DAY
             if morning < first:
                 break
             key = morning.isoformat()
             start, end = window(morning, self.zone)
-            if start > cutoff and key not in files:
+            if start <= boundary:
+                break
+            if key not in files:
                 missing.append((key, start, end))
 
         for key, start, end in missing:
@@ -262,3 +295,26 @@ class MorningReports:
         while not stop.is_set():
             result = self.check(snapshot, int(time.time() * 1000))
             stop.wait(5 if result == "catching_up" else 30)
+
+
+def check_transition(database, db, now):
+    """Read-only, fail closed. Both directions must fit the old reader at handoff."""
+    cursor, = db.execute("SELECT value FROM settings WHERE key='cursor'").fetchone()
+    store = MorningReports(database, report_scope(cursor))
+    folder = store.folder
+    if not folder.exists() and not folder.is_symlink():
+        return
+    _check(folder, folder=True)
+    if not any(folder.iterdir()):
+        return
+    if any(p.name.startswith(".writing") for p in folder.iterdir()):
+        raise ValueError("Finish pending report writes first")
+    index = store._read_index()
+    if {p.name for p in folder.glob("overnight-*.txt")} != {store._file(k).name for k in index["files"]}:
+        raise ValueError("Check report ownership")
+    for key, meta in index["files"].items():
+        start, end = window(_day(key), store.zone)
+        if meta[0] != start or start <= now - RETENTION or end > now:
+            raise ValueError("Report outside short lifetime")
+        store._verified(key, meta)
+    store._corrections(None, now, None, inspect_only=True)

@@ -262,7 +262,9 @@ function renderEvents(lost) {
     loadPage(); return;
   }
   updateRooms();
-  text("timeline-range", (history ? history.persistent ? "Last " + history.retention_days + " days" : "This session" : "Recent events")
+  const duration = history?.event_retention === "calendar_year" ? "Events up to 1 year · Photos up to 15 days"
+    : history?.persistent ? "Last " + history.retention_days + " days" : history ? "This session" : "Recent events";
+  text("timeline-range", duration
     + " · Newest first");
   el("older").hidden = !page?.next_cursor;
   el("newer").hidden = !page || (!readingHistory() && !hasUpdates);
@@ -291,26 +293,38 @@ function renderEvents(lost) {
   el("activity-empty").hidden = !message;
 }
 
+function eventDeadline(at, history) {
+  const date = new Date(at);
+  if (history.event_retention !== "calendar_year") return +date + history.retention_days * 86400000;
+  if (date.getUTCMonth() === 1 && date.getUTCDate() === 29) date.setUTCHours(0, 0, 0, 0);
+  return date.setUTCFullYear(date.getUTCFullYear() + 1);
+}
+function hubNow() {
+  const now = latest?.history?.as_of_ms;
+  return Number.isFinite(now) ? now + performance.now() - received : null;
+}
 function updateTimelineRows() {
-  const days = latest.history?.retention_days;
-  const policy = latest.settings_version + "/" + days;
+  const history = latest.history, days = history?.retention_days;
+  const policy = latest.settings_version + "/" + days + "/" + history?.photo_retention_days;
   const now = performance.now();
   if (!page || (page === renderedPage && policy === renderedPolicy && now < nextExpiry)) return;
   const updateCaptions = policy !== renderedPolicy;
   renderedPage = page; renderedPolicy = policy; nextExpiry = Infinity;
   // Expiry follows the hub clock even while the viewer keeps a loaded batch open.
-  const archiveTime = page.serverTime + now - page.receivedAt;
-  const cutoff = Number.isFinite(archiveTime) && days ? archiveTime - days * 86400000 : -Infinity;
+  const archiveTime = hubNow() ?? (page.serverTime + now - page.receivedAt);
   const permitted = new Set(latest.sources.filter(s => s.enabled && s.event_images).map(s => s.id));
   const events = [];
-  function retained(at) {
-    const remaining = Date.parse(at) - cutoff;
+  function retained(at, photo = false) {
+    if (!days || !Number.isFinite(archiveTime)) return true;
+    const deadline = photo ? Date.parse(at) + (history.photo_retention_days ?? 15) * 86400000
+      : eventDeadline(at, history);
+    const remaining = deadline - archiveTime;
     if (remaining > 0) nextExpiry = Math.min(nextExpiry, now + remaining);
     return remaining > 0;
   }
   for (const event of page.events) {
     if (!retained(event.at)) continue;
-    const hasImage = event.has_image && permitted.has(event.source_id) && retained(event.image_at || event.at);
+    const hasImage = event.has_image && permitted.has(event.source_id) && retained(event.image_at || event.at, true);
     const clipped = event.count > 1 && !retained(event.first_at);
     events.push(hasImage === event.has_image && !clipped ? event
       : {...event, has_image: hasImage, count: clipped ? 1 : event.count});
@@ -534,7 +548,9 @@ function showNight(data, start, end) {
   const rows = data.events, now = data.as_of_ms;
   const caveats = [now < end ? "In progress" : "Updated", dateFormat.format(now)];
   if (!data.history.persistent) caveats.push("This session only");
-  else if (+start < now - data.history.retention_days * 86400000) caveats.push("Outside retention for part or all of this window");
+  else if (+start <= (data.history.event_cutoff_ms ?? now - data.history.retention_days * 86400000)) {
+    caveats.push("Outside retention for part or all of this window");
+  }
   if (data.history.status === "degraded" || data.history.unsaved_dropped) caveats.push("History incomplete");
   text("night-range", nightClock.format(start) + " – " + nightClock.format(end));
   text("night-snapshot", caveats.join(" · "));
@@ -584,11 +600,18 @@ function showNight(data, start, end) {
   text("night-status", "");
   el("night-report").hidden = false;
   if (rows.length && data.history.persistent) {
-    const left = Date.parse(rows[0].at) + data.history.retention_days * 86400000 - now;
-    nightExpiry = setTimeout(() => {
+    const deadline = eventDeadline(rows[0].at, data.history), started = performance.now();
+    function expireNight() {
+      const left = deadline - (now + performance.now() - started);
+      // Longer timers overflow the browser's signed 32-bit delay.
+      if (left > 0) {
+        nightExpiry = setTimeout(expireNight, Math.min(left, 86400000));
+        return;
+      }
       clearNight();
       text("night-status", "Some records have expired. Show the report again to update it.");
-    }, Math.max(0, left));
+    }
+    expireNight();
   }
 }
 async function loadNight() {
@@ -642,8 +665,9 @@ function openGallery(photos, current, initial = 0) {
   actions.append(prev, next);
   actions.hidden = photos.length === 1;
   box.append(heading, caption, image, status, actions);
-  let index = 0, version = 0, url = null;
+  let index = 0, version = 0, url = null, expiry = null;
   function clear() {
+    clearTimeout(expiry);
     ++version;
     image.hidden = true;
     image.removeAttribute("src");
@@ -668,6 +692,19 @@ function openGallery(photos, current, initial = 0) {
     prev.disabled = i === 0;
     next.disabled = i === photos.length - 1;
     status.textContent = "Loading photo…";
+    if (Number.isFinite(photo.expiresAt) && hubNow() !== null) {
+      const left = photo.expiresAt - hubNow();
+      if (left <= 0) {
+        status.textContent = "This photo has expired. The event is still in the report.";
+        return;
+      }
+      expiry = setTimeout(() => {
+        if (active()) {
+          clear();
+          status.textContent = "This photo has expired. The event is still in the report.";
+        }
+      }, left);
+    }
     try {
       const blob = await request("/api/events/" + photo.id + "/image", "GET", undefined, true);
       if (!active()) return;
@@ -1241,7 +1278,7 @@ function field(group, name, caption, value, type = "text") {
   group.append(wrap);
 }
 function stillsCaption() {
-  return latest.history?.persistent ? "Save event stills on this hub for up to " + latest.history.retention_days + " days"
+  return latest.history?.persistent ? "Save event stills on this hub for up to " + (latest.history.photo_retention_days ?? 15) + " days"
     : "Keep event stills in memory for this session";
 }
 function draftRooms() {

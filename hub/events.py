@@ -8,8 +8,10 @@ from operator import itemgetter
 import re
 import secrets
 import sqlite3
+import time
 
-from .history import DAYS, PAGE_SIZE, History, PageCursor, consent_map, iso, millis
+from .history import PAGE_SIZE, History, PageCursor, consent_map, iso, millis, photo_cutoff
+from .retention import DAYS, DAY_MS, anniversary_cutoff, cutoff
 
 
 TTL = 15 * 60
@@ -108,7 +110,7 @@ class Timeline:
         event.archived = True
         event.jpeg = None
 
-    def health(self):
+    def health(self, as_of=None):
         pressure = bool(self.archive and (self.archive.evicted_images or self.archive.evicted_events or
                                           self.archive.skipped_images))
         message = self.problem
@@ -116,8 +118,18 @@ class Timeline:
             message = "Some events expired from memory before local storage recovered."
         if message is None and pressure:
             message = "Storage pressure limited saved history or stills."
-        return dict(persistent=self.history_path is not None, retention_days=DAYS if self.history_path else None,
-                    status="degraded" if message else "ok", message=message, unsaved_dropped=self.unsaved_dropped)
+        health = dict(persistent=self.history_path is not None, retention_days=DAYS if self.history_path else None,
+                      status="degraded" if message else "ok", message=message, unsaved_dropped=self.unsaved_dropped)
+        if self.archive:
+            health["photo_retention_days"] = DAYS
+            since = self.archive.annual_since
+            if since is not None:
+                now = int(time.time() * 1000) if as_of is None else as_of
+                # Keep the day hint for older readers. Use the exact boundary
+                # for leap days and for the first year after conversion.
+                health.update(event_retention="calendar_year", event_cutoff_ms=cutoff(now, since), as_of_ms=now,
+                              retention_days=(now - anniversary_cutoff(now) + DAY_MS - 1) // DAY_MS)
+        return health
 
     def close(self):
         if self.archive:
@@ -160,8 +172,12 @@ class Timeline:
                     event.jpeg = None
 
     def expire(self, now):
-        for key in [key for key, event in self.events.items() if now-event.time >= TTL]:
-            self._forget(key)
+        expired = photo_cutoff() if self.archive else None
+        for key, event in list(self.events.items()):
+            if now - event.time >= TTL:
+                self._forget(key)
+            elif expired is not None and millis(event.data["at"]) <= expired:
+                event.jpeg = event.evidence = None
         self._maintenance(now)
 
     def _forget(self, key):
@@ -232,7 +248,8 @@ class Timeline:
     def attach(self, key, evidence, jpeg, now):
         event = self.events.get(key)
         if (event and event.evidence == evidence and self.sessions.get(event.data["source_id"]) == evidence[0]
-                and now-event.time <= MAX_SCENE_AGE):
+                and now-event.time <= MAX_SCENE_AGE
+                and (not self.archive or millis(event.data["at"]) > photo_cutoff())):
             event.jpeg = jpeg
             event.evidence = None
             if self.archive and event.archived:
@@ -254,7 +271,7 @@ class Timeline:
         if self.archive:
             # records() excludes its lower bound. An empty ID sorts before
             # every real ID so the upper millisecond is excluded in full.
-            cutoff = max(cutoff, History.cutoff())
+            cutoff = max(cutoff, self.archive.cutoff())
             for ms, key, kind, source, label, room, direction, _, _ in self.archive.records(
                     cutoff, (end_ms, ""), None, None, limit=MAX_WINDOW_EVENTS + 1, check_images=False):
                 rows[key] = ms, kind, source, label, room, direction
@@ -299,7 +316,7 @@ class Timeline:
             if event.archived:
                 continue
             data = event.data
-            if self.history_path is not None and millis(data["at"]) <= History.cutoff():
+            if self.archive and millis(data["at"]) <= self.archive.cutoff():
                 continue
             rooms.add(data["room"])
             if (room_ids is None or data["room"] in room_ids) and (kind is None or data["type"] == kind):
@@ -315,7 +332,7 @@ class Timeline:
         return dict(events=result, rooms=sorted(rooms) if include_rooms else [], next_cursor=token)
 
     def _sighting_page(self, archive, boundary, room, room_ids, kind, aliases):
-        cutoff = History.cutoff() if self.history_path is not None else None
+        cutoff = self.archive.cutoff() if self.archive else None
         rooms = set(archive.rooms_since(cutoff)) if archive else set()
         recent, hidden = {}, []
         for event in self.events.values():
@@ -403,7 +420,7 @@ class Timeline:
         event = self.events.get(key)
         allowed = self.allowed-self.pending_purge
         if (event and event.jpeg is not None and event.data["source_id"] in allowed and
-                (self.history_path is None or millis(event.data["at"]) > History.cutoff())):
+                (self.archive is None or millis(event.data["at"]) > photo_cutoff())):
             return event.jpeg
         if self.archive:
             try:
