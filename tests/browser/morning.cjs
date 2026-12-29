@@ -811,10 +811,120 @@ async function checkCorrections(browser, base, token, date) {
   console.log("PASS phone corrections, arrival edits in both views, weekly differences, stale tab, original bytes and clearing");
 }
 
+async function checkNumbers(browser, base, token, date) {
+  const context = await browser.newContext({viewport: {width: 390, height: 844}, locale: "en-US"});
+  context.setDefaultTimeout(7000);
+  const errors = [], endpoint = base + "api/nightly-numbers";
+  let manager = false, available = true, posts = 0;
+  context.on("page", p => p.on("pageerror", error => errors.push(error.message)));
+  await context.route("**/*", async route => {
+    const req = route.request(), headers = req.headers();
+    const api = req.url().startsWith(base + "api/"), numbers = req.url().startsWith(endpoint);
+    const write = manager && req.method() === "POST" && req.url() === endpoint &&
+      headers.origin === new URL(base).origin && headers["content-type"] === "application/json";
+    if (!req.url().startsWith(base) || (req.method() !== "GET" && !write) ||
+        (api && (headers["x-guardian-viewer"] !== "1" || headers.authorization || headers["x-guardian-browser"]))) {
+      errors.push("Unexpected viewer request");
+      return route.abort();
+    }
+    if (write) posts++;
+    if (req.url() === base + "api/state" && !available) {
+      const response = await route.fetch({headers: {...headers, authorization: "Bearer " + token}});
+      return route.fulfill({response, json: {...await response.json(), nightly_numbers: false}});
+    }
+    if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token,
+      ...(numbers ? {"X-Guardian-Numbers": write ? "manage" : "read"} : {})}});
+    if (req.resourceType() !== "document") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.text()).replace('<html lang="en">',
+      '<html lang="en" data-tailnet-viewer' + (manager ? " data-numbers-editor" : "") + '>');
+    return route.fulfill({response, body});
+  });
+  const p = await context.newPage(), card = p.locator(".numbers-summary"), panel = p.locator("#numbers-history");
+  await p.goto(base + "#morning=" + date);
+  await card.waitFor();
+  const before = await p.locator("#morning-text").textContent();
+  assert.match(await card.innerText(), /interrupted|Clock change/i);
+  assert.match(await card.innerText(), /Recent 7/);
+  assert.match(await card.innerText(), /Fixed 14/);
+  assert.match(await card.locator("tbody tr").first().innerText(), /8.*6 nights.*5.*14 nights/s);
+  await card.locator("summary").click();
+  await panel.locator(":scope > summary").click();
+  await panel.locator("form").waitFor();
+  assert.equal(await panel.locator(".numbers-control").count(), 0);
+  for (const width of [320, 390, 1200]) {
+    await p.setViewportSize({width, height: 844});
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    for (const target of [card, panel]) assert(await target.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await p.setViewportSize({width: 390, height: 844});
+  await card.locator("summary").click();
+  if (process.env.AG_QA_DIR) await card.screenshot({path: path.join(process.env.AG_QA_DIR, "numbers-gap.png")});
+  const earlier = days => new Date(Date.parse(date)-days*86400000).toISOString().slice(0, 10);
+  async function through(days) {
+    await panel.locator("input").fill(earlier(days));
+    await Promise.all([p.waitForResponse(endpoint + "/" + earlier(days)), panel.getByText("Show", {exact:true}).click()]);
+    await panel.locator(".numbers-comparison").waitFor();
+  }
+  await through(1);
+  assert.match(await panel.innerText(), /8 movement periods after midnight.*median was 8, up from 5/s);
+  if (process.env.AG_QA_DIR) await panel.screenshot({path: path.join(process.env.AG_QA_DIR, "numbers-example.png")});
+  await through(34);
+  assert.match(await panel.innerText(), /2 of 14 nights/);
+  await panel.locator(".numbers-records > summary").click();
+  assert.equal(await panel.locator(".numbers-records li").count(), 2);
+  available = false;
+  await panel.waitFor({state:"hidden"});
+  assert.equal(await panel.locator("#numbers-content").textContent(), "");
+  assert.equal(await card.textContent(), "");
+  assert.equal(await p.locator("#morning-text").textContent(), before);
+  available = manager = true;
+  await p.reload();
+  await card.waitFor();
+  await panel.locator(":scope > summary").click();
+  await panel.locator(".numbers-control > summary").click();
+  await panel.getByText("Clear and stop…").click();
+  assert.match(await panel.innerText(), /Clear 36 nights/);
+  await panel.getByText("Cancel").click();
+  assert.equal(posts, 0);
+  await panel.getByText("New reference…").click();
+  await panel.getByText("Start new reference", {exact:true}).click();
+  await panel.getByText(/New reference starts/).waitFor();
+  assert.match(await panel.innerText(), /36 nights saved/);
+  await card.waitFor({state:"hidden"});
+  await panel.locator(".numbers-control > summary").click();
+  await panel.getByText("Clear and stop…").click();
+  await panel.getByText("Clear numbers and stop").click();
+  await panel.getByText(/Nightly numbers cleared/).waitFor();
+  await p.reload();
+  await panel.locator(":scope > summary").click();
+  await panel.getByText(/Collection is off/).waitFor();
+  assert.equal(await panel.locator(".numbers-table").count(), 0);
+  await panel.locator(".numbers-control > summary").click();
+  await panel.getByText("Resume…").click();
+  await panel.getByText("Start new reference", {exact:true}).click();
+  await panel.getByText(/New reference starts/).waitFor();
+  assert.match(await panel.innerText(), /No numbers saved yet/);
+  assert.equal(posts, 3);
+  assert.equal(await p.locator("#morning-text").textContent(), before);
+  await p.locator('a[href="#timeline"]').click();
+  assert.equal(await panel.locator("#numbers-content").textContent(), "");
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log("PASS reference, interrupted night, date pages, withdrawal, mobile layout, restart, clear and resume");
+}
+
 async function check() {
   const [port, ending, starting, digest, exampleStart, narrative] = process.argv.slice(2);
   const base = "http://localhost:" + port + "/";
   const token = fs.readFileSync(0, "utf8");
+  if (process.env.AG_NUMBERS) {
+    const browser = process.env.AG_GALLERY_WEBKIT ? await require("playwright").webkit.launch({headless: true})
+      : await chromium.launch({channel: process.env.AG_BROWSER || "chrome", headless: true});
+    try { await checkNumbers(browser, base, token, narrative); }
+    finally { await browser.close(); }
+    return;
+  }
   if (process.env.AG_GALLERY_WEBKIT) {
     const browser = await require("playwright").webkit.launch({headless: true});
     try {

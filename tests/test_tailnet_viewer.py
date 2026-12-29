@@ -261,6 +261,40 @@ class TailnetViewerTest(unittest.TestCase):
                 self.assertEqual(json.loads(fetch.call_args.kwargs["correction"]), decision)
                 policy()
                 request(403, outing, body=json.dumps(decision).encode())
+                numbers = "/api/nightly-numbers"
+                sample = numbers + "/2031-02-03"
+                control = dict(action="clear", revision="a"*32)
+                reset = json.dumps(control).encode()
+                fetch.reset_mock()
+                for fields2 in (dict(outing_reviews=True, corrections=True), dict(manage_numbers=True),
+                                dict(nightly_numbers=1, manage_numbers=True)):
+                    policy(**fields2)
+                    request(404, sample, "GET")
+                    request(403, numbers, body=reset)
+                policy(nightly_numbers=True, manage_numbers=1, images=False)
+                request(403, numbers, body=reset)
+                self.assertNotIn(b"data-numbers-editor", request(200, "/", "GET"))
+                request(404, sample+"?all=1", "GET")
+                fetch.assert_not_called()
+                request(200, sample, "GET")
+                fetch.assert_called_once_with(sample, viewer.JSON, False, None, None, numbers=True)
+                policy(nightly_numbers=True, manage_numbers=True)
+                self.assertIn(b"data-numbers-editor", request(200, "/", "GET", referrer="same-origin"))
+                for invalid in (dict(action="delete"), dict(revision="old"), dict(extra=True)):
+                    request(400, numbers, body=json.dumps({**control, **invalid}).encode())
+                request(403, numbers, headers={**fields, "Origin": "https://another.test"}, body=reset)
+                request(400, numbers, body=b'{"revision":3,"revision":5}')
+                request(405, sample, body=reset)
+                self.assertEqual(fetch.call_count, 1)
+                request(200, numbers, body=reset)
+                self.assertEqual(json.loads(fetch.call_args.kwargs["correction"]), control)
+                self.assertTrue(fetch.call_args.kwargs["numbers"])
+                with patch.object(viewer, "read", side_effect=[viewer.read(server.policy), POLICY]):
+                    self.assertEqual(request(403, numbers, body=reset), b"")
+                policy()
+                request(403, numbers, body=reset)
+                fetch.return_value = (200, b'{"nightly_numbers":true,"numbers_version":"private"}')
+                self.assertEqual(json.loads(request(200, "/api/state", "GET")), {"nightly_numbers": False})
             finally:
                 server.shutdown()
                 thread.join()
@@ -292,7 +326,7 @@ class TailnetViewerTest(unittest.TestCase):
                         client.close()
             try:
                 self.assertIn(b"data-tailnet-viewer", request("/", 200))
-                for path in ("/snapshot.js", "/briefing.js"):
+                for path in ("/snapshot.js", "/briefing.js", "/numbers.js"):
                     self.assertEqual(request(path, 200), server.files[path])
                 request("/api/settings", 405, "POST")
                 request("/api/session", 404)

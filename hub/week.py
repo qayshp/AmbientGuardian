@@ -1,17 +1,16 @@
 """On-demand comparison for a verified morning. No extra persistence or images."""
 from collections import Counter
-from itertools import pairwise
 import re
 import sqlite3
 from statistics import median
 
 from . import outing_reviews, outings
 from .history import millis
-from .morning import DAY, period, render, window
+from .morning import DAY, matches_records, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
 from .passage import MINUTE, MOTION
 from .routine import EVENING, MORNING, estimate
-from .story import QUARTER, _clock, _duration, followup, interruptions, movement_groups, replay
+from .story import QUARTER, _clock, _duration, followup, interruptions, movement_timing, replay
 
 UNAVAILABLE = (OSError, ValueError, OverflowError, sqlite3.Error)  # includes WindowTooLarge
 
@@ -56,25 +55,19 @@ def _night(row, report, start, end, zone):
         row.update(state="empty", note="No overnight records were available. Activity is unknown.")
         return
     row.update(state="records", note="")
-    groups = movement_groups(rows, [millis(e["at"]) for e in rows])
+    timing = movement_timing(rows, start)
+    groups = timing["groups"]
     if not groups:
         row["note"] = "Only other signals were recorded. Movement is unknown."
         return
     midnight = start + 120 * MINUTE
-    starts = [group[0] for group in groups if group[0] >= midnight]
+    starts = timing["starts"]
     row["periods"] = len(starts)
     clock = _clock(start, end, zone)
-    # Group the whole night first so a burst crossing midnight is never
-    # mistaken for another start. Subtract instants, including on DST nights.
     if len(starts) > 1:
-        intervals = [right - left for left, right in pairwise(starts)]
-
-        def minutes(delta):
-            return int((delta + MINUTE // 2) // MINUTE)
-
-        row["startSpacing"] = dict(medianMinutes=minutes(median(intervals)),
+        row["startSpacing"] = dict(medianMinutes=timing["median"],
                                    starts=[clock(t) for t in starts],
-                                   minutes=[minutes(value) for value in intervals])
+                                   minutes=timing["minutes"])
     marks = ["."] * len(range(midnight, end, QUARTER))
     for group in groups:
         for t in group:
@@ -82,7 +75,7 @@ def _night(row, report, start, end, zone):
                 marks[(t - midnight) // QUARTER] = "M"
     row["bins"] = "".join(marks)
     if len(groups) >= 2:
-        gap, a, b = max((right[0] - left[-1], left[-1], right[0]) for left, right in pairwise(groups))
+        gap, a, b = timing["longest"]
         row.update(gap=_duration(gap), gapRange=f"{clock(a)} – {clock(b)}")
 
 
@@ -149,15 +142,10 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
             if not offset and now > end:
                 result["morning"] = followup(dict(data, events=morning), end, until, zone)
             report = dict(data, events=night)
-            if copy:
-                original = render(report, start, end, zone)
-                # Late arrivals or partial eviction must never silently change a saved night.
-                marker = "\nClock hours with records\n"
-                if ("\nStorage reported a problem." in copy or
-                        copy.split("\n", 6)[4:6] != original.split("\n", 6)[4:6] or
-                        copy.partition(marker)[2] != original.partition(marker)[2]):
-                    row["note"] = "Retained records differ from the saved night. Open its original briefing."
-                    continue
+            original = render(report, start, end, zone) if copy else None
+            if copy and not matches_records(copy, original):
+                row["note"] = "Retained records differ from the saved night. Open its original briefing."
+                continue
             _night(row, report, start, end, zone)
             checks = saved_checks(copy, start, end, zone)
             if checks:

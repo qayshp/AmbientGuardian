@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import datetime
 from itertools import pairwise
 import re
+from statistics import median
 
 from .history import millis
 from .night_checks import INTERRUPTIONS
@@ -50,6 +51,23 @@ def movement_groups(rows, times):
             periods.append([])
         periods[-1].append(t)
     return periods
+
+
+def movement_timing(rows, start):
+    """One rule for the seven-night view and longer-lived movement numbers."""
+    # Group the whole night before the midnight cut. A continuing burst
+    # cannot count as another start. Compare instants before rounding.
+    groups = movement_groups(rows, [millis(e["at"]) for e in rows])
+    starts = [group[0] for group in groups if group[0] >= start + 120 * MINUTE]
+    intervals = [b - a for a, b in pairwise(starts)]
+    gap = max(((b[0] - a[-1], a[-1], b[0]) for a, b in pairwise(groups)), default=None)
+
+    def minutes(delta):
+        return int((delta + MINUTE // 2) // MINUTE)
+
+    return dict(groups=groups, starts=starts, minutes=[minutes(delta) for delta in intervals],
+                median=minutes(median(intervals)) if intervals else None, longest=gap,
+                gap=minutes(gap[0]) if gap else None)
 
 
 def _movement(rows, times, clock):

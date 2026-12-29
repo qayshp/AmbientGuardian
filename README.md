@@ -53,6 +53,7 @@ Use the [task-specific checks](CONTRIBUTING.md#host-baseline) or [Android build 
 | [Deployment plan](docs/deployment-proposal.md), [updates after merge](docs/deployment-proposal.md#updates-after-a-merge) and [Android releases](docs/guardianclock-updates.md) | Host selection, proposed rollout from `main`, network, migration, recovery and acceptance checks |
 | [Architecture](docs/architecture.md) and [protocol](protocol/) | Component roles, transport, polling, stale frames, health and experimental activity |
 | [Dashboard](hub/README.md#local-room-dashboard) and [two-room pilot](docs/two-room-pilot.md) | Viewer access, history, manual pairing and field verification |
+| [Nightly numbers](hub/README.md#nightly-numbers-and-fixed-reference) and [comparison rules](docs/coverage.md#fixed-reference) | Optional movement history, reference dates, gaps and clearing |
 | [Android apps](android/README.md) and [installer lab](android/m0test/README.md) | Modules, fixture benchmarks and attended tests |
 | [Hardware](docs/hardware.md) and [device experiments](docs/device-experiments.md) | Verified devices, private-network topology, clock probes and release trials |
 | [Experiment log](docs/experiments.md), [device benchmarks](docs/benchmarks.md) and [computer benchmarks](docs/host-benchmarks.md) | Reproducible tests, failures and timing boundaries |

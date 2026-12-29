@@ -1,13 +1,16 @@
 "use strict";
 
 const el = id => document.getElementById(id);
-// The gateway authenticates each request. Only explicitly enabled viewers can correct times.
+// The gateway authenticates each request. Each editing capability needs a separate grant.
 const tailnetViewer = document.documentElement.hasAttribute("data-tailnet-viewer");
 const editRoutine = !tailnetViewer || document.documentElement.hasAttribute("data-routine-editor");
 const editOutings = !tailnetViewer || document.documentElement.hasAttribute("data-outing-editor");
+const editNumbers = !tailnetViewer || document.documentElement.hasAttribute("data-numbers-editor");
+const numbersView = typeof movementHistory === "function" ? movementHistory(el, element, request, editNumbers) : null;
 el("viewer-mode").hidden = !tailnetViewer;
 if (tailnetViewer && editRoutine) el("viewer-mode").textContent = "Edit times";
 if (tailnetViewer && editOutings) el("viewer-mode").textContent = editRoutine ? "Edit times & outings" : "Edit outings";
+if (tailnetViewer && editNumbers) el("viewer-mode").textContent = editRoutine || editOutings ? "Editing enabled" : "Manage numbers";
 el("settings-open").hidden = tailnetViewer;
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",
@@ -65,6 +68,7 @@ function ago(seconds) {
 }
 function show(section) {
   if (section !== "timeline") closePreview();
+  numbersView?.hide();
   closeMorning();
   el("overnight").classList.remove("dated");
   text("night-title", "Overnight activity");
@@ -862,6 +866,7 @@ function openGallery(photos, current, initial = 0) {
 
 function closeMorning() {
   closeGallery?.();
+  numbersView?.closeReport();
   ++morningRequest;
   el("morning-briefing").replaceChildren();
   el("morning-briefing").hidden = true;
@@ -875,6 +880,7 @@ function closeMorning() {
   text("morning-feedback", "");
 }
 function renderMornings(lost) {
+  numbersView?.sync(latest, lost);
   const reports = latest.morning_reports, dates = el("morning-date");
   const available = reports?.mornings || [];
   el("morning").hidden = !reports && !linkedMorning;
@@ -1012,6 +1018,7 @@ async function openMorning(preview) {
         brief.replaceChildren();
       }
       brief.hidden = !brief.childElementCount;
+      if (!brief.hidden) numbersView?.report(brief, date);
       el("morning-original").open = brief.hidden;
       el("morning-copy").hidden = false;
       el("morning-read").setAttribute("aria-expanded", "true");
@@ -1142,10 +1149,11 @@ function render() {
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {
   const correction = editRoutine && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/correction$/.test(path);
   const outing = editOutings && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/outing$/.test(path);
-  if (tailnetViewer && (pairingKey || (!correction && !outing && (method !== "GET" || body)))) throw new Error("Read-only viewer");
+  const numbers = editNumbers && method === "POST" && path === "/api/nightly-numbers";
+  if (tailnetViewer && (pairingKey || (!correction && !outing && !numbers && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(),
-    correction || outing || path.startsWith("/api/overnight?") || path.endsWith("/review") ? 12000 : tailnetViewer ? 5500 : 2200);
+    correction || outing || numbers || path.startsWith("/api/overnight?") || path.endsWith("/review") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
     const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;

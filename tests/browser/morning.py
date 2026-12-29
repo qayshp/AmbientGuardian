@@ -11,6 +11,7 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from hub import nightly_numbers
 from hub.dashboard import Dashboard, DashboardServer
 from hub.history import iso
 from hub.morning import window
@@ -22,8 +23,9 @@ def check():
     with tempfile.TemporaryDirectory() as base:
         root = Path(base)
         sources = [(str(i), "http://127.0.0.1:1/v1/frame", "unused") for i in range(3)]
-        def reopen():
+        def reopen(first_day=None):
             return Dashboard(sources, root / "settings.json", False,
+                             nightly_history_from=first_day,
                              history_path=root / "demo.sqlite3", morning_reports=True,
                              morning_route=Route("Room A", "Room B", 0, "Room C"))
 
@@ -160,11 +162,24 @@ def check():
             # Serve only from the reopened archive. Session counters and
             # checks must start fresh while saved warnings survive.
             dashboard.state.close()
-            if os.environ.get("AG_YEAR"):
+            numbers = os.environ.get("AG_NUMBERS")
+            if os.environ.get("AG_YEAR") or numbers:
                 change_policy(root / "demo.sqlite3", root / "settings.json", enable=True)
-            dashboard = reopen()
+            since = narrative - timedelta(days=35)
+            dashboard = reopen(str(since) if numbers else None)
             reports = dashboard.reports
             reports.check(dashboard.overnight, int(time.time()*1000))
+            if numbers:
+                # Give the UI a known reference and a sustained change. The
+                # interrupted night itself comes from the saved fixture above.
+                for i in range(35):
+                    value = dict(quality="ok", periods=5 if i < 28 else 8,
+                                 spacing=70 if i < 28 else 45, gap=95 if i < 28 else 62)
+                    key = str(since+timedelta(days=i))
+                    dashboard.numbers_revision = dashboard.state.with_history(
+                        nightly_numbers.append, key, value, dashboard.numbers_revision)
+                dashboard.collect_numbers()
+                assert dashboard.movement_history()["last"] == str(narrative)
             digest = hashlib.sha256(reports.download(str(yesterday))).hexdigest()
             for _ in range(3):
                 dashboard.state.begin_round(set())

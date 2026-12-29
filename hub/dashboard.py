@@ -19,6 +19,7 @@ import time
 import unicodedata
 from urllib.parse import parse_qsl, urlsplit
 
+from . import nightly_numbers as numbers
 from .core import Camera, SourceError
 from .corrections import CorrectionError, validate as validate_correction
 from .events import WindowTooLarge
@@ -47,6 +48,7 @@ ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/style.css": ("style.css", "text/css; charset=utf-8"),
           "/snapshot.js": ("snapshot.js", "text/javascript; charset=utf-8"),
           "/briefing.js": ("briefing.js", "text/javascript; charset=utf-8"),
+          "/numbers.js": ("numbers.js", "text/javascript; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 MAX_BODY = 16_384
 INTERVAL = 2.0
@@ -186,7 +188,7 @@ class VersionConflict(Exception):
 
 class Dashboard:
     def __init__(self, sources, path, demo, *, history_path=None, confirmed_removals=(), morning_reports=False,
-                 morning_route=None, expected_archive=None):
+                 morning_route=None, expected_archive=None, nightly_history_from=None):
         self.sources = sources
         self.ids = tuple(source[0] for source in sources)
         self.path = private_path(path)
@@ -234,6 +236,14 @@ class Dashboard:
             source["room"] = self.room_aliases.get(source["room"], source["room"])
         self.settings = initial
         self.measure_night = bool(morning_reports and morning_route and morning_route.other_room)
+        self.numbers_enabled = nightly_history_from is not None
+        self.numbers_problem = False
+        self.numbers_revision = None
+        self.numbers_pause = False
+        if self.numbers_enabled:
+            if not self.measure_night:
+                raise ValueError("Compact history needs verified three-room reports")
+            self.numbers_first = numbers.day_of(nightly_history_from)
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
                                expected_archive=expected_archive, measure_night=self.measure_night)
         self.reports = (MorningReports(history_path, self.state.report_scope(), annual_since=self.state.annual_since())
@@ -243,6 +253,14 @@ class Dashboard:
         for room in self.state.event_page()["rooms"]:
             self.rooms.setdefault(room, room)
         self.version = self.revision(initial, self.rooms, self.room_aliases)
+        if self.numbers_enabled:
+            if self.state.annual_since() is None:
+                self.state.close()
+                raise ValueError("Enable annual history before opting into compact numbers")
+            try:
+                self.numbers_revision = self.state.with_history(numbers.open_numbers, self.numbers_first, self._placement())
+            except (ValueError, TypeError, KeyError, RecursionError, OSError, sqlite3.Error):
+                self.numbers_problem = True  # Never sacrifice collection for a comparison.
 
     @staticmethod
     def revision(settings, rooms, aliases):
@@ -326,6 +344,75 @@ class Dashboard:
         self.reports.outings(result, int(time.time() * 1000), outing)
         return result
 
+    def _placement(self):
+        return numbers.placement(self.morning_route, self.settings, self.room_aliases)
+
+    def collect_numbers(self):
+        """A bounded follow-up to a successful morning report. Never touch photo payloads."""
+        if not self.numbers_enabled:
+            return False
+        try:
+            if self.numbers_problem or self.numbers_pause:
+                with self.lock:
+                    if self.numbers_pause:
+                        self.state.with_history(numbers.observe_placement, None)
+                        self.numbers_pause = False
+                    self.numbers_revision = self.state.with_history(numbers.open_numbers, self.numbers_first,
+                                                                    self._placement())
+            status = self.reports.status()
+            if status["status"] != "ready":
+                return False
+            pending = self.state.with_history(numbers.pending, status["mornings"])
+            if not pending:
+                self.numbers_problem = False
+                return False
+            key, revision, waiting = pending
+            day = numbers.day_of(key)
+            start, end = window(day)
+            text = self.reports.download(key)
+            if not text:
+                raise ValueError("Unverified source report")
+            view = self.overnight(start, end)
+            values = numbers.measure(day, view, text.decode("utf8"), self.morning_route.since_ms)
+            if self.reports.download(key) != text:
+                raise ValueError("Source report changed")
+            with self.lock:
+                if self.numbers_pause:
+                    raise numbers.Changed
+                self.numbers_revision = self.state.with_history(numbers.append, key, values, revision)
+                self.numbers_problem = False
+            return waiting > 1
+        except numbers.Changed:
+            return False  # A concurrent change invalidated this pass.
+        except (ValueError, TypeError, KeyError, OverflowError, RecursionError, OSError, sqlite3.Error):
+            self.numbers_problem = True
+            return False
+
+    def movement_history(self, day=None, *, change=None):
+        if not self.numbers_enabled:
+            raise CorrectionError(404)
+        with self.lock:
+            if change is not None:
+                if (set(change) != {"action", "revision"} or change["action"] not in ("clear", "restart")
+                        or not isinstance(change["revision"], str)
+                        or not re.fullmatch("[a-f0-9]{32}", change["revision"])):
+                    raise CorrectionError(400)
+                result = self.state.with_history(numbers.manage, change["action"], change["revision"],
+                                                 self._placement(), int(time.time()*1000))
+                self.numbers_problem = False
+                self.numbers_pause = False
+                self.numbers_revision = result["revision"]
+            else:
+                if self.numbers_pause:
+                    raise ValueError("Placement changed")
+                try:
+                    ending = numbers.day_of(day) if day else None
+                except ValueError:
+                    raise CorrectionError(400)
+                result = self.state.with_history(numbers.read, ending)
+            result["delayed"] = self.numbers_problem
+            return result
+
     def set_settings(self, document):
         settings = settings_from_document(document, self.ids, editing=True, persistent=self.persistent)
         labels = room_names(document)
@@ -354,6 +441,15 @@ class Dashboard:
             sources_changed = settings != self.settings
             if sources_changed:
                 self.state.prepare_settings(settings)
+            if self.persistent and self.state.annual_since() is not None:
+                future = numbers.placement(self.morning_route, settings, aliases)
+                if future != self._placement():
+                    try:
+                        self.numbers_revision = self.state.with_history(numbers.observe_placement, future)
+                    except (ValueError, TypeError, KeyError, OSError, sqlite3.Error, RecursionError):
+                        # A comparison problem must never block turning a source off.
+                        self.numbers_problem = self.numbers_pause = True
+                        self.numbers_revision = None
             write_settings(self.path, settings, rooms, aliases)
             if sources_changed:
                 self.state.configure(settings)
@@ -469,7 +565,8 @@ class Dashboard:
     def poll(self, stop):
         if self.reports is None:
             return self._sample_loop(stop)
-        writer = threading.Thread(target=self.reports.run, args=(self.morning_snapshot, stop), daemon=True)
+        writer = threading.Thread(target=self.reports.run, args=(self.morning_snapshot, stop, self.collect_numbers),
+                                  daemon=True)
         writer.start()
         try:
             self._sample_loop(stop)
@@ -625,9 +722,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/state":
             state = self.server.dashboard.snapshot()
             state["still_review"] = self.server.stills.enabled
+            state["nightly_numbers"] = self.server.dashboard.numbers_enabled
+            if state["nightly_numbers"]:
+                # A delay can begin without a successful write to advance the
+                # revision. Refresh the open comparison on failure and recovery.
+                state["numbers_version"] = (None if self.server.dashboard.numbers_problem
+                                            else self.server.dashboard.numbers_revision)
             if state["history"]["persistent"]:
                 state["history"]["as_of_ms"] = int(time.time() * 1000)
             self.json_reply(200, state)
+        elif match := re.fullmatch(r"/api/nightly-numbers(?:/([0-9]{4}-[0-9]{2}-[0-9]{2}))?", self.path):
+            self.number_reply(match[1])
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
             try:
                 # An older gateway cannot confirm the peer's image grant.
@@ -766,9 +871,31 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.update_cookie("passkey")
         self.session_status()
 
+    def number_reply(self, day=None):
+        write = self.command == "POST"
+        try:
+            if self.bearer and self.headers.get_all("X-Guardian-Numbers", []) != ["manage" if write else "read"]:
+                raise CorrectionError(403)
+            try:
+                payload = self.read_document() if write else None
+            except (ValueError, RecursionError):
+                raise CorrectionError(400)
+            data = self.server.dashboard.movement_history(day, change=payload)
+        except (CorrectionError, AuthError) as exc:
+            self.json_reply(exc.status, {"error": "History request declined."})
+        except numbers.Changed:
+            self.json_reply(409, {"error": "Reopen the preview."})
+        except (ValueError, KeyError, TypeError, RecursionError, OSError, OverflowError, sqlite3.Error):
+            self.json_reply(503, {"error": "Comparison unavailable."})
+        else:
+            self.json_reply(200, data)
+
     def do_POST(self):
         auth_route = self.path in {"/api/session", "/api/session/logout"} or self.path in PASSKEY_ROUTES
         if not self.allowed(not auth_route, browser_post=auth_route):
+            return
+        if self.path == "/api/nightly-numbers":
+            self.number_reply()
             return
         if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/(correction|outing)", self.path):
             try:
@@ -867,6 +994,8 @@ def main():
     parser.add_argument("--settings", type=Path, help="private source display settings file")
     parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
     parser.add_argument("--history", type=Path, help="private SQLite archive (new archives keep 15 days by default)")
+    parser.add_argument("--nightly-history-from", metavar="YYYY-MM-DD",
+                        help="opt in to longer numerical history from a verified morning on an annual archive")
     parser.add_argument("--morning-reports", action="store_true",
                         help="save private text summaries beside persistent history after 07:00 host time")
     parser.add_argument("--morning-route", type=Path,
@@ -914,7 +1043,7 @@ def main():
             # No requests are processed until setup is complete.
             server = stack.enter_context(DashboardServer(args.port, None, token, passkeys_path=passkeys))
             dashboard = Dashboard(sources, settings, args.demo, history_path=history, morning_reports=args.morning_reports,
-                                  morning_route=route,
+                                  morning_route=route, nightly_history_from=args.nightly_history_from,
                                   confirmed_removals=args.confirm_remove_source)
             stack.callback(dashboard.state.close)
             server.dashboard = dashboard

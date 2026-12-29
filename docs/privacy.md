@@ -61,9 +61,15 @@ While enabled, the host checks at startup and periodically, expiring managed rep
 
 An authorized reader of a retained photo can ask for a local replay of that image. It uses the same per-source consent, current image grant and expiry. The review process receives one JPEG in memory and returns only candidate scores and outlines. It has no recording, caching, notification or model-download step. Review results are discarded when leaving a photo. No outline, identity, extra still or longer retention is added to the report. See [review controls](../hub/README.md#passage-and-room-evidence).
 
-## Future access and retention
+### Compact nightly history
 
-The [reference prototype](../experiments/nightly-history.md) uses invented data. The approved follow-up design permits only compact nightly numbers beyond the year, while space allows, with explicit clearing. Annual mode alone does not enable this extra layer. Verify the active configuration and grants before making any claim about retention.
+Annual mode alone leaves this off. With a separate [opt-in](../hub/README.md#nightly-numbers-and-fixed-reference), dates, movement counts, typical spacing, longest gaps, quality flags and comparison versions may outlast detailed events without a fixed time limit. Treat these numbers as sensitive. The same private database holds the start and latest dates, version and status, a placement digest, the current reference dates and integrity checks. This layer adds no names, precise event times, stills, device identifiers, assessments or notes. It does not extend the image lifetime.
+
+The 32,768-row ceiling allows roughly 90 years at one row per night. At that ceiling the oldest unprotected row rotates first and the viewer indicates shortening. The active 14 remain protected. If a write would breach the host reserve or file budget, defer it and signal a delay. No details or pictures are evicted to make this write. Backfill requires the original report and matching event history to remain available.
+
+On withdrawal or retirement, clear compact numbers on the paired hub or an explicitly approved management device. Check that collection stays off after restart. Remove the relevant viewer grants for every address. A placement change pauses comparison and preserves the earlier history until cleared. Deleting event photos or turning off a viewer cannot erase independent summaries. Reconcile clears on **all** private backups and exports before any restore. Never use an older tool to bypass the downgrade guard.
+
+## Future access and retention
 
 [Product goals PV-01–05 and IN-01–02](AmbientGuardian-Product-Handoff.md#7-privacy-and-incident-review) do not expand pilot permissions. Keep reporting useful without photographs. Use non-imaging sensing inside bathrooms. Treat room histories, derived estimates, caregiver notes and exports as sensitive. A future testing mode needs visible status and automatic expiry.
 
