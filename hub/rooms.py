@@ -356,6 +356,13 @@ class RoomState:
         with self._lock:
             return self._timeline.archive.annual_since
 
+    def with_history(self, operation, *args):
+        """Run only bounded local database work under the existing writer lock."""
+        with self._lock:
+            if self._timeline.archive is None:
+                raise ValueError("History unavailable")
+            return operation(self._timeline.archive, *args)
+
     def close(self):
         with self._lock:
             self._timeline.close()

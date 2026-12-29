@@ -83,6 +83,9 @@ def change_policy(database, settings, *, enable, preview=False):
                 return False
             if not enable and not 0 <= now - since < DAY_MS:
                 raise ValueError("The one-day recovery window has ended")
+            if not enable and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='nightly_numbers'").fetchone():
+                raise ValueError("Use a compatible annual writer for a compact history archive")
             if db.execute("SELECT 1 FROM events WHERE ms<=? OR ms>? LIMIT 1", (now-PHOTO_MS, now)).fetchone():
                 raise ValueError("History does not fit the short policy. Check the clock and original writer.")
             check_transition(path, db, now)

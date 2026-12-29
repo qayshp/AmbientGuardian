@@ -1,6 +1,6 @@
 # Longer history and a fixed comparison
 
-**Design and offline rehearsal · December 28, 2026 · [#85](https://github.com/qayshp/AmbientGuardian/issues/85).** The owner prefers a year of detail and a smaller, space-dependent record after that. Photos keep their existing maximum lifetime. This is the original design record. See [annual history](../hub/README.md#one-year-event-history) for the implemented lifetimes and [handoff](../docs/handoff.md) for deployment status. The comparison and longer-lived aggregates are still proposals.
+**Design and offline rehearsal · December 28, 2026 · [#85](https://github.com/qayshp/AmbientGuardian/issues/85).** This is the original design and simulation record. Follow [annual history](../hub/README.md#one-year-event-history) and [compact numbers](../hub/README.md#nightly-numbers-and-fixed-reference) for implemented controls. See [eligibility](../docs/coverage.md#fixed-reference) for the actual thresholds and [handoff](../docs/handoff.md) for deployment status.
 
 Open [the example](nightly-history.html) from a local checkout. It uses invented numbers and no network. Change the scenario or date, compare movement, start spacing and gaps, then open the seven rows. Two recent weeks can agree with each other while both have moved away from the original reference. A single busy night can disappear into a median, so keep the selected night visible.
 

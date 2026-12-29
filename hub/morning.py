@@ -74,6 +74,14 @@ def _check_lines(review, clock, story=None):
     return lines
 
 
+def matches_records(copy, current):
+    """Compare totals and the hour/group breakdown. Room renames are harmless."""
+    marker = "\nClock hours with records\n"
+    return ("\nStorage reported a problem." not in copy
+            and copy.split("\n", 6)[4:6] == current.split("\n", 6)[4:6]
+            and copy.partition(marker)[2] == current.partition(marker)[2])
+
+
 def render(report, start_ms, end_ms, zone=None):
     """Use host wall time unless a test supplies a zone. No inference about gaps."""
     def local(ms):

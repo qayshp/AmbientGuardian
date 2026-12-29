@@ -11,8 +11,10 @@ import time
 from .dashboard import (Dashboard, DashboardServer, check_token, demo_sources, private_path,
                         room_aliases, room_names, settings_from_document, viewer_token)
 from .history import consent_map, supervisor_identity, unique_fields
+from .nightly_numbers import day_of
 from .pairing import dashboard_sources
 from .passage import Route
+from .retention import archive_policy
 from .supervisor import (BUSY_PORT, FAILED, HEARTBEAT, HISTORY, PREREQUISITES, STALE, STOPPED, put)
 
 KEY = "dashboard-viewer.key"
@@ -49,6 +51,7 @@ class Profile:
     scope: str
     archive_id: bytes
     route: Route | None
+    nightly_history_from: str | None
 
 
 def preflight(home, *, writer_owned=False):
@@ -64,11 +67,16 @@ def preflight(home, *, writer_owned=False):
         return json.loads(file(name).read_text("utf-8-sig"), object_pairs_hook=unique_fields)
 
     spec = document(HOST)
-    require(isinstance(spec, dict) and set(spec) - {"passage_review"} == {"mode", "port", "morning_reports"})
+    require(isinstance(spec, dict) and
+            set(spec) - {"passage_review", "nightly_history_from"} == {"mode", "port", "morning_reports"})
     require(type(spec["port"]) is int and 1 <= spec["port"] <= 65535)
     require(type(spec["morning_reports"]) is bool)
     require(type(spec.get("passage_review", False)) is bool)
     route = Route.load(file(PASSAGE)) if spec.get("passage_review") else None
+    first = spec.get("nightly_history_from")
+    if "nightly_history_from" in spec:
+        require(spec["mode"] == "paired" and spec["morning_reports"] and route and route.other_room)
+        day_of(first)
     token = check_token(file(KEY).read_text("ascii").strip())
     routes = None
     if spec["mode"] == "paired":
@@ -93,14 +101,18 @@ def preflight(home, *, writer_owned=False):
     mode = "rw" if writer_owned else "ro"
     with closing(sqlite3.connect(file(HISTORY).as_uri() + "?mode=" + mode, uri=True, timeout=1)) as db:
         archive_id = supervisor_identity(db, approved)
+        if first:
+            require(archive_policy(db) is not None)
     fingerprint = hashlib.sha256(archive_id)
     fingerprint.update(token.encode("ascii"))
     fingerprint.update(json.dumps(spec, sort_keys=True).encode())
     if route:
         fingerprint.update(json.dumps([route.origin, route.passage, route.since_ms]).encode())
+        if first:
+            fingerprint.update(json.dumps(route.other_room).encode())
     if routes:
         fingerprint.update(source_data)
-    return Profile(spec["port"], spec["morning_reports"], token, routes, fingerprint.hexdigest(), archive_id, route)
+    return Profile(spec["port"], spec["morning_reports"], token, routes, fingerprint.hexdigest(), archive_id, route, first)
 
 
 def serve(home, scope, enabled, ready):
@@ -123,6 +135,7 @@ def serve(home, scope, enabled, ready):
             return STOPPED
         dashboard = Dashboard(sources, home / SETTINGS, is_demo, history_path=home / HISTORY,
                               morning_reports=profile.reports, morning_route=profile.route,
+                              nightly_history_from=profile.nightly_history_from,
                               expected_archive=profile.archive_id)
         stack.callback(dashboard.state.close)
         server.dashboard = dashboard

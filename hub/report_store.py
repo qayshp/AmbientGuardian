@@ -373,10 +373,11 @@ class MorningReports:
             return errors[0], healthy
         return ("catching_up" if len(missing) > 1 else "ready"), healthy
 
-    def run(self, snapshot, stop):
+    def run(self, snapshot, stop, after=None):
         while not stop.is_set():
             result = self.check(snapshot, int(time.time() * 1000))
-            stop.wait(5 if result == "catching_up" else 30)
+            pending = after and result == "ready" and not stop.is_set() and after()
+            stop.wait(5 if pending or result == "catching_up" else 30)
 
 
 def check_transition(database, db, now):

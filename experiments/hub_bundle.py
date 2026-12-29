@@ -16,11 +16,11 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = "hub/models/object_detection_nanodet_2022nov.onnx"
 MODEL_HASH = "4b82da9944b88577175ee23a459dce2e26e6e4be573def65b1055dc2d9720186"
 MODULES = """activity core corrections dashboard detector events fixture guardianhub history
-             leases managed morning nanodet night night_checks outing_reviews outings pairing passage report_store
+             leases managed morning nanodet night night_checks nightly_numbers outing_reviews outings pairing passage report_store
              retention rooms route_review routine still_review story supervisor viewer_auth week"""
 FILES = frozenset({"hub/" + name + ".py" for name in MODULES.split()} | {
     "hub/requirements.txt", "hub/web/app.js", "hub/web/style.css", "hub/web/index.html",
-    "hub/web/briefing.js", "hub/web/snapshot.js",
+    "hub/web/briefing.js", "hub/web/snapshot.js", "hub/web/numbers.js",
     MODEL, "hub/models/LICENSE", "hub/models/README.md",
     "tests/fixtures/README.md", "tests/fixtures/upright.jpg", "tests/fixtures/chelsea.jpg",
     "tests/fixtures/walk.jpg", "tests/fixtures/camera.jpg",

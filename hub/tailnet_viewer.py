@@ -25,6 +25,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/style.css": ("style.css", "text/css"),
           "/snapshot.js": ("snapshot.js", "text/javascript"),
           "/briefing.js": ("briefing.js", "text/javascript"),
+          "/numbers.js": ("numbers.js", "text/javascript"),
           "/notices.js": ("notices.js", "text/javascript"),
           "/push-worker.js": ("push-worker.js", "text/javascript"),
           "/app.webmanifest": ("app.webmanifest", "application/manifest+json"),
@@ -37,6 +38,8 @@ REVIEW = re.compile(r"/api/events/[0-9a-f]{24}/review")
 DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
 CORRECTION = re.compile(rf"/api/mornings/({DAY})/(correction|outing)")
+NUMBERS = re.compile(rf"/api/nightly-numbers(?:/{DAY})?")
+NUMBERS_PATH = "/api/nightly-numbers"
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 JSON = "application/json"
 MAX_REPLY = 16 * 1024 * 1024
@@ -117,11 +120,13 @@ def grant(headers, policy, identify, *, body_size=0):
     return device
 
 
-def route(target, images):
+def route(target, images, *, numbers=False):
     if len(target) > 4096 or not re.fullmatch(r"[!-~]+", target) or "#" in target:
         return None
     if target in STATIC:
         return STATIC[target][1]
+    if numbers and NUMBERS.fullmatch(target):
+        return JSON
     if target == "/api/state" or target.partition("?")[0] in ("/api/overnight", "/api/events"):
         return JSON
     if REPORT.fullmatch(target):
@@ -173,10 +178,26 @@ def correction_body(day, body, *, outing=False):
     return json.dumps(change, separators=(",", ":")).encode()
 
 
-def fetch(target, mime, images, key_file, worker_file, *, correction=None):
+def number_control(body):
+    def unique(pairs):
+        data = dict(pairs)
+        if len(data) != len(pairs):
+            raise ValueError("Duplicate field")
+        return data
+    change = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if (not isinstance(change, dict) or set(change) != {"action", "revision"}
+            or change["action"] not in ("clear", "restart") or not isinstance(change["revision"], str)
+            or not re.fullmatch("[0-9a-f]{32}", change["revision"])):
+        raise ValueError("Invalid preview")
+    return json.dumps(change, separators=(",", ":")).encode()
+
+
+def fetch(target, mime, images, key_file, worker_file, *, correction=None, numbers=False):
     if REVIEW.fullmatch(target) and (not images or mime != JSON):
         raise ValueError("Image grant required")
-    if correction is not None and (not CORRECTION.fullmatch(target) or mime != JSON):
+    if NUMBERS.fullmatch(target) and (not numbers or mime != JSON):
+        raise ValueError("Nightly numbers grant required")
+    if correction is not None and (not (CORRECTION.fullmatch(target) or target == NUMBERS_PATH) or mime != JSON):
         raise ValueError("Invalid correction target")
     upstream = HTTPConnection(LOCAL, HUB_PORT, timeout=10)
     try:
@@ -188,6 +209,8 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None):
             raise ValueError("Invalid viewer configuration")
         # No incoming request headers, cookies, redirects or methods are relayed.
         headers = {"Authorization": "Bearer " + token}
+        if numbers and NUMBERS.fullmatch(target):
+            headers["X-Guardian-Numbers"] = "read" if correction is None else "manage"
         if correction is not None and target.endswith("/outing"):
             headers["X-Guardian-Outing-Editor"] = "1"
         if images and correction is None and (target.endswith("/context") or REVIEW.fullmatch(target)):
@@ -233,7 +256,7 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         # Preserve the same-origin Origin header for approved POSTs even without phone notices.
         writable = mime == "text/html" and (PHONE_HEAD in data or b" data-routine-editor" in data
-                                          or b" data-outing-editor" in data)
+                                          or b" data-outing-editor" in data or b" data-numbers-editor" in data)
         self.send_header("Referrer-Policy", "same-origin" if writable else "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -248,18 +271,21 @@ class Viewer(BaseHTTPRequestHandler):
 
     def do_POST(self):
         match = CORRECTION.fullmatch(self.path)
+        control = self.path == NUMBERS_PATH
         # Drain small rejected requests too. On Windows unread bytes can reset
         # the connection before the browser receives a 400 or 405 response.
         size = self.headers.get("Content-Length", "")
         bounded = re.fullmatch(r"[1-9][0-9]{0,4}", size) and int(size) <= 8192
         body = self.rfile.read(int(size)) if bounded else b""
-        if not match and (self.path != "/api/notice" or not getattr(self.server, "notice", None)):
+        if not (match or control) and (self.path != "/api/notice" or not getattr(self.server, "notice", None)):
             return self.respond(405)
-        if (not bounded or len(body) != int(size) or (match and len(body) > 1024)
+        if (not bounded or len(body) != int(size) or ((match or control) and len(body) > 1024)
                 or self.headers.get_all("Content-Type") != [JSON]):
             return self.respond(400)
         if match:
             return self.correct(match[1], body, match[2])
+        if control:
+            return self.correct(None, body, "numbers")
         # The opted-in phone manages its own notification destination entirely here.
         self.notice_status(body)
 
@@ -274,15 +300,24 @@ class Viewer(BaseHTTPRequestHandler):
                 return self.respond(403)
             policy = read(self.server.policy)
             device = grant(self.headers, policy, whois, body_size=len(body))
-            grant_name = "outing_reviews" if action == "outing" else "corrections"
+            grant_name = {"correction": "corrections", "outing": "outing_reviews", "numbers": "manage_numbers"}[action]
             if not device or device.get(grant_name) is not True or not self.approved_request(policy, body):
                 return self.respond(403)
+            if action == "numbers" and device.get("nightly_numbers") is not True:
+                return self.respond(403)
             try:
-                change = correction_body(day, body, outing=action == "outing")
+                change = (number_control(body) if action == "numbers"
+                          else correction_body(day, body, outing=action == "outing"))
             except (ValueError, RecursionError):
                 return self.respond(400)
-            status, data = fetch(f"/api/mornings/{day}/{action}", JSON, False,
-                                 self.server.key, self.server.worker, correction=change)
+            if action == "numbers":
+                status, data = fetch(NUMBERS_PATH, JSON, False, self.server.key, self.server.worker,
+                                     correction=change, numbers=True)
+                if grant(self.headers, read(self.server.policy), whois, body_size=len(body)) != device:
+                    return self.respond(403)
+            else:
+                status, data = fetch(f"/api/mornings/{day}/{action}", JSON, False,
+                                     self.server.key, self.server.worker, correction=change)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
                 subprocess.SubprocessError, HTTPException):
             return self.respond(503)
@@ -321,7 +356,8 @@ class Viewer(BaseHTTPRequestHandler):
             if device is None:
                 return self.respond(403, b"Access requires an approved Tailscale device.")
             images = device.get("images") is True
-            mime = route(self.path, images)
+            numbers = device.get("nightly_numbers") is True
+            mime = route(self.path, images, numbers=numbers)
             if mime is None:
                 return self.respond(404)
             if self.path in STATIC:
@@ -332,6 +368,8 @@ class Viewer(BaseHTTPRequestHandler):
                         marker += b" data-routine-editor"
                     if device.get("outing_reviews") is True:
                         marker += b" data-outing-editor"
+                    if numbers and device.get("manage_numbers") is True:
+                        marker += b" data-numbers-editor"
                     content = content.replace(b" data-tailnet-viewer>", marker + b">", 1)
                 if self.path == "/" and getattr(self.server, "notice", None):
                     try:
@@ -342,10 +380,17 @@ class Viewer(BaseHTTPRequestHandler):
                 return self.respond(200, content, mime)
             if not self.approved_request(policy, None):
                 return self.respond(403)
-            status, data = fetch(self.path, mime, images, self.server.key, self.server.worker)
-            if REVIEW.fullmatch(self.path):
+            options = {"numbers": True} if numbers and NUMBERS.fullmatch(self.path) else {}
+            status, data = fetch(self.path, mime, images, self.server.key, self.server.worker, **options)
+            if self.path == "/api/state" and status == 200:
+                state = json.loads(data)
+                state["nightly_numbers"] = numbers and state.get("nightly_numbers") is True
+                if not state["nightly_numbers"]:
+                    state.pop("numbers_version", None)
+                data = json.dumps(state, allow_nan=False).encode()
+            if REVIEW.fullmatch(self.path) or options:
                 current = grant(self.headers, read(self.server.policy), whois)
-                if not current or current != device or current.get("images") is not True:
+                if not current or current != device:
                     return self.respond(403)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
                 subprocess.SubprocessError, HTTPException):

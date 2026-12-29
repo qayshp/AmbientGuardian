@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/snapshot.js" defer></script>
   <script src="/briefing.js" defer></script>
+  <script src="/numbers.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -114,6 +115,10 @@
           <button id="morning-close" type="button">Close saved report</button>
         </div>
       </section>
+      <details id="numbers-history" hidden>
+        <summary>Nightly numbers &amp; fixed reference</summary>
+        <div id="numbers-content"></div>
+      </details>
       <section id="morning-notices" aria-labelledby="notice-heading" hidden>
         <h2 id="notice-heading">Morning notifications</h2>
         <p class="sub">Get a reminder around 9 AM Pacific when your report is ready. The reminder can appear on your Lock Screen. Connect to Tailscale to read the report.</p>
