@@ -181,8 +181,10 @@ def check():
                 dashboard.collect_numbers()
                 assert dashboard.movement_history()["last"] == str(narrative)
             digest = hashlib.sha256(reports.download(str(yesterday))).hexdigest()
-            for _ in range(3):
-                dashboard.state.begin_round(set())
+            for error in ("age_limit_exceeded", "capture_did_not_advance", "age_limit_exceeded"):
+                cycle, _ = dashboard.state.begin_round({"0"})
+                dashboard.state.observe("0", dict(health="stale_frame", freshness="stale",
+                                                   error=error), poll_round=cycle)
             cycle, _ = dashboard.state.begin_round({"1"})
             dashboard.state.observe("1", dict(session="trial", sequence=1, capture_elapsed_ms=100,
                                     time_basis="fixture-production", age_upper_ms=90, freshness="fresh",

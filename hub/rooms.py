@@ -1,5 +1,5 @@
 """Metadata-only room evidence for the supervised pilot. Times are hub-local."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import math
 import threading
@@ -26,14 +26,19 @@ class SourceHealth:
     recoveries: int = 0
     backoff: int = 0
     retry_at: float | None = None
+    losses: dict[str, int] = field(default_factory=dict)
+    low_contrast_scene: int = 0
 
-    def missing(self, *, deferred=False, retry_at=None):
+    def missing(self, cause, *, deferred=False, retry_at=None):
+        cause = "retry" if deferred else cause
+        self.losses[cause] = self.losses.get(cause, 0) + 1
         self.consecutive += 1
         self.longest = max(self.longest, self.consecutive)
         self.backoff += int(deferred)
         self.retry_at = retry_at
 
-    def received(self, now):
+    def received(self, now, *, low_contrast=False):
+        self.low_contrast_scene += int(low_contrast)
         if self.consecutive >= GAP_CHECKS:
             self.recoveries += 1
             self.previous_gap = self.consecutive
@@ -48,7 +53,8 @@ class SourceHealth:
         return dict(last_reply_s=age(self.last_reply), last_recovery_s=age(self.last_recovery),
                     last_gap_checks=self.previous_gap, consecutive=self.consecutive,
                     gap=self.consecutive >= GAP_CHECKS, longest=self.longest, recoveries=self.recoveries,
-                    backoff=self.backoff, retry_in_s=None if self.retry_at is None else max(0., self.retry_at - now))
+                    backoff=self.backoff, retry_in_s=None if self.retry_at is None else max(0., self.retry_at - now),
+                    losses=self.losses.copy(), low_contrast_scene=self.low_contrast_scene)
 
 
 @dataclass
@@ -107,6 +113,7 @@ class Reading:
     age: float | None
     status: str
     reason: str
+    cause: str = "other"
 
     def at(self, now):
         age = None if self.age is None else self.age + max(0., now - self.observed)
@@ -127,17 +134,25 @@ def _classify(row, now, cursor):
     age = None
     if type(raw_age) in (float, int) and math.isfinite(raw_age) and raw_age >= 0:
         age = raw_age / 1000
-    def unknown(reason):
-        return Reading(now, age, "unknown", reason), cursor
+    def unknown(reason, cause="other"):
+        return Reading(now, age, "unknown", reason, cause), cursor
 
     def unhealthy():
         reasons = {"stale_frame": "Stale or repeated frame", "unusable_frame": "Unusable frame",
                    "unpaired": "Waiting for source pairing", "unauthorized": "Source authorization failed",
                    "camera_unavailable": "Camera unavailable", "source_unreachable": "Source unreachable",
                    "model_unavailable": "Detector unavailable"}
+        # Only internal categories may reach counters. Never echo a node's error.
+        health = row.get("health")
+        if health == "stale_frame":
+            stage = {"capture_did_not_advance": "repeat", "age_limit_exceeded": "arrival",
+                     "expired_during_processing": "processing"}.get(row.get("error"), "stale")
+            return unknown(reasons[health], stage)
         if row.get("error") == "low_contrast":
-            return unknown("Too little contrast")
-        return unknown(reasons.get(row.get("health"), "Source health unknown"))
+            return unknown("Too little contrast", "low_contrast")
+        if health in reasons:
+            return unknown(reasons[health], health)
+        return unknown("Source health unknown")
     if row.get("freshness") != "fresh":
         if row.get("health") != "ok":
             return unhealthy()
@@ -151,10 +166,10 @@ def _classify(row, now, cursor):
         return unknown("Frame metadata unavailable")
     if cursor and session == cursor[0]:
         if seq <= cursor[1] or capture < cursor[2] or (basis == cursor[3] == "sensor-realtime" and capture == cursor[2]):
-            return unknown("Stale or repeated frame")
+            return unknown("Stale or repeated frame", "repeat")
     cursor = (session, seq, capture, basis)
     if age > MAX_AGE_S:
-        return unknown("Observation expired")
+        return unknown("Observation expired", "publication")
     if row.get("health") != "ok":
         return unhealthy()
     visible = row.get("person_visible")
@@ -239,7 +254,7 @@ class RoomState:
             # also prevent a new request in the slot we are about to start.
             for source in self._pending:
                 self._checks[source].miss()
-                self._health[source].missing()
+                self._health[source].missing("deadline")
                 self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
                 self._scene_support.pop(source, None)
             if self._pending:
@@ -257,7 +272,7 @@ class RoomState:
                     revisions[source] = self._generations[source]
                 else:
                     self._checks[source].miss()
-                    self._health[source].missing()
+                    self._health[source].missing("busy")
                     self._readings[source] = Reading(now, None, "unknown", "Source missed its sampling deadline")
                     self._scene_support.pop(source, None)
             self._pending = set(revisions)
@@ -286,8 +301,8 @@ class RoomState:
         self._last = Sighting(room, positive.observed, stamp)
 
     def observe(self, source_id, row, *, poll_round, now=None, wall=None, generation=None, jpeg=None,
-                retry_at=None, deferred=False):
-        """Publish one worker result. Only a new unambiguous positive can advance last_seen."""
+                retry_at=None, deferred=False, sampled_at=None):
+        """Publish one result. Only a trusted frame may trigger an evidence fetch."""
         with self._lock:
             setting = self._settings[source_id]
             if not setting["enabled"] or (generation is not None and generation != self._generations[source_id]):
@@ -299,6 +314,11 @@ class RoomState:
             if prev and now < prev.observed:
                 return
             previous_cursor = cursor = self._cursors.get(source_id)
+            # Age through both route verification and waiting for this lock.
+            # Use the same bound for event timestamps and last_seen eligibility.
+            age = row.get("age_upper_ms")
+            if sampled_at is not None and type(age) in (int, float) and age >= 0:
+                row = dict(row, age_upper_ms=age + max(0., now - sampled_at) * 1000)
             if row.get("source_id", source_id) != source_id or row.get("version", 1) != 1:
                 reading = Reading(now, None, "unknown", "Observation does not match the configured source")
             else:
@@ -319,12 +339,13 @@ class RoomState:
             if self._night:
                 self._night.settle(source_id, reading, self._scene_support[source_id], cursor, wall)
             if reading.status in ("positive", "negative") or self._scene_support[source_id] is True:
-                self._health[source_id].received(now)
+                self._health[source_id].received(now, low_contrast=reading.cause == "low_contrast")
             else:
-                self._health[source_id].missing(deferred=deferred, retry_at=retry_at)
+                self._health[source_id].missing(reading.cause, deferred=deferred, retry_at=retry_at)
             if trusted:
                 self._timeline.observe(source_id, setting, row, reading.status, now, wall, jpeg)
             self._settle_reading(source_id, reading, now, wall)
+            return trusted
 
     def available_images(self, keys):
         with self._lock:

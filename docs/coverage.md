@@ -29,6 +29,10 @@ For a future [record](AmbientGuardian-Product-Handoff.md#proposed-minimum-data-c
 
 Keep retry waits and deadline misses separate. Discard late results. At timeout, a previous round can update Last seen only for one unambiguous room with a still-fresh detection, at the original observation time. Rechecking a route after inference consumes the frame's age budget. Diagnostics reset on restart and changed source settings. They cannot reconstruct an earlier night or distinguish a powered-off device from lost transport.
 
+**Session breakdown.** Each source's `source_health.losses` has one fixed category per settled check with neither usable signal. Missing keys mean zero when this map exists. Older hubs omit the map. The `deadline` and `busy` counts split `sample_checks.missed`. A late round followed by a busy worker counts once in each. The `retry` count matches `backoff`. Do not add these legacy counts again. A settings cancellation is separate. `low_contrast_scene` is a subset of scene replies and never a loss. No raw errors, captures or diagnostic timeseries are saved.
+
+The first rejection point distinguishes a repeated frame, an age bound already exceeded on arrival, expiry during processing and expiry before publication. Age includes rechecking the route and waiting to enter the room state lock. A synthetic regression against `ce7795d` on 2026-12-29 accepted a 1,950 ms frame after a further 100 ms delay before publication. With the revised check, 2,000 ms still qualifies and 2,001 ms contributes neither signal, a sighting, an evidence request nor an overnight success. This test establishes a possible failure mode. It cannot diagnose previous household gaps. In the next approved trial compare the counters for the same worker before and after a gap, keeping the age limit and two-second cadence fixed.
+
 Run `python -m unittest discover -s tests -p test_offline_dashboard.py -v` for the three-source mid-session loss, peer progress, recovery, identity and still-preservation checks. Repeat for `test_source_retry.py` and `test_rooms.py` for controlled clocks, overlap and stale evidence.
 
 ## Synthetic decisions
