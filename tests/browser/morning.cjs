@@ -333,6 +333,90 @@ async function checkNotices(page, base) {
 
 // Simulate only the transport over the existing disposable dashboard. The
 // gateway's allowlist and application routes have separate Python tests.
+// Use the disposable proxy above. Advance the clock only after the browser
+// has handled the previous response. Do not depend on real network outages.
+async function checkReconnect(page, base, date) {
+  await page.goto("about:blank");
+  const now = Date.now();
+  await page.clock.install({time: new Date(now - 5000)});
+  await page.clock.pauseAt(new Date(now));
+  const failures = [503, "network"];
+  let calls = 0;
+  await page.route(base + "api/state", route => {
+    calls++;
+    const failure = failures.shift();
+    if (failure === "network") return route.abort();
+    if (failure) return route.fulfill({status: failure, body: ""});
+    return route.fallback();
+  });
+  const message = page.locator("#viewer-message");
+  const retry = page.locator("#viewer-retry");
+  const advance = ms => page.clock.fastForward(ms);
+  const pending = seconds => message.filter({hasText: "in " + seconds + " second"}).waitFor();
+  const stopped = () => message.filter({hasText: "Dashboard unavailable"}).waitFor();
+  const opened = async () => {
+    await page.locator("#morning-copy").waitFor();
+    assert.equal(await page.locator("#morning-date").inputValue(), date);
+  };
+  await page.goto(base + "#morning=" + date);
+  await pending(1);
+  await advance(1000);
+  await pending(3);
+  await advance(3000);
+  await opened();
+  assert.equal(calls, 3);
+
+  // A mid-session failure must remove private content immediately. After
+  // three unsuccessful retries, only explicit retry may resume this page.
+  failures.push(502, 503, 504, 503);
+  await advance(2500);
+  await pending(1);
+  await checkCleared(page);
+  assert.equal(await page.locator("#sources").textContent(), "");
+  assert(await retry.isVisible());
+  for (const delay of [1, 3, 8]) {
+    await pending(delay);
+    await advance(delay * 1000);
+  }
+  await stopped();
+  await advance(30000);
+  assert.equal(calls, 7);
+
+  for (const status of [401, 403, 500]) {
+    failures.push(status);
+    const before = calls;
+    await retry.dispatchEvent("click");
+    await stopped();
+    await advance(30000);
+    assert.equal(calls, before + 1);
+    await checkCleared(page);
+  }
+
+  // Hiding the page cancels retries. Returning and manual retry must not
+  // leave a second poll chain or replace the date in the original link.
+  failures.push(503, 503);
+  await retry.dispatchEvent("click");
+  await pending(1);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", {configurable: true, value: true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const hidden = calls;
+  await advance(15000);
+  assert.equal(calls, hidden);
+  await checkCleared(page);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await pending(1);
+  await retry.dispatchEvent("click");
+  await opened();
+  await advance(1500);
+  assert.equal(calls, hidden + 2);
+  console.log("PASS temporary viewer outage, bounded retries, date recovery, denial and hide");
+}
+
 async function checkReadOnly(browser, base, token, ending, digest, earlier, measured, narrative) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
@@ -597,6 +681,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await page.locator("#overview").waitFor();
   await checkCleared(page);
   assert.equal(await page.locator("#settings:visible, #settings-open:visible").count(), 0);
+  await checkReconnect(page, base, ending);
   assert.equal(unexpected, 0);
   await page.close();
   console.log("PASS dated read-only links, missing and invalid mornings, access withdrawal, retry and settings suppression");
@@ -671,6 +756,23 @@ async function checkCorrections(browser, base, token, date) {
     const restored = await open();
     assert.match(await restored.locator('.brief-trip[data-status="Excluded"]').first().innerText(), /Incorrect detection/);
     assert.equal(await restored.locator("#morning-text").textContent(), original);
+    // An interrupted write is ambiguous. Only the caregiver may repeat it.
+    let attempts = 0;
+    await restored.route(outingEndpoint, route => {
+      attempts++;
+      return route.fulfill({status: 503, body: ""});
+    });
+    const interrupted = restored.locator('.brief-trip[data-status="Excluded"]').first();
+    await interrupted.locator("summary").click();
+    await interrupted.locator(".outing-review select").selectOption("uncertain");
+    await interrupted.getByText("Save review").click();
+    await interrupted.getByText(/Save could not be verified/).waitFor();
+    await restored.route(base + "api/state", route => route.fulfill({status: 503, body: ""}), {times: 1});
+    await restored.locator("#viewer-retry").waitFor();
+    await checkCleared(restored);
+    await interrupted.waitFor();
+    assert.match(await interrupted.innerText(), /Incorrect detection/);
+    assert.equal(attempts, 1);
     await restored.close();
     await input.selectOption("uncertain");
     await trip.getByText("Save review").click();
