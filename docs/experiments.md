@@ -2,6 +2,16 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Morning briefing verification
+
+**On-demand comparison.** [#121](https://github.com/qayshp/AmbientGuardian/pull/121) applied the [passage experiment](#december-29-2026--passage-motion-comparison) to [three separate measures](coverage.md#possible-outings-in-a-morning-briefing). The original report still supplies the bathroom estimate. Replaying identical retained rows with the earlier and current movement rule gave identical period starts. A change in alerts can reflect visibility, repeated detections or a longer pause. Private review found examples of missed detections on returns and stationary objects mistaken for people. A picture can support a route without establishing who moved, why, or whether they were asleep. Compare the same rule across nights and check the camera view independently of frame freshness.
+
+**Checks at [1a625da](https://github.com/qayshp/AmbientGuardian/commit/1a625da0e87ce39feec88bd14dac58776387d3b5).** [Windows, Linux and packaging](https://github.com/qayshp/AmbientGuardian/actions/runs/52606198232) passed. The local Windows suite ran 467 tests with two skips for link privileges and optional integration with a held change. [Synthetic browser checks](../tests/browser/morning.py) covered Chrome and WebKit at 320, 390 and 1200 pixels. An isolated switch, rollback and reopen preserved the simulated reports, events, photos, nightly numbers and settings. The host passed 89 isolated tests. Both package digests matched the same hosted build.
+
+**Windows pilot.** The hub and private viewer now serve this revision. The hub restarted on the first attempt. All three sources responded within 19 seconds of handoff and continued advancing through a 125-second check with some missed samples. Retained event and photo digests matched across the switch. The viewer restarted separately while the writer stayed running. Approved access, reminder status, retention and existing correction references were unchanged. No clocks were updated.
+
+Two private viewer reads returned HTTP 503 during handoff verification. They recovered before the viewer switch. The cause remains open. Both browsers subsequently opened all available dated reports through the private viewer without errors, including a legacy report without the required checks. Original text hashes matched. Counts agreed with a separate replay and the week view. At both widths the evidence button led to the right section and the expanded rows offered photo review. The live browser check stopped before opening any photos. This was a read-only browser check, with no physical phone or new push test. If the errors recur, compare authenticated viewer reads with local hub health and timing before attributing the interruption to the cameras or network.
+
 ## December 29, 2026 · Passage motion comparison
 
 **Offline experiment [#118](https://github.com/qayshp/AmbientGuardian/issues/118).** From the repository root run `python -m experiments.passage_motion` and `python -m unittest discover -s tests -p test_passage_motion.py -v`. The [32 invented scripts](../experiments/passage_motion.py) label 14 out-and-back movements independently of the reported signals. Match both start times, using the first detection if motion is missing. Extra and missed suggestions are counted separately. These deliberately conflicting scripts cannot measure household accuracy.
@@ -16,7 +26,7 @@ A detection in the pause could split or join bursts in the combined rule. The tw
 
 Holding the two-sided rule fixed, splitting bursts at 105 seconds added a hesitation, while three minutes missed a short return. Separating periods at ten minutes split a longer return. Fifteen minutes merged adjacent outings and joined unrelated signals. Keep two and twelve minutes provisional. Use a single rule across nights. The [tests](../tests/test_passage_motion.py) also cover camera changes, missing checks, photo expiry, boundaries, conflicting evidence and the one-second change in eligibility in #118. The saved route rule correctly withheld a destination without independent samples. Keep that rule unchanged.
 
-**Next step [#119](https://github.com/qayshp/AmbientGuardian/issues/119).** Show these distinctions in the on-demand briefing with timed evidence. Do not feed the alternate grouping into saved decisions or correction keys.
+**Follow-up [#119](https://github.com/qayshp/AmbientGuardian/issues/119).** The [pilot briefing](#december-29-2026--morning-briefing-verification) shows the distinctions with timed evidence. The alternate grouping leaves saved decisions and correction keys intact.
 
 ## December 29, 2026 · Frame timing checks
 
