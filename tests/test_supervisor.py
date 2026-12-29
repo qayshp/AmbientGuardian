@@ -386,6 +386,47 @@ class ProcessRecovery(ProfileTest):
         self.assertFalse(self.host.status()["watching"])
         self.preserved()
 
+    def test_maintenance_drains_a_running_watcher_and_blocks_retry(self):
+        from hashlib import sha256
+        from tools.maintenance_files import Replacement, switch
+        from tools.maintenance_hold import Handoff
+
+        target, saved, staged = (self.home.parent / name for name in ("live", "prior", "candidate"))
+        target.write_bytes(b"old")
+        saved.write_bytes(b"old")
+        staged.write_bytes(b"new")
+        item = Replacement(target, saved, staged, sha256(b"old").hexdigest(), sha256(b"new").hexdigest())
+        receipt = self.host.ops / "trial.json"
+        change = Handoff(self.host, receipt, "fixture", [item])
+        self.host.change(True)
+        watcher = self.watch()
+        self.wait_for(lambda: self.host.status()["state"] == "running")
+        first = self.owned(watcher, self.host.ready, "pid", "worker")
+        self.wait_for(lambda: self.counts(first) > 0)
+        key = self.host.generation()
+        put(receipt, dict(offer="fixture", phase="switching", plan=dict(generation=key)))
+        change.pause()
+        with change.drained(timeout=20):
+            self.assertEqual(watcher.wait(10), 0)
+            switch([item])
+        self.assertEqual(self.watch().wait(10), 0)
+        self.assertEqual(self.host.status()["state"], "maintenance")
+        self.assertFalse(self.host.status()["writer"])
+        put(receipt, dict(read(receipt), phase="restoring"))
+        with change.drained(restore=True):
+            switch([item], restore=True)
+        put(receipt, dict(read(receipt), phase="restored", evidence={"fixture": True}))
+        self.assertTrue(change.finish())
+        self.assertEqual(self.host.worker(key), STOPPED)
+        restarted = self.watch()
+        self.wait_for(lambda: self.host.status()["state"] == "running")
+        second = self.owned(restarted, self.host.ready, "pid", "worker")
+        count = self.counts(second)
+        self.wait_for(lambda: self.counts(second) > count)
+        self.host.change(False)
+        self.assertEqual(restarted.wait(15), 0)
+        self.preserved()
+
     def test_process_loss_replacement_adoption_and_durable_stop(self):
         put(self.home / HOST, dict(mode="demo", port=self.port, morning_reports=True, passage_review=True))
         put(self.home / PASSAGE, dict(origin="Room A", passage="Room B", since="2026-01-01T00:00:00Z"))

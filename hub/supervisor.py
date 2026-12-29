@@ -85,16 +85,27 @@ class Supervisor:
         if self.ops.resolve() != self.ops:
             raise ValueError("Expected a directory without indirection.")
         self.intent = self.ops / "intent.json"
+        self.maintenance = self.ops / "maintenance.json"
         self.writer = writer_path(self.home / HISTORY)
         self.watch_lock = self.ops / "watch.lock"
         self.control = self.ops / "control.lock"
         self.ready = self.ops / "ready.json"
         self.progress = self.ops / "progress.json"
 
+    def held(self, intent=None):
+        # The installer can die while replacing files. Even an unreadable
+        # marker must block an ordinary launch until recovery is verified.
+        try:
+            self.maintenance.lstat()
+        except FileNotFoundError:
+            return "maintenance" in (read(self.intent) if intent is None else intent)
+        return True
+
     def generation(self):
         value = read(self.intent)
         key = value.get("generation")
-        if value.get("enabled") is True and isinstance(key, str) and re.fullmatch(r"[a-f0-9]{32}", key):
+        if (value.get("enabled") is True and isinstance(key, str)
+                and re.fullmatch(r"[a-f0-9]{32}", key) and not self.held(value)):
             return key
         return None
 
@@ -104,6 +115,8 @@ class Supervisor:
                 raise RuntimeError("Busy control")
             scope = None
             if enable:
+                if self.held():
+                    raise RuntimeError("Finish or recover maintenance before enabling")
                 if self.generation():
                     return
                 with lease(self.writer, timeout=.1) as free:
@@ -141,7 +154,10 @@ class Supervisor:
                  and known_start and launched <= beat and 0 <= now - beat <= STALE)
         reason = progress.get("reason")
         attempt = progress.get("attempt")
-        if not key:
+        if self.held():
+            phase = "maintenance"
+            key = None
+        elif not key:
             phase = "stopping" if writer else "paused"
         elif writer and not known_start:
             phase = "writer_busy"

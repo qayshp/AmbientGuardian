@@ -33,6 +33,7 @@ Expect `paused`, both locks free and the last command to exit without serving. W
 | `waiting_for_supervisor` | Enabled with no watcher or writer. Run `watch` using the same installation and home. |
 | `starting` / `retrying` | Look at `attempt` and the short reason. Restore prerequisites, check the occupied port or review the worker failure. Never send credentials to an unknown listener. |
 | `writer_busy` | The archive lease is taken without a corresponding launch record. Identify the other writer locally. Never delete a lock file to bypass this. |
+| `maintenance` | An update holds the profile. Watcher retries and Enable are blocked, including after installer loss. Stop still works. Check whether the old writer has drained. Follow the [interrupted update procedure](operator-trials.md#interrupted-update) before resuming. |
 | `running` | A writer has a recent server and poll heartbeat. Check `watching` separately. A surviving worker may be serving with no restart protection. Restarting `watch` observes the existing lease. |
 | `stalled` | Writer still present with no recent heartbeat after the 30 s startup allowance. Request Stop and investigate if it stays stuck. The supervisor never kills a PID, evicts a port owner or starts a second writer to work around a hang. |
 | `stopping` / `paused` | Disabled. Wait for both writer and watcher to release before a change. A paused host stays paused across launcher retries. |

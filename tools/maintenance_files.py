@@ -66,6 +66,15 @@ def _write(target, data, before, after):
         temp.unlink(missing_ok=True)
 
 
+def verify_installed(items, *, restored=False) -> None:
+    """Recheck the entire running set after a restart without requiring staging."""
+    seen = set()
+    for item in items:
+        _read(item.target, (item.old_sha if restored else item.new_sha,), seen)
+    if not seen:
+        raise ValueError("empty installation")
+
+
 def switch(items, *, restore=False) -> None:
     """Activate only from the old set. Restore mixed sets without any candidate files."""
     seen = set()
