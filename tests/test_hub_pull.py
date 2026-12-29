@@ -67,6 +67,105 @@ class Discovery(unittest.TestCase):
             client.cache(offer, self.cache)
         self.assertEqual(file.read_bytes(), b"other bytes")
 
+    def paired_fixture(self):
+        self.data = sample()
+        checks = self.data["actions/runs/5/attempts/2/jobs?per_page=100"]["jobs"]
+        steps = next(j for j in checks if j["name"].startswith("Build"))["steps"]
+        steps.extend(dict(name=name, conclusion="success") for name in
+                     ("Export optional viewer", "Prepare viewer environment",
+                      "Check isolated viewer against hub", "Upload viewer candidate"))
+        listing = self.data["actions/runs/5/artifacts?per_page=100"]
+        phone = dict(listing["artifacts"][0], id=3, name=f"guardianviewer-{SHA}-2.zip",
+                     digest="sha256:" + sha256(b"viewer").hexdigest(), size_in_bytes=6)
+        listing["artifacts"].append(phone)
+        listing["total_count"] += 1
+        self.rebuild.side_effect = lambda rev, raw, viewer=False: b"viewer" if viewer else DATA
+        return phone, steps
+
+    def test_viewer_is_optional_and_must_come_from_the_same_attempt(self):
+        self.assertNotIsInstance(client.discover(), client.WithViewer)
+        with self.assertRaisesRegex(client.Hold, "missing-step"):
+            client.discover(with_viewer=True)
+        for field, value in [("name", f"guardianviewer-{SHA}-1.zip"), ("id", 1), ("id", 2),
+                             ("expired", True), ("size_in_bytes", 100_000_000)]:
+            phone, _ = self.paired_fixture()
+            phone[field] = value
+            with self.subTest(field=field), self.assertRaises(client.Hold):
+                client.discover(with_viewer=True)
+        _, steps = self.paired_fixture()
+        steps[-2]["conclusion"] = "skipped"
+        with self.assertRaisesRegex(client.Hold, "missing-step"):
+            client.discover(with_viewer=True)
+        self.read.assert_not_called()
+
+    def test_one_snapshot_supplies_two_matched_files_and_cache_hits_verify_both(self):
+        self.paired_fixture()
+        offer = client.discover(with_viewer=True)
+        self.assertEqual(offer.viewer_artifact, 3)
+        self.assertEqual(client.cache(offer, self.cache), "cached")
+        self.assertEqual(client.cache(offer, self.cache), "already-cached")
+        self.read.assert_called_once()
+        self.assertEqual((self.cache / client.filename(offer)).read_bytes(), DATA)
+        phone = self.cache / client.filename(offer, viewer=True)
+        self.assertEqual(phone.read_bytes(), b"viewer")
+        phone.write_bytes(b"edited")
+        with self.assertRaisesRegex(client.Hold, "cache-conflict"):
+            client.cache(offer, self.cache)
+        self.assertEqual(phone.read_bytes(), b"edited")
+
+    def test_partial_pair_can_resume_after_the_first_file_is_published(self):
+        self.paired_fixture()
+        offer = client.discover(with_viewer=True)
+        hub = self.cache / client.filename(offer)
+        phone = self.cache / client.filename(offer, viewer=True)
+        import os
+        link = os.link
+
+        def interrupt(source, target):
+            if target == phone:
+                raise OSError("interrupted after the first file")
+            link(source, target)
+
+        with patch.object(client.os, "link", side_effect=interrupt), self.assertRaises(OSError):
+            client.cache(offer, self.cache)
+        self.assertEqual(list(self.cache.iterdir()), [hub])
+        self.assertEqual(hub.read_bytes(), DATA)
+        self.assertEqual(client.cache(offer, self.cache), "cached")
+        self.assertEqual(phone.read_bytes(), b"viewer")
+        self.assertEqual(self.read.call_count, 2)
+
+    def test_viewer_write_race_keeps_both_the_existing_hub_and_other_writers_bytes(self):
+        self.paired_fixture()
+        self.assertEqual(client.cache(client.discover(), self.cache), "cached")
+        offer = client.discover(with_viewer=True)
+        phone = self.cache / client.filename(offer, viewer=True)
+
+        def insert_conflict(rev, raw, viewer=False):
+            if viewer:
+                phone.write_bytes(b"preserve")
+                return b"viewer"
+            return DATA
+
+        self.rebuild.side_effect = insert_conflict
+        with self.assertRaises(FileExistsError):
+            client.cache(offer, self.cache)
+        self.assertEqual(phone.read_bytes(), b"preserve")
+        self.assertEqual((self.cache / client.filename(offer)).read_bytes(), DATA)
+        self.assertEqual(len(list(self.cache.iterdir())), 2)
+
+    def test_wrong_viewer_or_change_during_fetch_publishes_neither_file(self):
+        phone, _ = self.paired_fixture()
+        offer = client.discover(with_viewer=True)
+        self.rebuild.side_effect = lambda rev, raw, viewer=False: b"edited" if viewer else DATA
+        with self.assertRaisesRegex(client.Hold, "viewer-digest-mismatch"):
+            client.cache(offer, self.cache)
+        self.assertFalse(list(self.cache.iterdir()))
+        phone, _ = self.paired_fixture()
+        phone["id"] += 1
+        with self.assertRaisesRegex(client.Hold, "superseded"):
+            client.cache(offer, self.cache)
+        self.assertFalse(list(self.cache.iterdir()))
+
     def test_wrong_run_or_wrong_merge(self):
         for field, value in [("run_attempt", False), ("id", -1), ("head_sha", "b"*40),
                              ("event", "pull_request"), ("event", "workflow_dispatch"),
@@ -183,6 +282,7 @@ class Portable(unittest.TestCase):
             result = subprocess.run([sys.executable, "-I", "-B", app, "--help"],
                                     cwd=tmp, check=True, timeout=30, capture_output=True)
             self.assertIn(b"--cache", result.stdout)
+            self.assertIn(b"--with-viewer", result.stdout)
 
     def test_content_digest_excludes_revision_but_includes_payload(self):
         from dataclasses import replace

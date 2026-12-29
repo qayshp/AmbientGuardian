@@ -100,7 +100,7 @@ def valid_run(run, sha):
     return run["id"], run["run_attempt"]
 
 
-def jobs_passed(run, attempt, sha):
+def jobs_passed(run, attempt, sha, *, with_viewer=False):
     response = api(f"actions/runs/{run}/attempts/{attempt}/jobs?per_page=100")
     rows = response["jobs"]
     require(len(rows) == response["total_count"] == len(JOBS)
@@ -115,6 +115,9 @@ def jobs_passed(run, attempt, sha):
                    "Build and exercise Windows dashboard", "Upload Windows candidate"}
                   if row["name"] == "Build and verify hub candidate" else
                   {"Test GuardianHub with public photos, simulated camera failures and offline notices"})
+        if with_viewer and row["name"] == "Build and verify hub candidate":
+            needed.update({"Export optional viewer", "Prepare viewer environment",
+                           "Check isolated viewer against hub", "Upload viewer candidate"})
         passed = {s["name"] for s in row["steps"] if s["conclusion"] == "success"}
         require(needed <= passed, "missing-step")
 
@@ -131,6 +134,14 @@ class Candidate:
     expires: str
     windows_artifact: int
     windows_sha256: str
+
+
+@dataclass(frozen=True)
+class WithViewer(Candidate):
+    viewer_artifact: int
+    viewer_sha256: str
+    viewer_size: int
+    viewer_expires: str
 
 
 def artifact(rows, name, run, sha):
@@ -151,7 +162,7 @@ def now():
     return datetime.now(timezone.utc)
 
 
-def discover():
+def discover(*, with_viewer=False):
     sha = main_sha()
     # Require a merged pull whose exact result landed on this repository's main.
     pulls = api(f"commits/{sha}/pulls?per_page=100")
@@ -161,7 +172,7 @@ def discover():
     response = api(f"actions/workflows/{WORKFLOW}/runs?event=push&branch=main&head_sha={sha}")
     require(response["total_count"] == len(response["workflow_runs"]) == 1, "no-unique-build")
     run, attempt = valid_run(response["workflow_runs"][0], sha)
-    jobs_passed(run, attempt, sha)
+    jobs_passed(run, attempt, sha, with_viewer=with_viewer)
     result = api(f"actions/runs/{run}/artifacts?per_page=100")
     rows = result["artifacts"]
     require(len(rows) == result["total_count"], "partial-list")
@@ -169,54 +180,96 @@ def discover():
     win = artifact(rows, f"guardianhub-win-x64-{sha}-{attempt}.zip", run, sha)
     require(source["id"] != win["id"] and source["size_in_bytes"] <= 17 * 1024 * 1024,
             "artifact-metadata")
-    return Candidate(sha, merged[0]["number"], run, attempt, source["id"], source["digest"][7:],
-                     source["size_in_bytes"], source["expires_at"], win["id"], win["digest"][7:])
+    hub = Candidate(sha, merged[0]["number"], run, attempt, source["id"], source["digest"][7:],
+                    source["size_in_bytes"], source["expires_at"], win["id"], win["digest"][7:])
+    if not with_viewer:
+        return hub
+    viewer = artifact(rows, f"guardianviewer-{sha}-{attempt}.zip", run, sha)
+    require(viewer["id"] not in {hub.artifact, hub.windows_artifact}
+            and viewer["size_in_bytes"] <= 17 * 1024 * 1024, "artifact-metadata")
+    return WithViewer(**asdict(hub), viewer_artifact=viewer["id"], viewer_sha256=viewer["digest"][7:],
+                      viewer_size=viewer["size_in_bytes"], viewer_expires=viewer["expires_at"])
 
 
-def fetch(offer):
+def source_archive(offer):
     # An anonymous public source export is untrusted input. Never import its builder.
-    raw = read(SOURCE, f"/{REPO}/zip/{offer.revision}", hub_bundle.MAX_SOURCE_BYTES)
+    return read(SOURCE, f"/{REPO}/zip/{offer.revision}", hub_bundle.MAX_SOURCE_BYTES)
+
+
+def fetch(offer, raw=None):
+    raw = source_archive(offer) if raw is None else raw
     data = hub_bundle.from_source_archive(offer.revision, raw)
     require(len(data) == offer.size and sha256(data).hexdigest() == offer.sha256, "digest-mismatch")
     return data
 
 
-def filename(offer):
+def filename(offer, *, viewer=False):
+    if viewer:
+        return f"guardianviewer-{offer.revision}-{offer.viewer_sha256}.zip"
     return f"guardianhub-{offer.revision}-{offer.sha256}.zip"
 
 
+def cached_bytes(offer, folder, viewer):
+    file = folder / filename(offer, viewer=viewer)
+    size = offer.viewer_size if viewer else offer.size
+    digest = offer.viewer_sha256 if viewer else offer.sha256
+    require(not file.is_symlink() and file.is_file() and file.stat().st_size == size, "cache-conflict")
+    with file.open("rb") as stream:
+        data = stream.read(size + 1)
+    require(len(data) == size and sha256(data).hexdigest() == digest, "cache-conflict")
+    return data
+
+
 def cache(offer, folder):
-    """Create one content-addressed file in a caller-owned local folder. No writer contact."""
+    """Every file is immutable. Only a successful paired result establishes a complete pair."""
     require(folder.is_dir() and folder.resolve() == folder.absolute(), "cache-path")
-    target = folder / filename(offer)
-    if target.exists() or target.is_symlink():
-        require(not target.is_symlink() and target.is_file() and target.stat().st_size == offer.size,
-                "cache-conflict")
-        with target.open("rb") as stream:
-            require(sha256(stream.read(offer.size + 1)).hexdigest() == offer.sha256, "cache-conflict")
+    paired = isinstance(offer, WithViewer)
+    targets = {"hub": folder / filename(offer)}
+    if paired:
+        targets["viewer"] = folder / filename(offer, viewer=True)
+    missing = {}
+    for component, target in targets.items():
+        if target.exists() or target.is_symlink():
+            cached_bytes(offer, folder, component == "viewer")
+        else:
+            missing[component] = target
+    if not missing:
+        if paired:
+            require(discover(with_viewer=True) == offer, "superseded")
         return "already-cached"
-    data = fetch(offer)
-    out = NamedTemporaryFile(dir=folder, delete=False)
-    temporary = Path(out.name)
+    if paired:
+        # Rebuild both from one public snapshot, even for a partially populated cache.
+        raw = source_archive(offer)
+        data = {"hub": fetch(offer, raw)}
+        viewer = hub_bundle.from_source_archive(offer.revision, raw, viewer=True)
+        require(len(viewer) == offer.viewer_size and sha256(viewer).hexdigest() == offer.viewer_sha256,
+                "viewer-digest-mismatch")
+        data["viewer"] = viewer
+    else:
+        data = {"hub": fetch(offer)}
+    staged = {}
     try:
-        with out:
-            out.write(data)
-            out.flush()
-            os.fsync(out.fileno())
-        require(discover() == offer, "superseded")
-        # Only publish complete bytes. link() refuses collisions, including racing writers.
-        os.link(temporary, target)
+        for component, target in missing.items():
+            with NamedTemporaryFile(dir=folder, delete=False) as out:
+                staged[target] = Path(out.name)
+                out.write(data[component])
+                out.flush()
+                os.fsync(out.fileno())
+        require(discover(with_viewer=paired) == offer, "superseded")
+        for target, temporary in staged.items():
+            # link() refuses collisions. A later interruption can leave one valid component.
+            os.link(temporary, target)
+        for component in targets:
+            cached_bytes(offer, folder, component == "viewer")
     finally:
-        temporary.unlink(missing_ok=True)
+        for temporary in staged.values():
+            temporary.unlink(missing_ok=True)
     return "cached"
 
 
-def inventory_digest(offer, folder):
+def inventory_digest(offer, folder, *, viewer=False):
     """Compare runtime content across CI revisions, independent of commit metadata."""
-    file = folder / filename(offer)
-    with file.open("rb") as stream:
-        data = stream.read(offer.size + 1)
-    require(len(data) == offer.size and sha256(data).hexdigest() == offer.sha256, "cache-conflict")
+    data = cached_bytes(offer, folder, viewer)
     with ZipFile(io.BytesIO(data)) as z:
         rows = json.loads(z.read(hub_bundle.INVENTORY))["files"]
     return sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -225,13 +278,16 @@ def inventory_digest(offer, folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, help="Existing private directory on a hard-link capable filesystem")
+    parser.add_argument("--with-viewer", action="store_true", help="Require the matching optional viewer")
     args = parser.parse_args()
     try:
-        offer = discover()
+        offer = discover(with_viewer=args.with_viewer)
         result = cache(offer, args.cache) if args.cache else "available"
         info = dict(state=result, candidate=asdict(offer), authorized=False)
         if args.cache:
             info["inventory_sha256"] = inventory_digest(offer, args.cache)
+            if args.with_viewer:
+                info["viewer_inventory_sha256"] = inventory_digest(offer, args.cache, viewer=True)
         print(json.dumps(info))
     except (Hold, ValueError, TypeError, KeyError, IndexError, OSError, HTTPException, BadZipFile, RecursionError, OverflowError) as exc:
         print(json.dumps(dict(state="held", reason=str(exc) if isinstance(exc, Hold)

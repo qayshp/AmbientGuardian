@@ -58,6 +58,7 @@ class GitArchiveTest(unittest.TestCase):
         rev = git("rev-parse", "HEAD").strip().decode()
         raw = git("archive", "--format=zip", f"--prefix=AmbientGuardian-{rev}/", rev)
         self.assertEqual(pkg.from_source_archive(rev, raw), pkg.build(rev))
+        self.assertEqual(pkg.from_source_archive(rev, raw, viewer=True), pkg.build(rev, viewer=True))
 
 
 class SourceArchiveTest(unittest.TestCase):
@@ -80,6 +81,16 @@ class SourceArchiveTest(unittest.TestCase):
         with ZipFile(io.BytesIO(result)) as z:
             self.assertEqual(z.namelist(), sorted(pkg.FILES) + [pkg.INVENTORY])
             self.assertEqual(json.loads(z.read(pkg.INVENTORY))["revision"], REV)
+
+    def test_companion_accepts_only_its_reviewed_inputs(self):
+        raw = fixture(extra=pkg.VIEWER_ONLY)
+        with ZipFile(io.BytesIO(pkg.from_source_archive(REV, raw, viewer=True))) as z:
+            self.assertEqual(z.namelist(), sorted(pkg.VIEWER_FILES) + [pkg.INVENTORY])
+            self.assertEqual(json.loads(z.read(pkg.INVENTORY))["component"], "viewer-rehearsal")
+        for source in (fixture(), fixture(extra=pkg.VIEWER_ONLY, skip="hub/web/index.html"),
+                       fixture(extra=pkg.VIEWER_ONLY | {"hub/local.json"})):
+            with self.assertRaises(ValueError):
+                pkg.from_source_archive(REV, source, viewer=True)
 
     def test_revision_and_archive_identity(self):
         raw = fixture()

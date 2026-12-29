@@ -26,11 +26,14 @@ FILES = frozenset({"hub/" + name + ".py" for name in MODULES.split()} | {
     "tests/fixtures/walk.jpg", "tests/fixtures/camera.jpg",
 })
 # Keep the reviewed runtime boundary explicit even when a new file appears in hub/.
-OMIT = {"hub/README.md", "hub/activity-public.png", "hub/diagnostics-public.png",
-        "hub/bench.py", "hub/coverage.py", "hub/episodes.py",
-        # The optional phone viewer and its delivery service are separate components.
-        "hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
-        "hub/web/notices.js", "hub/web/push-worker.js", "hub/web/app.webmanifest", "hub/web/icon.png"}
+# The companion runs from a separate directory with its own dependencies.
+VIEWER_ONLY = frozenset({
+    "hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
+    "hub/web/notices.js", "hub/web/push-worker.js", "hub/web/app.webmanifest", "hub/web/icon.png",
+})
+VIEWER_FILES = VIEWER_ONLY | {name for name in FILES if name.startswith("hub/web/")}
+OMIT = VIEWER_ONLY | {"hub/README.md", "hub/activity-public.png", "hub/diagnostics-public.png",
+                      "hub/bench.py", "hub/coverage.py", "hub/episodes.py"}
 MAX_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
 INVENTORY = "bundle.json"
@@ -45,7 +48,7 @@ def _git_environment():
     return {k: v for k, v in os.environ.items() if k.upper() not in local}
 
 
-def _sources(repo, revision):
+def _sources(repo, revision, wanted):
     def git(*args, data=None):
         return subprocess.run(["git", "--no-replace-objects", *args], cwd=repo, input=data,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
@@ -60,8 +63,8 @@ def _sources(repo, revision):
     for row in listing.rstrip(b"\0").split(b"\0"):
         meta, _, path = row.partition(b"\t")
         name = path.decode("utf8")
-        if name not in FILES:
-            if name.startswith("hub/") and name not in OMIT:
+        if name not in wanted:
+            if name.startswith("hub/") and name not in FILES and name not in OMIT:
                 raise ValueError("Review unexpected hub input before packaging")
             continue
         mode, kind, oid, length = meta.split()
@@ -71,7 +74,7 @@ def _sources(repo, revision):
         if total > MAX_BYTES or name in entries:
             raise ValueError("Invalid payload size or duplicate")
         entries[name] = oid, int(length)
-    if entries.keys() != FILES:
+    if entries.keys() != wanted:
         raise ValueError("Missing required hub input")
     names = sorted(entries)
     blobs = io.BytesIO(git("cat-file", "--batch",
@@ -95,14 +98,16 @@ def _entry(name):
     return entry
 
 
-def build(revision, *, repo=ROOT):
+def build(revision, *, repo=ROOT, viewer=False):
     """Read raw blobs, bypassing worktree edits, Git export filters and line-ending rules."""
-    return _bundle(revision, _sources(repo, revision))
+    wanted = VIEWER_FILES if viewer else FILES
+    return _bundle(revision, _sources(repo, revision, wanted), viewer=viewer)
 
 
-def _bundle(revision, sources):
+def _bundle(revision, sources, *, viewer=False):
     target = io.BytesIO()
-    inventory = {"format": 1, "component": "hub-rehearsal", "revision": revision, "files": []}
+    component = "viewer-rehearsal" if viewer else "hub-rehearsal"
+    inventory = {"format": 1, "component": component, "revision": revision, "files": []}
     with ZipFile(target, "w", allowZip64=False) as archive:
         for name, content in sources:
             digest = sha256(content).hexdigest()
@@ -131,7 +136,7 @@ def _member_name(item, prefix, directories):
     return name
 
 
-def _source_members(archive, revision):
+def _source_members(archive, revision, wanted):
     """Accept the repository's Git archive layout, including its Android wrapper."""
     prefix = f"AmbientGuardian-{revision}/"
     seen, directories, selected = set(), set(), {}
@@ -157,11 +162,11 @@ def _source_members(archive, revision):
         expected = (3, 0o100755 << 16) if name == "android/gradlew" else (0, 0)
         if not name or mode != expected:
             raise ValueError("Unexpected source file mode")
-        if name in FILES:
+        if name in wanted:
             selected[name] = item
-        elif name.startswith("hub/") and name not in OMIT:
+        elif name.startswith("hub/") and name not in FILES and name not in OMIT:
             raise ValueError("Review unexpected hub input before packaging")
-    if selected.keys() != FILES or sum(m.file_size for m in selected.values()) > MAX_BYTES:
+    if selected.keys() != wanted or sum(m.file_size for m in selected.values()) > MAX_BYTES:
         raise ValueError("Missing or oversized hub input")
     for name, item in sorted(selected.items()):
         with archive.open(item) as stream:
@@ -171,7 +176,7 @@ def _source_members(archive, revision):
         yield name, content
 
 
-def from_source_archive(revision: str, raw: bytes) -> bytes:
+def from_source_archive(revision: str, raw: bytes, *, viewer=False) -> bytes:
     """Reconstruct the unsigned candidate in memory. Independently compare its digest.
 
     Neither a commit name nor a ZIP comment authenticates the input. No source
@@ -192,15 +197,16 @@ def from_source_archive(revision: str, raw: bytes) -> bytes:
         with ZipFile(io.BytesIO(raw)) as archive:
             if len(archive.infolist()) != total:
                 raise ValueError("Source entry count mismatch")
-            return _bundle(revision, _source_members(archive, revision))
+            wanted = VIEWER_FILES if viewer else FILES
+            return _bundle(revision, _source_members(archive, revision, wanted), viewer=viewer)
     except (BadZipFile, OSError, RuntimeError, EOFError, struct.error, zlib.error) as exc:
         raise ValueError("Invalid Git source archive") from exc
 
 
-def save(revision, destination, *, repo=ROOT):
+def save(revision, destination, *, repo=ROOT, viewer=False):
     if destination.suffix != ".zip":
         raise ValueError("Choose a new .zip file")
-    payload = build(revision, repo=repo)
+    payload = build(revision, repo=repo, viewer=viewer)
     with destination.open("xb") as stream:
         stream.write(payload)
     return sha256(payload).hexdigest()
@@ -210,12 +216,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", help="Full Git commit ID")
     parser.add_argument("destination", type=Path, help="New .zip in an existing scratch folder")
+    parser.add_argument("--viewer", action="store_true", help="Export only the optional viewer and shared assets")
     args = parser.parse_args()
     try:
-        digest = save(args.revision, args.destination)
+        digest = save(args.revision, args.destination, viewer=args.viewer)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         parser.error(f"Could not build the unsigned package ({type(error).__name__})")
-    print(f"unsigned hub-rehearsal {args.revision} sha256={digest}")
+    component = "viewer" if args.viewer else "hub"
+    print(f"unsigned {component}-rehearsal {args.revision} sha256={digest}")
 
 
 if __name__ == "__main__":
