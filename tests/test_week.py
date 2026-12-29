@@ -1,5 +1,6 @@
 """Synthetic calendar, signal, failure isolation and immutable decision checks."""
 from datetime import date, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import unittest
 
@@ -55,6 +56,61 @@ class WeekTests(unittest.TestCase):
         self.assertEqual(week["rows"][2]["state"], "empty")
         self.assertEqual(week["rows"][2]["bins"], "")
         self.assertNotIn("routine", week["rows"][2])
+
+    def test_interval_between_starts_is_different_from_a_gap_in_motion(self):
+        # The first burst straddles midnight. The next two last ten minutes.
+        for minute in (117, 124, 151, 161, 201, 211, 231, 301, 539, 540):
+            self.add(0, minute)
+        self.add(1, 110)
+        self.add(1, 122)
+        self.add(2, 120)
+        self.add(2, 180, "person_detected")
+        self.add(2, 200, "view_brighter")
+        self.add(3, 120)
+        self.add(3, 135)
+        self.add(4, 220, "view_darker")
+        rows = self.week()["rows"]
+        self.assertEqual(rows[0]["periods"], 5)
+        self.assertEqual(rows[0]["startSpacing"], dict(medianMinutes=60, minutes=[50, 30, 70, 238],
+                         starts=["12:31 AM", "1:21 AM", "1:51 AM", "3:01 AM", "6:59 AM"]))
+        self.assertEqual(rows[0]["gap"], "3 hr 58 min")
+        self.assertEqual(rows[3]["startSpacing"], dict(medianMinutes=15, minutes=[15],
+                         starts=["12:00 AM", "12:15 AM"]))
+        self.assertEqual([rows[i]["periods"] for i in (1, 2, 4, 5)], [0, 1, None, None])
+        for i in (1, 2, 4, 5):
+            self.assertNotIn("startSpacing", rows[i])
+
+    def test_interval_median_uses_elapsed_time_before_rounding(self):
+        for minute in (120, 180, 240):
+            self.add(0, minute)
+        a, _ = self.bounds[0]
+        self.reports[a]["events"][-1]["at"] = iso(a + 240 * MINUTE + 31_000)
+        spacing = self.week()["rows"][0]["startSpacing"]
+        self.assertEqual(spacing["medianMinutes"], 60)
+        self.assertEqual(spacing["minutes"], [60, 61])
+
+    def test_repeated_and_skipped_hours_do_not_distort_intervals(self):
+        try:
+            zone = ZoneInfo("America/Los_Angeles")
+        except ZoneInfoNotFoundError:
+            self.skipTest("Pacific time zone unavailable")
+        for day, size in [(date(2025, 11, 2), 32), (date(2025, 3, 9), 24)]:
+            with self.subTest(day=day):
+                start, end = window(day, zone)
+                events = [dict(at=iso(start + m*MINUTE), type="motion_in_view", room_id="b",
+                               source_id="s", room_label="Public", id=str(m)) for m in (210, 270)]
+                def read(a, b):
+                    if b != end + MORNING:
+                        raise WindowTooLarge
+                    return dict(events=events, history=dict(status="ok", persistent=True, retention_days=15),
+                                as_of_ms=b)
+                row = comparison(day, read, lambda _: None, lambda *_: None, zone=zone)["week"]["rows"][0]
+                self.assertEqual(len(row["bins"]), size)
+                self.assertEqual(row["startSpacing"]["minutes"], [60])
+                self.assertEqual(row["startSpacing"]["medianMinutes"], 60)
+                expected = (["1:30 AM -0700", "1:30 AM -0800"] if size == 32 else
+                            ["1:30 AM -0800", "3:30 AM -0700"])
+                self.assertEqual(row["startSpacing"]["starts"], expected)
 
     def test_evening_is_separate_and_overflow_falls_back_to_original_window(self):
         self.add(0, -85)
@@ -143,6 +199,7 @@ class WeekTests(unittest.TestCase):
     def test_interrupted_windows_cannot_supply_movement_baseline(self):
         for i in range(4):
             self.add(i, 135)
+            self.add(i, 201)
         a, b = self.bounds[1]
         checks = dict(rooms=[dict(label=k, person=99, total=120, scene=110) for k in "abc"],
                       other="c", outcomes=[], gaps=[
@@ -154,6 +211,7 @@ class WeekTests(unittest.TestCase):
         result = self.week()
         row = result["rows"][1]
         self.assertEqual(row["interruptedBins"], [0, 1])
+        self.assertNotIn("startSpacing", row)
         self.assertIn("a and c · 12:14 AM to 12:30 AM", row["interruptions"])
         self.assertEqual(row["bins"][1], "M")
         self.assertNotIn("median", result["summary"])
@@ -178,6 +236,7 @@ class WeekTests(unittest.TestCase):
         self.copies[key] = render(snapshot, a, b, timezone.utc)
         result = self.week()
         self.assertNotIn("interruptions", result["rows"][1])
+        self.assertEqual(result["rows"][1]["startSpacing"]["minutes"], [66])
         self.assertIn("median", result["summary"])
 
     def test_matching_hour_totals_cannot_attach_photos_to_changed_room_tables(self):

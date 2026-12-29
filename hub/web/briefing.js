@@ -357,6 +357,25 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
     if (night.replay) overview.append(node("p", "Reconstructed from retained events", "brief-replay"));
     overview.append(node("p", night.summary));
 
+    const timing = startSpacing(week?.rows[0]);
+    if (timing) {
+      const row = week.rows[0];
+      const detail = fold(row.periods + " periods after midnight", timing.summary, "movement-spacing");
+      const list = node("ul", "", "motion-times");
+      const {starts, minutes} = row.startSpacing;
+      minutes.forEach((duration, i) => {
+        const line = node("li");
+        line.append(node("span", starts[i] + " → " + starts[i + 1]), node("strong", duration + " min"));
+        list.append(line);
+      });
+      detail.append(node("p", "Movement starts across all rooms, midnight to 7 AM"), list,
+        note("A new period begins after 15 minutes without recorded motion. The longest gap is measured " +
+          "from the last motion in one period to the first in the next, including the evening. " +
+          "Neither measure confirms sleep or waking."));
+      if (row.coverage !== "sampled") detail.append(note("Limited camera checks may have missed movement."));
+      overview.append(detail);
+    }
+
     if (activityReview?.items.length) {
       const row = week.rows[0];
       const lead = node("div", "", "passage-lead");
@@ -454,7 +473,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
       }
       if (night.pauses.length) {
         const pauses = fold("Gaps between motion events", "A gap cannot establish sleep.", "brief-pauses");
-        const list = node("ul");
+        const list = node("ul", "", "motion-times");
         for (const item of night.pauses) {
           const line = node("li");
           line.append(node("span", range(item)), node("strong", item.duration));
@@ -464,6 +483,24 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         periods.append(pauses);
       }
     }
+  }
+
+  function startSpacing(row) {
+    const data = row?.startSpacing;
+    const valid = n => Number.isInteger(n) && n >= 15 && n <= 480;
+    const clock = /^(?:12|[1-6]):[0-5]\d AM(?: [+-](?:0\d|1[0-4])[0-5]\d)?$/;
+    if (!data || row.state !== "records" || row.interruptions || !valid(data.medianMinutes) ||
+        !Array.isArray(data.minutes) || !data.minutes.length || data.minutes.length > 31 ||
+        !Array.isArray(data.starts) || data.starts.length !== row.periods ||
+        !data.starts.every(t => typeof t === "string" && clock.test(t)) ||
+        data.minutes.length !== row.periods - 1 || !data.minutes.every(valid)) return null;
+    const list = data.minutes.length === 1 ? "Time between the two starts" :
+      "Time between starts in order";
+    return {
+      summary: data.minutes.length === 1 ? data.minutes[0] + " min between starts" :
+        "Median time between starts · " + data.medianMinutes + " min",
+      list: list + " · " + data.minutes.join(", ") + " min"
+    };
   }
 
   function validWeek(week) {
@@ -709,6 +746,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         grid.append(count, node("span", row.gap || "—", "week-gap"), first);
       }
       const warning = typeof row.interruptions === "string" && row.interruptions;
+      const timing = startSpacing(row);
       const legend = [warning ? "Interrupted checks" : checks[row.coverage]];
       if (recorded && passageCount(row)) legend.push(passageCount(row));
       if (recorded && row.possible) legend.push(number(row.possible) + " possible " + (row.possible === 1 ? "trip" : "trips"));
@@ -732,6 +770,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         if (row.bins.length !== 28) legend.push("Clock change · " + row.bins.length / 4 + " hours shown");
       }
       const status = node("small", legend[0], "week-status");
+      if (timing) status.prepend(node("span", timing.summary + " · ", "week-spacing"));
       if (row.gap) status.prepend(node("span", "Longest gap " + row.gap + " · ", "week-gap-inline"));
       if (legend.length > 1) status.append(node("br"), legend.slice(1).join(" · "));
       grid.append(status);
@@ -739,6 +778,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         ...(routine ? fieldsFor(routine).map(([key, label]) =>
           "Estimated " + label.toLowerCase() + " " + (routine[key].time || "unknown")) : []),
         recorded ? (row.periods ?? "Unknown") + " movement periods" : periods,
+        ...(timing ? [timing.summary] : []),
         "First motion from 7 AM " + (row.morning || (row.morningPending ? "pending" : "unknown")), ...legend].join(". "));
       heading.append(grid);
       const metrics = node("dl", "", "week-metrics");
@@ -752,6 +792,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         }
       }
       if (recorded) {
+        if (timing) metric("Movement from midnight to 7 AM", timing.list);
         if (passageCount(row)) {
           metric("Passage activity · Midnight to 7 AM", passageCount(row));
           const split = node("p");

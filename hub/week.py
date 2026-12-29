@@ -61,7 +61,20 @@ def _night(row, report, start, end, zone):
         row["note"] = "Only other signals were recorded. Movement is unknown."
         return
     midnight = start + 120 * MINUTE
-    row["periods"] = sum(group[0] >= midnight for group in groups)
+    starts = [group[0] for group in groups if group[0] >= midnight]
+    row["periods"] = len(starts)
+    clock = _clock(start, end, zone)
+    # Group the whole night first so a burst crossing midnight is never
+    # mistaken for another start. Subtract instants, including on DST nights.
+    if len(starts) > 1:
+        intervals = [right - left for left, right in pairwise(starts)]
+
+        def minutes(delta):
+            return int((delta + MINUTE // 2) // MINUTE)
+
+        row["startSpacing"] = dict(medianMinutes=minutes(median(intervals)),
+                                   starts=[clock(t) for t in starts],
+                                   minutes=[minutes(value) for value in intervals])
     marks = ["."] * len(range(midnight, end, QUARTER))
     for group in groups:
         for t in group:
@@ -70,7 +83,6 @@ def _night(row, report, start, end, zone):
     row["bins"] = "".join(marks)
     if len(groups) >= 2:
         gap, a, b = max((right[0] - left[-1], left[-1], right[0]) for left, right in pairwise(groups))
-        clock = _clock(start, end, zone)
         row.update(gap=_duration(gap), gapRange=f"{clock(a)} – {clock(b)}")
 
 
@@ -150,6 +162,9 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                 detail = interruptions(checks, _clock(start, end, zone))
                 if detail:
                     row["interruptions"] = detail
+                    # The visible starts are still useful. A missing start can
+                    # turn two short intervals into an apparent long interval.
+                    row.pop("startSpacing", None)
                     midnight = start + 120 * MINUTE
                     missing = set()
                     for g in checks["gaps"]:

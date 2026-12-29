@@ -197,6 +197,9 @@ async function checkWeek(page, base, narrative, supplement) {
     });
   }, {date: narrative, week: supplement.week}));
   await checkRoutine(page, narrative, supplement.week);
+  // A lost interval could make activity look less frequent. Keep the observed
+  // count but do not promote a median from this interrupted example.
+  assert.equal(await page.locator(".brief-story .movement-spacing").count(), 0);
   assert.equal(await week.locator(".week-night.current").getAttribute("data-date"), narrative);
   assert.equal(await nights.first().locator(".week-periods").innerText(), "1");
   assert.match(await nights.first().locator(".week-status").innerText(), /Interrupted checks/);
@@ -205,6 +208,9 @@ async function checkWeek(page, base, narrative, supplement) {
   assert.match(await nights.first().locator(".week-morning").innerText(), /7:05 AM/);
   const earlier = nights.nth(1), missing = nights.nth(2), unsaved = nights.nth(3);
   assert.equal(await earlier.locator(".week-periods").innerText(), "3");
+  assert.match(await earlier.locator(".week-spacing").innerText(), /Median time between starts · 45 min/);
+  assert.equal(await missing.locator(".week-spacing").count(), 0);
+  assert.match(await unsaved.locator(".week-spacing").innerText(), /60 min between starts/);
   assert.equal(await earlier.locator(".week-bin.active").count(), 3);
   assert.match(await earlier.locator(".week-morning").innerText(), /7:19 AM/);
   assert.equal(await missing.getAttribute("data-state"), "empty");
@@ -216,20 +222,51 @@ async function checkWeek(page, base, narrative, supplement) {
   assert.equal(await unsaved.locator(".week-link").count(), 0);
   if (!await earlier.evaluate(row => row.open)) await earlier.locator("summary").click();
   assert.match(await earlier.locator(".week-metrics").innerText(), /50 min/);
+  assert.match(await earlier.locator(".week-metrics").innerText(), /40, 50 min/);
   const link = earlier.locator("a.week-link");
   assert.equal(await link.getAttribute("href"), "#morning=" + days[1]);
+  // Exercise the opening line independently of a saved interruption. The
+  // underlying archive and narrative are not edited for the rendering check.
+  assert(await page.evaluate(({date, week}) => {
+    const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
+    const current = week.rows[0];
+    const synthetic = {...current, interruptions: undefined, periods: 3,
+      startSpacing: {minutes: [40, 50], medianMinutes: 45, starts: ["1:10 AM", "1:50 AM", "2:40 AM"]}};
+    function view(row) {
+      return morningBriefing({...report, week: {...week, rows: [row, ...week.rows.slice(1)]}});
+    }
+    const good = synthetic.startSpacing;
+    for (const startSpacing of [null, {}, {...good, minutes: [50]}, {...good, medianMinutes: "45"},
+      {...good, minutes: [0, 0]}, {...good, starts: ["1:00 AM", "2:00 AM", "8:00 AM"]}]) {
+      const fragment = view({...synthetic, startSpacing});
+      if (fragment.querySelector(".movement-spacing") || !fragment.querySelector(".brief-story")) return false;
+    }
+    const sample = view(synthetic).querySelector(".movement-spacing");
+    document.querySelector(".brief-story").append(sample);
+    return sample.textContent.includes("45 min");
+  }, {date: narrative, week: supplement.week}));
+  const timing = page.locator(".brief-story .movement-spacing");
+  await timing.locator("summary").click();
+  assert.match(await timing.innerText(), /1:10 AM → 1:50 AM/);
+  assert.deepEqual(await timing.locator("li strong").allInnerTexts(), ["40 min", "50 min"]);
   for (const width of [320, 390, 1200]) {
     await page.setViewportSize({width, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert(await page.evaluate(() => [...document.querySelectorAll(
       ".brief-week, .week-night summary, .week-metrics, .brief-routine, .routine-evidence, " +
-      ".routine-times dd, .week-arrival, .week-start, .week-bedtime")]
+      ".routine-times dd, .week-arrival, .week-start, .week-bedtime, .movement-spacing")]
       .every(el => el.scrollWidth <= el.clientWidth + 1)));
     if (process.env.AG_QA_DIR && width === 390) {
       await page.locator(".brief-routine").screenshot({path: path.join(process.env.AG_QA_DIR, "routine.png")});
       await week.screenshot({path: path.join(process.env.AG_QA_DIR, "week.png")});
     }
+    if (process.env.AG_QA_DIR) {
+      await timing.screenshot({path: path.join(process.env.AG_QA_DIR, "timing-" + width + ".png")});
+    }
   }
+  await timing.locator("summary").click();
+  assert(!await timing.evaluate(el => el.open));
+  await timing.evaluate(el => el.remove());
   await link.click();
   await page.waitForURL(base + "#morning=" + days[1]);
   await week.waitFor({state: "detached"});
@@ -380,6 +417,8 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   const context = page.waitForResponse(base + "api/mornings/" + narrative + "/context");
   await page.goto(base + "#morning=" + narrative);
   await page.locator(".brief-story").waitFor();
+  assert.equal(page.url(), base + "#morning=" + narrative);
+  assert.match(await page.title(), /AmbientGuardian/);
   const supplement = await (await context).json();
   assert.equal(await page.locator(".routine-edit").count(), 0, "Viewer without a correction grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
