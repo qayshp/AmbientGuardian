@@ -96,10 +96,10 @@ function showRoute() {
     show("overnight");
     // A saved date is the hub's ending morning. Don't infer a live window
     // from the phone's time zone or substitute the newest available file.
-    const date = /^#morning=(\d{4}-\d{2}-\d{2})$/.exec(location.hash)?.[1];
+    const date = /^#morning=(\d{4}-\d{2}-\d{2})(?:&trips)?$/.exec(location.hash)?.[1];
     const valid = date && !date.startsWith("0000") && Number.isFinite(Date.parse(date)) &&
       new Date(date).toISOString().slice(0, 10) === date;
-    linkedMorning = {date: valid ? date : "", opened: false};
+    linkedMorning = {date: valid ? date : "", opened: false, trips: location.hash.endsWith("&trips")};
     el("overnight").classList.add("dated");
     text("night-title", "Morning briefing");
     document.title = "Morning briefing · AmbientGuardian";
@@ -954,6 +954,8 @@ async function readMorning(copy, date) {
         saved.passageActivity = extra.passageActivity;
         saved.stills = extra.stills;
         saved.directionChecks = extra.directionChecks;
+        saved.tripHistory = extra.tripHistory;
+        saved.morningDates = latest?.morning_reports?.mornings;
       }
     }
   } catch (error) {
@@ -1011,6 +1013,18 @@ async function openMorning(preview) {
           throw error;
         }
       }
+      async function saveDirections(body) {
+        const active = () => current() && editOutings && photoGrant === photoRevision;
+        if (!active() || document.hidden) return;
+        try {
+          const result = await request("/api/mornings/" + date + "/directions", "POST", body);
+          if (!active() || result.digest !== saved.digest || result.date !== date) throw new Error();
+          return result.tripHistory?.find(row => row.date === date);
+        } catch (error) {
+          if (current() && error.status === 401) reset();
+          throw error;
+        }
+      }
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
         const review = photoGrant === photoRevision ?
@@ -1027,7 +1041,8 @@ async function openMorning(preview) {
           }
         } : null;
         if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null,
-          review, editOutings && saved.digest ? saveOuting : null, direction));
+          review, editOutings && saved.digest ? saveOuting : null, direction,
+          editOutings && saved.digest && review ? saveDirections : null));
       } catch {
         brief.replaceChildren();
       }
@@ -1039,6 +1054,14 @@ async function openMorning(preview) {
       text("morning-read", "Close report");
       text("morning-feedback", brief.hidden ? "Showing the original text. A formatted view is unavailable." :
         linkedMorning ? "" : "Saved copy. The live review below may have newer information.");
+      if (linkedMorning?.trips) {
+        const history = brief.querySelector(".trip-history");
+        if (history) {
+          history.querySelector(".trip-trend").open = true;
+          history.focus({preventScroll: true});
+          history.scrollIntoView({block: "start"});
+        }
+      }
       return;
     }
     const link = document.createElement("a");
@@ -1210,7 +1233,7 @@ function render() {
 }
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {
   const correction = editRoutine && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/correction$/.test(path);
-  const outing = editOutings && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/outing$/.test(path);
+  const outing = editOutings && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/(?:outing|directions)$/.test(path);
   const numbers = editNumbers && method === "POST" && path === "/api/nightly-numbers";
   if (tailnetViewer && (pairingKey || (!correction && !outing && !numbers && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();

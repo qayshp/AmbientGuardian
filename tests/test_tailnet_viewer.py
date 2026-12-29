@@ -170,6 +170,12 @@ class TailnetViewerTest(unittest.TestCase):
             client.request.assert_called_once_with("POST", CORRECTION, body=body,
                                                    headers={"Authorization": "Bearer " + "X"*43,
                                                             "Content-Type": viewer.JSON})
+            directions = CORRECTION.replace("correction", "directions")
+            with self.assertRaises(ValueError):
+                post(directions)
+            self.assertEqual(viewer.fetch(directions, viewer.JSON, True, key, None, correction=body), (200, b"{}"))
+            sent = client.request.call_args.kwargs["headers"]
+            self.assertEqual((sent["X-Guardian-Outing-Editor"], sent["X-Guardian-Still-Index"]), ("1", "1"))
             response.read.return_value = b"private error"
             for code in (400, 403, 404, 409, 503, 302, 500):
                 response.status = code
@@ -273,6 +279,29 @@ class TailnetViewerTest(unittest.TestCase):
                 self.assertEqual(json.loads(fetch.call_args.kwargs["correction"]), decision)
                 policy()
                 request(403, outing, body=json.dumps(decision).encode())
+                directions = CORRECTION.replace("correction", "directions")
+                ticket = "b" + "2"*10 + "." + "x"*43
+                bundle = dict(date="2030-02-01", version="d"*64, side="left", receipts=[ticket]*12)
+                encoded = json.dumps(bundle).encode()
+                fetch.reset_mock()
+                self.assertLessEqual(len(encoded), 1024)
+                for grants in (dict(images=True), dict(images=False, outing_reviews=True), dict(corrections=True)):
+                    policy(**grants)
+                    request(403, directions, body=encoded)
+                policy(images=True, outing_reviews=True)
+                request(404, directions, "GET")
+                request(403, directions, body=encoded, headers={**fields, "Origin": "https://other.test"})
+                request(405, directions+"?x", body=encoded)
+                for edit in ({"date": "2030-02-02"}, {"side": None}, {"side": "back"}, {"receipts": []},
+                             {"receipts": [ticket]*13}, {"receipts": [False]}, {"receipts": [""]},
+                             {"photos": []}, {"version": "short"}):
+                    request(400, directions, body=json.dumps({**bundle, **edit}).encode())
+                request(400, directions, body=encoded[:-1] + b',"side":"right"}')
+                fetch.assert_not_called()
+                request(200, directions, body=encoded)
+                self.assertEqual(fetch.call_args.args, (directions, viewer.JSON, True, None, None))
+                self.assertEqual(json.loads(fetch.call_args.kwargs["correction"]), bundle)
+                request(200, directions, body=json.dumps(dict(bundle, side=None, receipts=[])).encode())
                 numbers = "/api/nightly-numbers"
                 sample = numbers + "/2031-02-03"
                 control = dict(action="clear", revision="a"*32)

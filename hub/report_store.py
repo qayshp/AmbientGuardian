@@ -10,7 +10,7 @@ import stat
 import threading
 import time
 
-from . import outing_reviews
+from . import outing_reviews, trip_history
 from .corrections import CorrectionError, annotate, check_record
 from .events import WindowTooLarge
 from .history import report_scope, unique_fields
@@ -24,6 +24,8 @@ MAX_DATES = 384
 OUTING_LIMIT = 64 * 1024
 OUTING_PREFIX = ".guardian-outing-corrections-"
 OUTING_STAGE = ".writing-outings"
+DIRECTION_PREFIX = ".guardian-trip-directions-"
+DIRECTION_STAGE = ".writing-directions"
 MAX_TEXT = 2 * 1024 * 1024
 ERRORS = (OSError, ValueError, TypeError, KeyError, OverflowError, sqlite3.Error)
 
@@ -181,23 +183,34 @@ class MorningReports:
         outing_reviews.validate_file(doc, self.scope, key, start)
         return doc
 
+    def _direction_document(self, path, key, start):
+        doc = json.loads(_read(path, 4096), object_pairs_hook=unique_fields)
+        trip_history.validate_file(doc, self.scope, key, start)
+        return doc
+
     def _retire_outings(self, now, *, inspect_only=False):
-        """A separate, bounded record for each saved morning that has been edited."""
+        """A bad correction must not block expiry of separate direction records or vice versa."""
+        try:
+            self._retire_reviews(now, inspect_only, OUTING_PREFIX, OUTING_STAGE, self._outing_document)
+        finally:
+            self._retire_reviews(now, inspect_only, DIRECTION_PREFIX, DIRECTION_STAGE, self._direction_document)
+
+    def _retire_reviews(self, now, inspect_only, prefix, staging, read):
         if not self.folder.exists():
             return
         _check(self.folder, folder=True)
         boundary = cutoff(now, self.annual_since)
-        pending = self.folder / OUTING_STAGE
+        pending = self.folder / staging
         if not inspect_only and pending.exists():
             _check(pending)
             pending.unlink()
         errors = False
-        for path in self.folder.glob(OUTING_PREFIX + "*.json"):
+        for path in self.folder.glob(prefix + "*.json"):
             try:
-                key = path.name[len(OUTING_PREFIX):-5]
+                key = path.name[len(prefix):-5]
                 start, end = window(_day(key), self.zone)
                 if inspect_only or start <= boundary:
-                    self._outing_document(path, key, start)
+                    read(path, key, start)
                     if inspect_only:
                         if start <= boundary or end > now:
                             raise ValueError("Outing assessment outside short lifetime")
@@ -248,6 +261,61 @@ class MorningReports:
             if change is not None:
                 raise CorrectionError(503) from exc
             context["outingUnavailable"] = True
+
+    def _directions(self, entry, now, change, plans):
+        key, digest = entry["date"], entry["digest"]
+        with self._edit_lock:
+            _check(self.folder, folder=True)
+            start, end = window(_day(key), self.zone)
+            if start <= cutoff(now, self.annual_since) or end > now:
+                raise CorrectionError(404)
+            path = self.folder / (DIRECTION_PREFIX + key + ".json")
+            exists = path.exists() or path.is_symlink()
+            doc = self._direction_document(path, key, start) if exists else dict(
+                format=1, archive=self.scope, date=key, start=start, report=digest, revision=0,
+                side=None, entries={})
+            if doc["report"] != digest:
+                raise ValueError("Different saved report")
+            if change is not None:
+                text = self.download(key)
+                if not text or hashlib.sha256(text).hexdigest() != digest:
+                    raise CorrectionError(409)
+                trip_history.update(doc, entry["slots"], change, plans, max(now, int(time.time() * 1000)))
+                trip_history.validate_file(doc, self.scope, key, start)
+                data = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("ascii")
+                _write(path, data, replace=exists, staging=DIRECTION_STAGE)
+            return doc
+
+    def trip_history(self, context, catalogs, now, *, images, change=None, plans=()):
+        """One selected day of detail plus compact summaries of other matched mornings."""
+        selected = context["date"]
+        if change is not None:
+            if not images:
+                raise CorrectionError(403)
+            if selected not in catalogs:
+                raise CorrectionError(409)
+        summaries = []
+        for day, entry in catalogs.items():
+            current = day == selected
+            reviews = context if current else dict(entry)
+            if not current:
+                self.outings(reviews, now)
+            doc = None
+            edit = change if current else None
+            if images:
+                try:
+                    doc = self._directions(entry, now, edit, plans)
+                except CorrectionError:
+                    if edit is not None:
+                        raise
+                except (*ERRORS, RecursionError) as exc:
+                    if edit is not None:
+                        raise CorrectionError(503) from exc
+            row = trip_history.summary(reviews, entry, doc, selected=current)
+            row["directionsAvailable"] = doc is not None
+            summaries.append(row)
+        if summaries:
+            context["tripHistory"] = summaries
 
     def corrections(self, context, now, change=None):
         """Clean up on the report cycle. Reads never write or repair private files."""

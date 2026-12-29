@@ -349,6 +349,42 @@ class WeekTests(unittest.TestCase):
         self.assertNotIn("outings", missing["week"]["rows"][0])
         self.assertNotIn("passageActivity", missing)
 
+    def test_history_catalogs_seven_nights_with_unchanged_selected_identities_and_no_old_photo_lookup(self):
+        rooms = ("a", "b", "c")
+        checks = dict(rooms=[dict(label=k, person=100, total=100, scene=100) for k in rooms],
+                      other="c", gaps=[], outcomes=[])
+        for i, (a, b) in enumerate(self.bounds):
+            if i == 4:
+                continue
+            for t in (126, 131):
+                for signal in ("motion_in_view", "person_detected"):
+                    self.add(i, t, signal)
+                    row = self.reports[a]["events"][-1]
+                    row.update(id=f"{i*100 + int(row['id']):024x}", room_label="b")
+            snapshot = dict(self.reports[a], bathroom_review=checks)
+            snapshot["story"] = build(snapshot, a, b, rooms, checks, {}, zone=timezone.utc)
+            self.copies[str(self.day - DAY*i)] = render(snapshot, a, b, timezone.utc)
+        calls = set()
+
+        def available(keys):
+            calls.update(keys)
+            return keys
+
+        def read(day, catalogs, selected=False):
+            return comparison(day, lambda start, _: self.reports[start + EVENING], self.copies.get,
+                              lambda *_: (rooms, checks), zone=timezone.utc, catalogs=catalogs,
+                              selected_only=selected, available=available)
+
+        catalogs = {}
+        current = read(self.day, catalogs)
+        self.assertEqual(len(catalogs), 6)
+        self.assertEqual(current["outingTargets"], catalogs[str(self.day)]["outingTargets"])
+        self.assertTrue(calls and all(int(key, 16) < 100 for key in calls))
+        old = read(self.day - 6*DAY, {}, selected=True)
+        self.assertEqual(catalogs[str(self.day - 6*DAY)]["outingTargets"], old["outingTargets"])
+        self.assertNotEqual(current["outingTargets"][0]["id"], old["outingTargets"][0]["id"])
+        self.assertEqual(len(catalogs[str(self.day)]["entries"]), 1)
+
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):
             self.add(i, 120)

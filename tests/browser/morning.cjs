@@ -678,6 +678,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.match(await direction.innerText(), /visible for 1 of 2/);
   // The intervening person notice is in the passage itself.
   assert.doesNotMatch(await direction.innerText(), /another room reporting/);
+  assert.equal(await page.locator(".direction-save, .trip-remove:visible").count(), 0);
   const secondRow = direction.locator(".direction-row").last();
   await secondRow.locator("summary").click();
   assert.match(await secondRow.innerText(), /passage also registered a person/);
@@ -882,20 +883,25 @@ async function checkCorrections(browser, base, token, date) {
   context.setDefaultTimeout(6500);
   const endpoint = base + "api/mornings/" + date + "/correction";
   const outingEndpoint = base + "api/mornings/" + date + "/outing";
+  const directionEndpoint = base + "api/mornings/" + date + "/directions";
+  let directionWrites = 0;
   const errors = [];
   context.on("page", p => p.on("pageerror", error => errors.push(error.message)));
   await context.route("**/*", async route => {
     const req = route.request(), headers = req.headers();
     const api = req.url().startsWith(base + "api/");
-    const write = req.method() === "POST" && [endpoint, outingEndpoint].includes(req.url()) &&
+    const write = req.method() === "POST" && [endpoint, outingEndpoint, directionEndpoint].includes(req.url()) &&
       headers.origin === new URL(base).origin && headers["content-type"] === "application/json";
     if (!req.url().startsWith(base) || (req.method() !== "GET" && !write) ||
         (api && (headers["x-guardian-viewer"] !== "1" || headers.authorization || headers["x-guardian-browser"]))) {
       errors.push("Unexpected viewer request");
       return route.abort();
     }
+    if (write && req.url() === directionEndpoint) directionWrites++;
     if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token,
-      ...(write && req.url() === outingEndpoint ? {"X-Guardian-Outing-Editor": "1"} : {})}});
+      ...(write && req.url() !== endpoint ? {"X-Guardian-Outing-Editor": "1"} : {}),
+      ...(req.url().endsWith("/context") || req.url().includes("/direction/") || req.url() === directionEndpoint ?
+          {"X-Guardian-Still-Index": "1"} : {})}});
     if (req.resourceType() !== "document") return route.continue();
     const response = await route.fetch();
     const body = (await response.text()).replace('<html lang="en">',
@@ -971,6 +977,86 @@ async function checkCorrections(browser, base, token, date) {
     assert.equal(await page.locator("#morning-text").textContent(), original);
     await trip.locator("summary").click();
     console.log("PASS individual outing edit, original assessment, stale tab, reload, clear and text integrity");
+  }
+  // Run the actual fixture model and save the returned findings, never a fabricated verdict.
+  {
+    const history = page.locator(".trip-history"), selected = history.locator(".trip-current");
+    await page.getByRole("button", {name: "Bathroom trip history"}).click();
+    assert(await history.evaluate(el => el === document.activeElement));
+    assert.match(await selected.innerText(), /Not saved.*None marked likely.*unreviewed/s);
+    const run = page.locator(".direction-run"), save = page.locator(".direction-save");
+    await run.click();
+    await save.waitFor({timeout: 24000});
+    assert.equal(directionWrites, 0);
+    await page.locator(".direction-clear").click();
+    assert.equal(await save.count(), 0);
+    assert.match(await selected.innerText(), /Not saved/);
+    await run.click();
+    await save.waitFor({timeout: 24000});
+    const row = page.locator(".direction-row").first();
+    await row.locator("summary").click();
+    await row.getByText("Review this trip").click();
+    const candidate = history.locator(".trip-entry[open]");
+    assert.equal(await candidate.count(), 1);
+    assert.match(await candidate.innerText(), /Only one burst/);
+    await candidate.locator("select").selectOption("bathroom");
+    await candidate.getByText("Save review").click();
+    await candidate.getByText("Review saved. Original unchanged.").waitFor();
+    assert.match(await selected.innerText(), /Not saved.*1 likely.*unreviewed.*0 uncertain/s);
+    assert.equal(directionWrites, 0);
+    const [response] = await Promise.all([page.waitForResponse(directionEndpoint), save.click()]);
+    assert.equal(response.status(), 200);
+    assert.equal(directionWrites, 1);
+    const payload = response.request().postDataJSON();
+    assert.deepEqual(Object.keys(payload).sort(), ["date", "receipts", "side", "version"]);
+    assert.equal(payload.receipts.length, 2);
+    assert.equal(payload.side, "left");
+    const result = await response.json();
+    assert.deepEqual(Object.keys(result).sort(), ["date", "digest", "tripHistory"]);
+    assert.doesNotMatch(JSON.stringify(result), /receipt|photos|expiresAt|"box"/);
+    assert.equal(result.tripHistory[0].checked, 2);
+    await history.getByText(/Directions saved/).waitFor();
+    assert.match(await selected.innerText(), /Bathroom on the left.*2 of 2/);
+    assert.match(await selected.innerText(), /Direction supported [01] of 1 checked/);
+    await history.locator(".trip-trend > summary").click();
+    assert.equal(await history.locator(".trip-day").count(), 7);
+    assert.match(await history.locator(".trip-day").first().innerText(), /2 of 2 checked.*1 likely/s);
+    for (const width of [320, 390, 1200]) {
+      await page.setViewportSize({width, height: 844});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      assert(await history.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      if (process.env.AG_QA_DIR) await history.screenshot({
+        path: path.join(process.env.AG_QA_DIR, "history-" + width + ".png")});
+    }
+    const restored = await open();
+    const prior = restored.locator(".trip-history");
+    assert.match(await prior.locator(".trip-current").innerText(), /1 likely.*Bathroom on the left/s);
+    assert.equal(await restored.locator(".direction-row").count(), 0);
+    assert.equal(await restored.locator("#morning-text").textContent(), original);
+    await prior.locator(".trip-remove").click();
+    await prior.locator(".trip-cancel").click();
+    assert.equal(directionWrites, 1);
+    await prior.locator(".trip-remove").click();
+    await prior.locator(".trip-confirm").click();
+    await prior.getByText("Saved directions cleared.").waitFor();
+    assert.match(await prior.locator(".trip-current").innerText(), /Not saved.*1 likely/s);
+    await history.locator(".trip-remove").click();
+    await history.locator(".trip-confirm").click();
+    await history.getByText(/saved history changed/).waitFor();
+    await candidate.locator("select").selectOption("uncertain");
+    await candidate.getByText("Save review").click();
+    await selected.getByText(/1 uncertain/).waitFor();
+    assert.match(await selected.innerText(), /None marked likely/);
+    await candidate.getByText("Clear review").click();
+    await candidate.getByText("Review cleared.").waitFor();
+    assert.match(await selected.innerText(), /0 uncertain/);
+    await restored.goto(base + "#morning=" + date + "&trips");
+    await restored.locator(".trip-trend[open] .trip-day").first().waitFor();
+    assert.match(await prior.locator(".trip-current").innerText(), /None marked likely.*0 uncertain/s);
+    assert.equal(directionWrites, 3);
+    await restored.close();
+    await page.setViewportSize({width: 390, height: 844});
+    console.log("PASS explicit direction save and clear, stale edit, partial review, trend, narrow layout and reload");
   }
   assert.match(await card.locator(".routine-arrival").innerText(), /Unknown/);
   assert.equal(await editor.getByLabel("Bedroom arrival", {exact: true}).count(), 1);
