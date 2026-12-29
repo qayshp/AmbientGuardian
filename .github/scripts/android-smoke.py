@@ -98,7 +98,7 @@ def check_clock(adb):
             or "INSTRUMENTATION_CODE: -1" not in preview_result.splitlines()):
         raise RuntimeError("Full-frame preview did not pass the synthetic rotation checks")
     processes = set()
-    for phase in ("seed", "stop", "verify"):
+    for phase in ("seed", "cancel", "interrupt", "reseed", "stop", "verify"):
         command("shell", "am", "force-stop", package)
         lines = command("shell", "am", "instrument", "-w", "-r", "-e", "recovery", phase,
                         package + ".test/" + package + ".PreviewRotationRunner").splitlines()
@@ -109,8 +109,8 @@ def check_clock(adb):
             print(lines, flush=True)
             raise RuntimeError(f"Fresh process recovery check failed in {phase}")
         processes.add(pids[0])
-    print("The control survived process replacement. A handled Stop stayed cleared "
-          "across three distinct emulator processes with camera permission denied.", flush=True)
+    print("Six distinct emulator processes, camera denied. The cancelled action left both parts. "
+          "The interrupted clear left only the preference. A delivered Stop cleared both.", flush=True)
     print("GuardianClock showed the current year, time, weekday and daypart, "
           "and returned from camera controls with camera permission ungranted.", flush=True)
 
