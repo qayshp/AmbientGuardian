@@ -128,7 +128,9 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const done = assessments.filter(item => item.assessment);
     if (!done.length) {
       assessmentSummary.hidden = !saveOuting;
-      assessmentSummary.textContent = "Open a pair to add your own review. The original estimate stays visible.";
+      assessmentSummary.textContent = tripView ?
+        "Use Bathroom trip history to review individual trips. The original estimate stays visible." :
+        "Open a pair to add your own review. The original estimate stays visible.";
       return;
     }
     assessmentSummary.hidden = false;
@@ -324,7 +326,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const labels = {both: "Toward and back", toward: "Toward · return unclear", limited: "Limited approach",
       limited_return: "Limited approach · movement back", return: "Only movement back", conflict: "Conflicting directions",
       unclear: "Direction unclear"};
-    const matches = row => valid(row) && row.date === date && validTag(row.version) &&
+    const matches = row => valid(row) && row.date === date &&
+      (row.directionsAvailable ? validTag(row.version) : row.version == null && !row.side) &&
       Array.isArray(row.entries) && row.total === row.entries.length && new Set(row.entries.map(e => e?.id)).size === row.total &&
       row.entries.every(e => items.has(e?.id) && typeof e.start === "string" && typeof e.end === "string" &&
         (e.index === null || (Number.isInteger(e.index) && activityReview.patterns?.[e.index])) &&
@@ -332,6 +335,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     if (!days.every(valid) || !current || !matches(current) || current.unavailable ||
         current.total !== assessments.length) return null;
 
+    const canSave = !!saveDirections && current.directionsAvailable;
     const block = section("Bathroom trip history");
     block.classList.add("trip-history");
     block.tabIndex = -1;
@@ -372,12 +376,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     };
     const heading = node("strong", "", "trip-progress");
     block.append(selected, status, manage, note("The original covers 10 PM to 7 AM. Photo direction covers midnight to 7 AM. " +
-      "Your review can include leads from either window. A trip shown twice counts once."), trend);
+      "Your review can include leads from either window. A trip shown twice counts once."));
     if (current.total) {
       list.append(note("Open a time to compare the evidence. Earlier reports and your review stay separate. " +
         "A direction toward the bathroom cannot confirm a visit."));
       block.append(list);
     }
+    block.append(trend);
     const originalLabels = {Possible: "Possible bathroom trip", Excluded: "Excluded", Review: "Worth reviewing",
       Unresolved: "Unresolved", Pair: "Outside the original estimate"};
     for (const entry of current.entries) {
@@ -448,13 +453,16 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           current.patterns + (current.patterns === 1 ? " sequence checked." : " sequences checked.") +
           (current.limited ? " Counts include limited approaches." : "")));
       } else if (current.stale) selected.append(note("Saved directions no longer match these events and are left out."));
-      else if (saveDirections && report.directionChecks?.length) {
+      else if (!current.directionsAvailable) {
+        selected.append(note("Saved directions are unavailable. You can still review individual trips."));
+      } else if (canSave && report.directionChecks?.length) {
         selected.append(note("To add the photo estimate, check direction above and tap Save to history."));
       }
       caption.textContent = (current.total - current.unreviewed) + " of " + current.total + " reviewed";
       for (const entry of current.entries) {
         controls.get(entry.id).textContent = entry.direction ? "Saved direction · " + labels[entry.direction] :
-          entry.index === null ? "Outside the direction check." : "No matching direction saved.";
+          entry.index === null ? "Outside the direction check." :
+            current.directionsAvailable ? "No matching direction saved." : "Saved directions unavailable.";
       }
       grid.replaceChildren();
       summary.textContent = format(week.rows.at(-1).date) + " – " + format(date) + " · " +
@@ -507,13 +515,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         "Only the side and findings are saved, until this report expires. No photos are copied.";
     }
     async function commit(side, receipts, button, feedback) {
-      if (busy || button.disabled || !saveDirections) return;
+      if (busy || button.disabled || !canSave) return;
       busy = true;
       button.disabled = confirm.disabled = cancel.disabled = remove.disabled = true;
       feedback.textContent = side ? "Saving…" : "Clearing…";
       try {
         const row = await saveDirections({date, side, receipts, version: current.version});
-        if (!matches(row) || row.side !== side || row.stale || row.version === current.version ||
+        if (!matches(row) || !row.directionsAvailable || row.side !== side || row.stale || row.version === current.version ||
             row.total !== current.total || (side && row.checked !== receipts.length)) throw new Error();
         current = row;
         refresh();
@@ -531,7 +539,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     }
     refresh();
     manageState();
-    return {refresh,
+    return {refresh, canSave,
       discard() { offerButton = offerMessage = null; },
       jump(index) {
         const detail = editors.get(index);
@@ -541,7 +549,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         target.scrollIntoView({block: "start"});
       },
       offer(parent, results, side, fresh) {
-        if (!saveDirections || !results.every(r => /^[btlmrcu]\d{10}\.[A-Za-z0-9_-]{43}$/.test(r.receipt) &&
+        if (!canSave || !results.every(r => /^[btlmrcu]\d{10}\.[A-Za-z0-9_-]{43}$/.test(r.receipt) &&
               editors.has(r.index))) return;
         const button = offerButton = node("button", "Save to history", "direction-save primary");
         const message = offerMessage = note("");
@@ -572,7 +580,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     progress.setAttribute("role", "status");
     const output = node("div", "", "direction-output");
     const intro = note("Midnight to 7 AM. Checks existing photos on the hub. " +
-      (tripView && saveDirections ? "Temporary unless you tap Save to history." : "Results clear when you leave."));
+      (tripView?.canSave ? "Temporary unless you tap Save to history." : "Results clear when you leave."));
     panel.append(label, intro, run, progress, output, clear);
     lead.append(panel);
 

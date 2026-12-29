@@ -619,6 +619,16 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(page.url(), base + "#morning=" + narrative);
   assert.match(await page.title(), /AmbientGuardian/);
   const supplement = await (await context).json();
+  // Interrupted direction storage must not hide the independent caregiver editors.
+  assert(await page.evaluate(({narrative, supplement}) => {
+    const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, narrative);
+    const row = supplement.tripHistory.find(day => day.date === narrative);
+    row.directionsAvailable = false;
+    delete row.version;
+    const view = morningBriefing({...report, ...supplement}, null, null, () => {}, null, () => {});
+    return view.querySelectorAll(".trip-entry select").length === row.total &&
+      view.querySelector(".trip-current").textContent.includes("Saved directions are unavailable");
+  }, {narrative, supplement}));
   assert.equal(await page.locator(".routine-edit").count(), 0, "Viewer without a correction grant");
   assert.equal(await page.locator(".outing-review select").count(), 0, "Viewer without an outing grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
