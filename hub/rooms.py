@@ -334,9 +334,10 @@ class RoomState:
         with self._lock:
             return self._timeline.image(key, time.monotonic() if now is None else now)
 
-    def event_page(self, *, before=None, room=None, kind=None, grouped=False, room_aliases=None):
+    def event_page(self, *, before=None, room=None, kind=None, grouped=False, room_aliases=None, until=None):
         with self._lock:
-            return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases)
+            return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases,
+                                       until=until)
 
     def event_window(self, start_ms, end_ms, *, with_checks=False):
         with self._lock:
@@ -410,4 +411,5 @@ class RoomState:
                                        if self._settings[key]["enabled"]},
                         sample_checks={key: vars(value).copy() for key, value in self._checks.items()
                                        if self._settings[key]["enabled"]},
-                        events=self._timeline.snapshot(now), history=self._timeline.health())
+                        events=self._timeline.snapshot(now),
+                        history={**self._timeline.health(), "as_of_ms": int(time.time()*1000)})

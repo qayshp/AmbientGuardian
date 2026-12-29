@@ -166,19 +166,55 @@ class AnnualHistory(unittest.TestCase):
         self.assertEqual(anniversary_cutoff(ms("2033-03-01T00:00:00.123")), ms("2032-03-01")+123)
 
     def test_preserves_downloads_and_checks_owned_report_before_undo(self):
-        day = date(2031, 7, 9)
         store = MorningReports(self.path, self.scope)
         self.assertEqual(store.check(report, self.t), "ready")
         files = {p.name: p.read_bytes() for p in store.folder.iterdir()}
         self.convert()
         self.assertEqual({p.name: p.read_bytes() for p in store.folder.iterdir()}, files)
-        target = store._file(str(day))
-        if not target.exists():
-            target = next(store.folder.glob("overnight-*.txt"))
+        target = next(store.folder.glob("overnight-*.txt"))
         target.write_bytes(b"changed")
         with self.assertRaises(ValueError):
             self.convert(enable=False)
         self.assertEqual(target.read_bytes(), b"changed")
+
+    def test_through_date_is_exclusive_in_both_modes_and_follows_the_signed_cursor(self):
+        self.convert()
+        with clock(self.t + DAY_MS):
+            timeline = Timeline({"a": self.source}, 0, self.path)
+            self.addCleanup(timeline.close)
+            end = self.t + 1000
+            with timeline.archive.db as db:
+                db.executemany("INSERT INTO events VALUES (?,?,'view_brighter','a','Clock','Study',NULL)",
+                               [(f"{n:024x}", self.t + n) for n in range(2, 105)]
+                               + [("0"*24, end), ("f"*24, end+1)])
+            pending = sample(110, end)
+            timeline.events[pending["id"]] = Event(0, pending, None, None)
+            for grouped in (False, True):
+                scope = dict(room="Study", grouped=grouped)
+                page = timeline.page(1, until=end, **scope)
+                cursor = page["next_cursor"]
+                last = timeline.page(1, before=cursor, **scope)
+                self.assertIsNone(last["next_cursor"])
+                self.assertEqual([int(e["id"], 16) for e in page["events"] + last["events"]],
+                                 list(range(104, 0, -1)))
+                with self.assertRaises(ValueError):
+                    timeline.page(1, before=cursor, until=end, **scope)
+                for bad in (-1, 0, "1", 1.1, True, 253402300800000):
+                    with self.assertRaises(ValueError):
+                        timeline.page(1, until=bad, **scope)
+
+    def test_annual_storage_pressure_and_withdrawal_do_not_remove_events(self):
+        self.convert()
+        with clock(self.t + DAY_MS), patch("hub.history.BUDGET", 440*1024):
+            timeline = Timeline({"a": self.source}, 0, self.path)
+            self.addCleanup(timeline.close)
+            for i in range(2, 10):
+                timeline.archive.import_event(sample(i, self.t+i), bytes(115*1024))
+            self.assertGreater(timeline.archive.evicted_images, 0)
+            self.assertEqual(len(timeline.page(0)["events"]), 9)
+            timeline.reconfigure("a", 1, purge=True, reset_person=False)
+            self.assertEqual(timeline.archive.scalar("SELECT count(*) FROM images"), 0)
+            self.assertEqual(timeline.archive.scalar("SELECT count(*) FROM events"), 9)
 
     def test_year_of_reports_and_three_daily_corrections_survive_and_expire(self):
         first = date(2031, 3, 2)

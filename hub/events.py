@@ -288,9 +288,10 @@ class Timeline:
         return (dict(id=key, at=iso(ms), type=kind, source_id=source, label=label, room=room, direction=direction)
                 for key, (ms, kind, source, label, room, direction) in rows.items())
 
-    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True, grouped=False, room_aliases=None):
+    def page(self, now, before=None, room=None, kind=None, *, include_rooms=True, grouped=False, room_aliases=None,
+             until=None):
         self.expire(now)
-        boundary = self.cursor.parse(before, room, kind, grouped=grouped)
+        boundary = self.cursor.parse(before, room, kind, grouped=grouped, until=until)
         aliases = room_aliases or {}
         room_ids = None
         if room is not None:
@@ -306,7 +307,7 @@ class Timeline:
         rows, rooms, more = {}, set(), False
         if self.archive:
             try:
-                page = self.archive.page(before, room, kind, include_rooms=include_rooms, room_ids=room_ids)
+                page = self.archive.page(before, room, kind, include_rooms=include_rooms, room_ids=room_ids, until=until)
                 rows = {e["id"]:e for e in page["events"]}
                 rooms.update(page["rooms"])
                 more = bool(page["next_cursor"])

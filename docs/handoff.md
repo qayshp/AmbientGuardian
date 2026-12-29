@@ -4,6 +4,8 @@
 
 The [product handoff](AmbientGuardian-Product-Handoff.md) describes two goals, a standalone orientation clock and a caregiver account of activity with inspectable gaps. The [pilot](architecture.md#running-pilot) already displays local time and records room events on a computer. It cannot reconstruct a complete night. A reused computer and the Portal Go are both candidates for the [future household hub](deployment-proposal.md#capacity-experiment). Neither candidate has passed the full deployment gates.
 
+**December 28, 2026 · [Annual detail #87](https://github.com/qayshp/AmbientGuardian/pull/87).** The [upgrade and recovery guide](../hub/README.md#one-year-event-history) covers the new format and the 15-day photo limit. A disposable Windows upgrade from `d817c14` verified old-writer refusal, short-format recovery including intervening activity, and physical removal of stills after a simulated month. Ten focused annual tests passed. Confirm the [actual installation](experiments.md) and source health before any rollout. A retention marker does not establish that earlier dates were monitored.
+
 ## Establish the current state
 
 Start at the [repository](https://github.com/qayshp/AmbientGuardian) on `main`. With no checkout, use `git clone https://github.com/qayshp/AmbientGuardian.git` and enter `AmbientGuardian`. In an existing checkout inspect local changes first. Verify the remote privately before fetching. Substitute the intended upstream name in a fork.

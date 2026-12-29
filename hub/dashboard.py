@@ -658,10 +658,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 params = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=4,
                                    keep_blank_values=True, errors="strict")
                 query = dict(params)
-                if (len(query) != len(params) or query.keys() - {"before", "room", "type", "group"}
+                if (len(query) != len(params) or query.keys() - {"before", "room", "type", "group", "until"}
+                    or ("until" in query and not re.fullmatch("[1-9][0-9]{0,14}", query["until"]))
                     or ("group" in query and query["group"] != "sightings")):
                     raise ValueError
                 page = self.server.dashboard.event_page(before=query.get("before"), room=query.get("room"),
+                                                       until=int(query["until"]) if "until" in query else None,
                                                        kind=query.get("type"), grouped=query.get("group") == "sightings")
             except ValueError:
                 self.json_reply(400, {"error": "Invalid timeline filter or page cursor."})

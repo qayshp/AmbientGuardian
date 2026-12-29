@@ -73,11 +73,17 @@ class PageCursor:
         tag = hmac.digest(self.key, raw + scope, "sha256")[:16]
         return base64.urlsafe_b64encode(raw + tag).decode()
 
-    def parse(self, before, room, kind, *, grouped=False):
+    def parse(self, before, room, kind, *, grouped=False, until=None):
         if room is not None and (not isinstance(room, str) or not 1 <= len(room) <= 64):
             raise ValueError("Invalid room filter.")
         if kind is not None and kind not in TYPES:
             raise ValueError("Invalid event type.")
+        if until is not None:
+            if before is not None or type(until) is not int or not 0 < until <= 253402300799999:
+                raise ValueError("Invalid exclusive timeline end.")
+            # The empty ID sorts before every actual event in that millisecond.
+            # All subsequent pages are strictly older than their signed cursor.
+            return until, ""
         if before is None:
             return None
         if not isinstance(before, str) or not re.fullmatch(r"[A-Za-z0-9_-]{48}", before):
@@ -367,8 +373,8 @@ class History:
         return self.scalar("SELECT EXISTS(SELECT 1 FROM events WHERE (ms,id)>(?,?) AND (ms,id)<(?,?))",
                            (*older, *newer))
 
-    def page(self, before=None, room=None, kind=None, *, include_rooms=True, room_ids=None):
-        boundary = self.cursor.parse(before, room, kind)
+    def page(self, before=None, room=None, kind=None, *, include_rooms=True, room_ids=None, until=None):
+        boundary = self.cursor.parse(before, room, kind, until=until)
         cutoff = self.cutoff()
         if room is not None and room_ids is None:
             room_ids = (room,)

@@ -115,6 +115,7 @@ function reset() {
   text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
+  el("timeline-date").value = "";
   el("night-form").reset();
   el("morning").hidden = true;
   el("morning-date").replaceChildren();
@@ -216,7 +217,7 @@ function updateRooms() {
   }
 }
 function readingHistory() {
-  return extended || window.scrollY > 8;
+  return extended || !!el("timeline-date").value || window.scrollY > 8;
 }
 
 async function loadPage(before = null, jumpToNewest = false) {
@@ -224,6 +225,13 @@ async function loadPage(before = null, jumpToNewest = false) {
   const params = new URLSearchParams();
   if (!el("individual-sightings").checked) params.set("group", "sightings");
   if (before) params.set("before", before);
+  else if (el("timeline-date").value && !jumpToNewest) {
+    // Use the viewer's local day, just like the timeline headings.
+    // The next midnight may be 23 or 25 hours away.
+    const end = new Date(el("timeline-date").value + "T00:00");
+    end.setDate(end.getDate() + 1);
+    params.set("until", +end);
+  }
   if (el("timeline-room").value) params.set("room", roomId(el("timeline-room").value));
   if (el("timeline-type").value) params.set("type", el("timeline-type").value);
   loadingPage = true; pageError = null;
@@ -245,7 +253,7 @@ async function loadPage(before = null, jumpToNewest = false) {
       extended = false;
     }
     page = {...data, receivedAt: performance.now()};
-    if (jumpToNewest) { closePreview(); window.scrollTo(0, 0); }
+    if (jumpToNewest) { el("timeline-date").value = ""; closePreview(); window.scrollTo(0, 0); }
   } catch (error) {
     if (epoch !== archiveEpoch || id !== session) return;
     if ([401, 403].includes(error.status)) { reset(); return; }
@@ -256,6 +264,12 @@ async function loadPage(before = null, jumpToNewest = false) {
 }
 function renderEvents(lost) {
   const history = latest.history;
+  const day = el("timeline-date");
+  el("timeline-day").hidden = history?.event_retention !== "calendar_year";
+  if (!el("timeline-day").hidden) {
+    day.min = localDate(new Date(history.event_cutoff_ms + 1));
+    day.max = localDate(new Date(history.as_of_ms));
+  }
   const hasUpdates = page && pageAnchor !== liveSignature;
   if (!lost && !loadingPage && !pageError && (!page ||
       (hasUpdates && !readingHistory() && !openEvent && history?.status !== "degraded"))) {
@@ -264,11 +278,11 @@ function renderEvents(lost) {
   updateRooms();
   const duration = history?.event_retention === "calendar_year" ? "Events up to 1 year · Photos up to 15 days"
     : history?.persistent ? "Last " + history.retention_days + " days" : history ? "This session" : "Recent events";
-  text("timeline-range", duration
-    + " · Newest first");
+  text("timeline-range", day.value ? "Through " + day.value + " · Newest first" :
+    duration + (history?.event_retention === "calendar_year" ? "" : " · Newest first"));
   el("older").hidden = !page?.next_cursor;
   el("newer").hidden = !page || (!readingHistory() && !hasUpdates);
-  text("newer", hasUpdates ? "Show new events" : "Back to newest");
+  text("newer", day.value ? "Back to newest" : hasUpdates ? "Show new events" : "Back to newest");
   el("older").disabled = el("newer").disabled = lost || loadingPage;
   el("retry-events").hidden = !pageError; el("retry-events").disabled = lost;
   updateTimelineRows();
@@ -280,7 +294,7 @@ function renderEvents(lost) {
   el("timeline-message").hidden = !status;
   let message = "";
   if (!page && loadingPage) message = "Loading events…";
-  else if (page && !renderedRows.length && (el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
+  else if (page && !renderedRows.length && (day.value || el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
   else if (page && !renderedRows.length) {
     const enabled = latest.sources.filter(s => s.enabled);
     message = "No events recorded.";
@@ -301,7 +315,7 @@ function eventDeadline(at, history) {
 }
 function hubNow() {
   const now = latest?.history?.as_of_ms;
-  return Number.isFinite(now) ? now + performance.now() - received : null;
+  return Number.isFinite(now) && received ? now + secondsSince(received) * 1000 : null;
 }
 function updateTimelineRows() {
   const history = latest.history, days = history?.retention_days;
@@ -383,7 +397,7 @@ function renderTimelineRows(events, updateCaptions) {
     [...container.querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
   }
 }
-for (const id of ["timeline-room", "timeline-type", "individual-sightings"]) el(id).addEventListener("change", () => { clearPage(); render(); });
+for (const id of ["timeline-room", "timeline-type", "individual-sightings", "timeline-date"]) el(id).addEventListener("change", () => { clearPage(); render(); });
 el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage(page.next_cursor); });
 el("newer").addEventListener("click", () => loadPage(null, true));
 el("retry-events").addEventListener("click", () => { if (pageError) loadPage(pageError.before, pageError.jumpToNewest); });

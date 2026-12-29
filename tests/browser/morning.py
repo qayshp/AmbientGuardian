@@ -1,6 +1,7 @@
 """Optional paired browser smoke test. All data and keys are disposable."""
 from datetime import date, timedelta
 import hashlib
+import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -14,6 +15,7 @@ from hub.dashboard import Dashboard, DashboardServer
 from hub.history import iso
 from hub.morning import window
 from hub.passage import Route
+from hub.retention import change_policy
 
 
 def check():
@@ -158,6 +160,8 @@ def check():
             # Serve only from the reopened archive. Session counters and
             # checks must start fresh while saved warnings survive.
             dashboard.state.close()
+            if os.environ.get("AG_YEAR"):
+                change_policy(root / "demo.sqlite3", root / "settings.json", enable=True)
             dashboard = reopen()
             reports = dashboard.reports
             reports.check(dashboard.overnight, int(time.time()*1000))
