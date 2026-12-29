@@ -78,12 +78,14 @@ public class PublicationTest {
 
     private void disarmed() {
         assertFalse(prefs.contains("live"));
+        assertFalse(new java.io.File(app.getNoBackupFilesDir(), "camera-resume.once").exists());
         assertNull(CaptureService.previewFrame());
         assertNull(shadowOf(app).getNextStartedService());
     }
 
     private void armed() {
         assertNotNull(CaptureService.previewFrame());
+        assertTrue(new java.io.File(app.getNoBackupFilesDir(), "camera-resume.once").isFile());
         assertTrue(CaptureService.installation(app) >= 0);
         assertEquals(CaptureService.installation(app), prefs.getLong("live", -1));
     }
@@ -190,14 +192,40 @@ public class PublicationTest {
         notificationStop();
     }
 
+    @Test public void onScreenStopBeforeFirstFrameDoesNotNeedAServiceMessage() throws Exception {
+        stopUsingClock();
+    }
+
     @Test public void onScreenStopBeatsLaterFrames() throws Exception {
         assertTrue(publish(0, 0));
         armed();
+        stopUsingClock();
+    }
+
+    @Test public void stalePreferencesAloneCannotReviveAStoppedSession() throws Exception {
+        assertTrue(publish(0, 0));
+        armed();
+        // Model storage returning its pre-Stop preference snapshot on the
+        // next launch. The independent app-private directory is unchanged.
+        long installed = prefs.getLong("live", -1);
+        notificationStop();
+        assertTrue(prefs.edit().putLong("live", installed).commit());
+        try (ActivityController<ClockActivity> clock = Robolectric.buildActivity(ClockActivity.class).setup()) {
+            assertTrue(clock.get().findViewById(R.id.clock_pane).isShown());
+            disarmed();
+        }
+    }
+
+    private void stopUsingClock() throws Exception {
         try (ActivityController<ClockActivity> clock = Robolectric.buildActivity(ClockActivity.class).setup()) {
             assertNull(shadowOf(app).getNextStartedService());
             clock.get().findViewById(R.id.camera_entry).performClick();
             assertTrue(clock.get().findViewById(R.id.camera_stop).performClick());
-            deliverStop(shadowOf(app).getNextStartedService());
+            // Withhold any queued message. The visible Stop must have won already.
+            assertFalse(prefs.contains("live"));
+            assertNull(CaptureService.previewFrame());
+            assertFalse(publish(0, 0));
+            disarmed();
             waitForStop();
             clock.pause().resume();
             disarmed();

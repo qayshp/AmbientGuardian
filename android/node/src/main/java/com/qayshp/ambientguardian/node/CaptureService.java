@@ -67,6 +67,16 @@ public final class CaptureService extends Service {
         return age>=0 && age<=2000;
     }
     public static boolean isActive() { return current!=null; }
+
+    /** The visible clock and this service share a process. Stop under the
+     * publication lock while handling the tap, before another frame can arm
+     * recovery. A Start still in the Android queue has no instance here. */
+    public static boolean stopActive() {
+        CaptureService service=current;
+        if(service==null) return false;
+        service.beginStop(null);
+        return true;
+    }
     private HandlerThread thread;
     private Handler work;
     private CameraDevice device;
@@ -371,8 +381,7 @@ public final class CaptureService extends Service {
                 long stamp=enabled ? installation(this) : -1;
                 if(fresh(captured)) {
                     sawFreshFrame=true;
-                    if(stamp>=0 && !recovery.edit().putLong("live",stamp).commit())
-                        recovery.edit().remove("live").commit();
+                    if(stamp>=0) ResumeMarker.arm(this,recovery.edit(),stamp);
                 }
             }
             return true;
@@ -393,19 +402,22 @@ public final class CaptureService extends Service {
         CaptureService service = current;
         synchronized (service == null ? CaptureService.class : service) {
             SharedPreferences prefs = context.getSharedPreferences("clockRecovery", 0);
-            SharedPreferences.Editor e = prefs.edit().putBoolean("camera", on).remove("live");
+            SharedPreferences.Editor e = prefs.edit().putBoolean("camera", on);
             if (on && service != null && service == current && prefs.getBoolean("enabled", false)) {
                 long stamp = installation(context);
-                if (stamp >= 0 && previewFrame() != null) e.putLong("live", stamp);
+                if (stamp >= 0 && previewFrame() != null) {
+                    ResumeMarker.arm(context, e, stamp);
+                    return;
+                }
             }
-            if (!e.commit()) prefs.edit().remove("live").commit();
+            ResumeMarker.clear(context, e);
         }
     }
 
     private synchronized void beginStop(String reason) {
         if(stopping) return;
         stopping=true;
-        getSharedPreferences("clockRecovery", 0).edit().remove("live").commit();
+        ResumeMarker.clear(this, null);
         preview=null;
         lastFrame=0;
         failed=reason!=null;

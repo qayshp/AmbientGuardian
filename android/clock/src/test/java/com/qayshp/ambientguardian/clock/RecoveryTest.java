@@ -40,8 +40,13 @@ public class RecoveryTest {
     }
 
     private void interrupted() {
-        Recovery.prefs(app).edit().putBoolean("enabled", true).putBoolean("camera", true)
-                .putLong("live", CaptureService.installation(app)).commit();
+        assertTrue(Recovery.prefs(app).edit().putBoolean("enabled", true).putBoolean("camera", true)
+                .putLong("live", CaptureService.installation(app)).commit());
+        try {
+            assertTrue(new java.io.File(app.getNoBackupFilesDir(), "camera-resume.once").createNewFile());
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
     }
 
     @Test public void foregroundRestoresOnceOnly() {
@@ -53,6 +58,28 @@ public class RecoveryTest {
             assertTrue(start.getBooleanExtra(CaptureService.EXTRA_SCENE_EVENTS, false));
             controller.pause().resume();
             assertNull(shadowOf(app).getNextStartedService());
+        }
+    }
+
+    @Test public void stopWhileStartIsQueuedStillRequestsAnOrderedStop() {
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        try (ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            ClockActivity clock = controller.get();
+            clock.findViewById(R.id.camera_entry).performClick();
+            assertTrue(clock.findViewById(R.id.camera_start).performClick());
+            Intent request = shadowOf(app).getNextStartedService();
+            assertNotNull(request);
+            assertNull(request.getAction());
+            assertFalse(CaptureService.isActive());
+            assertTrue(clock.findViewById(R.id.camera_stop).isEnabled());
+            assertTrue(clock.findViewById(R.id.camera_stop).performClick());
+            Intent stop = shadowOf(app).getNextStartedService();
+            assertNotNull(stop);
+            assertEquals(CaptureService.class.getName(), stop.getComponent().getClassName());
+            assertEquals(CaptureService.ACTION_STOP, stop.getAction());
+            assertNull(shadowOf(app).getNextStartedService());
+            assertFalse(Recovery.prefs(app).contains("live"));
         }
     }
 

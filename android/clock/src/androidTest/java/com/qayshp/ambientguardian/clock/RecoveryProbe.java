@@ -27,6 +27,7 @@ final class RecoveryProbe {
         require(c.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_DENIED,
                 "Camera must be disarmed");
         SharedPreferences prefs = Recovery.prefs(c);
+        java.io.File proof = new java.io.File(c.getNoBackupFilesDir(), "camera-resume.once");
         long stamp = CaptureService.installation(c);
         require(stamp >= 0 && !CaptureService.isActive(), "Expected an idle test installation");
         require(!prefs.contains("enabled") && !prefs.contains("camera"), "Unexpected recovery options");
@@ -35,11 +36,16 @@ final class RecoveryProbe {
             // A synthetic marker, no opt-ins and no service request. Verify it survives
             // the intervening process stop before testing explicit cancellation.
             require(prefs.edit().putString(GUARD, CASE).putLong("live", stamp).commit(), "Seed failed");
+            try {
+                require(proof.createNewFile(), "Proof setup failed");
+            } catch (java.io.IOException error) {
+                throw new AssertionError(error);
+            }
             return;
         }
         require(CASE.equals(prefs.getString(GUARD, "")), "Missing same-profile witness");
         if ("stop".equals(phase)) {
-            require(prefs.getLong("live", -1) == stamp, "Control marker did not survive");
+            require(proof.isFile() && prefs.getLong("live", -1) == stamp, "Control marker did not survive");
             Activity clock = test.startActivitySync(new Intent(c, ClockActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             try {
@@ -50,12 +56,13 @@ final class RecoveryProbe {
                 long end = SystemClock.elapsedRealtime() + 5000;
                 while (prefs.contains("live") && SystemClock.elapsedRealtime() < end)
                     SystemClock.sleep(40);
-                require(!prefs.contains("live"), "Stop was not handled");
+                require(!prefs.contains("live") && !proof.exists(), "Stop was not handled");
             } finally {
                 test.runOnMainSync(clock::finish);
             }
         } else if ("verify".equals(phase)) {
-            require(!prefs.contains("live") && !Recovery.consumeLive(c), "Marker returned after Stop");
+            require(!prefs.contains("live") && !proof.exists() && !Recovery.consumeLive(c),
+                    "Marker returned after Stop");
             require(prefs.edit().remove(GUARD).commit(), "Witness cleanup failed");
         } else throw new AssertionError("Unknown recovery check");
         require(!CaptureService.isActive() && c.checkSelfPermission(Manifest.permission.CAMERA)

@@ -224,10 +224,13 @@ public final class ClockActivity extends Activity {
     }
 
     private void stopCamera() {
-        stopping = CaptureService.isActive();
         startingUntil = 0;
         preview.hide();
-        startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
+        stopping = CaptureService.stopActive();
+        if (!stopping) {
+            // A queued Start still needs an ordered service command.
+            startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
+        }
         refreshNow();
     }
 

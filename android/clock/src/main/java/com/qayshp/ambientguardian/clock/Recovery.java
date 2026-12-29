@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
+import com.qayshp.ambientguardian.node.ResumeMarker;
 
 /** One outstanding process watchdog. Never open a camera from a receiver. */
 public final class Recovery extends BroadcastReceiver {
@@ -22,16 +23,11 @@ public final class Recovery extends BroadcastReceiver {
     }
 
     static boolean consumeLive(Context c) {
-        SharedPreferences p = prefs(c);
-        if (!p.contains("live")) return false;
-        Object saved = p.getAll().get("live");
-        return p.edit().remove("live").commit() && saved instanceof Long && (Long) saved >= 0
-                && (Long) saved == com.qayshp.ambientguardian.node.CaptureService.installation(c);
+        return ResumeMarker.consume(c);
     }
 
     static void configure(ClockActivity c, boolean on) {
-        prefs(c).edit().putBoolean("enabled", on).putInt("tries", 0)
-                .remove("live").commit();
+        ResumeMarker.clear(c, prefs(c).edit().putBoolean("enabled", on).putInt("tries", 0));
         watch(c, on);
     }
 
