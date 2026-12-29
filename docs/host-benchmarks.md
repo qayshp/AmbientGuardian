@@ -44,6 +44,23 @@ The host and Android GuardianHub shared the Fire fixture publisher during the re
 
 An independent eight-second overload probe requested 20 polls/s from the local NanoDet fixture. The scheduler completed 110 fresh results (13.75 FPS) and skipped 50 of 160 ticks, with processing p50/p95 43.5/83.6 ms. No backlog drained after the test. The source generated a sample only on request. To reproduce this scheduling test run `python -m hub.bench --backend nanodet --seconds 8 --interval 0.05`.
 
+## Detector input costs on December 29, 2026
+
+For [#20](https://github.com/qayshp/AmbientGuardian/issues/20), compare `ce7795d` with the input changes in this branch. Run [input_cost.py](../experiments/input_cost.py) with the same host environment in each checkout. From the repository root use `python -m experiments.input_cost`. To measure an older checkout that lacks the script, feed that same file to `python -` from its root. Only the pinned NanoDet model, [seven public fixtures](../tests/fixtures/README.md), [four public scenes](../tests/scenarios/README.md) and a generated uniform JPEG are used.
+
+Windows ARM64, Python 3.12.10, OpenCV 5.1.0, NumPy 2.5.5. Each pass warmed each input, measured peak traced allocations on a separate call, then timed 15 calls per input. Two passes per version in original, revised, revised, original order. Public results below are the mean of eleven per-image medians for each pass. Times include decode and inference where applicable.
+
+| Measure | Original | Revised |
+|---|---:|---:|
+| Public images, total ms | 80.79 / 80.67 | 76.77 / 76.52 |
+| Public images, preparation ms | 12.18 / 12.43 | 7.90 / 8.01 |
+| Flat 1280 × 720 JPEG, total ms | 19.20 / 17.60 | 8.69 / 8.95 |
+| Flat JPEG, peak traced bytes | 11,126,256 | 3,686,800 |
+
+All eleven decisions and returned scores matched. The flat input remained low contrast. OpenCV's standard deviation alone rounded a two-tone input just below the strict 2.0 cutoff. The shared HOG and NanoDet gate retains the original NumPy calculation near the cutoff. NanoDet also normalizes its float32 RGB planes in place. [Regression checks](../tests/test_detector_input.py) compare the original model input bits including letterbox padding.
+
+These are warm, sequential CPU measurements. Python allocation tracing excludes untracked native memory. The comparison establishes neither camera reliability nor speed on another host. The next check is the [three-source workload](../experiments/source-schedule.md) with independent publishers and concurrent reads.
+
 ## Two physical GuardianNode fixture sources
 
 The normal computer GuardianHub CLI polled both Android lab publishers simultaneously with one NanoDet worker per source. Both routes used separate authenticated loopback endpoints over Tailscale-addressed ADB forwards. SHA-256 matched the exact bundled JPEGs before the trial. The Fire presented the walk photo, and the Portal presented the cat photo. The Portal also had its own concurrent local/remote hub workload. Across 38.30 s (20 samples per source at 2 s spacing), the combined host process used 5.92% of one core and reached 104.36 MiB RSS sampled every 200 ms. The denominator starts before model initialization and ends after the final results. The Portal Day Clock activity was foreground before and after this companion trial. Only its temporary host forward was removed.
