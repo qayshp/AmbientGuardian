@@ -19,11 +19,12 @@ from zipfile import ZipFile
 
 PILOT = "56902a05368af4af6eae85d0877a4b682f222a0f"
 SUPERVISED = "5e9e77b2a2c67d3d324be2e59c21464876834df9"
+SHORT_WRITER = "d817c14c78afa4eae133c463daa5a5354dc9e384"
 
 
 def _export(revision, folder):
-    """Only read the two reviewed local commits. No fetch, checkout or staged package."""
-    if revision not in (PILOT, SUPERVISED):
+    """Only read reviewed local commits. No fetch, checkout or staged package."""
+    if revision not in (PILOT, SUPERVISED, SHORT_WRITER):
         raise ValueError("Unknown source")
     data = subprocess.check_output(
         ["git", "--no-replace-objects", "--no-lazy-fetch", "archive", "--format=zip",

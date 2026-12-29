@@ -234,7 +234,8 @@ class Dashboard:
         self.measure_night = bool(morning_reports and morning_route and morning_route.other_room)
         self.state = RoomState(initial, history_path=history_path, confirmed_removals=confirmed_removals,
                                expected_archive=expected_archive, measure_night=self.measure_night)
-        self.reports = MorningReports(history_path, self.state.report_scope()) if morning_reports else None
+        self.reports = (MorningReports(history_path, self.state.report_scope(), annual_since=self.state.annual_since())
+                        if morning_reports else None)
         # Discover legacy rooms that only exist in history once per startup.
         # Events created by the running hub always refer to a configured room.
         for room in self.state.event_page()["rooms"]:
@@ -613,7 +614,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == "/api/session":
             self.session_status()
         elif self.path == "/api/state":
-            self.json_reply(200, self.server.dashboard.snapshot())
+            state = self.server.dashboard.snapshot()
+            if state["history"]["persistent"]:
+                state["history"]["as_of_ms"] = int(time.time() * 1000)
+            self.json_reply(200, state)
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
             try:
                 # An older gateway cannot confirm the peer's image grant.
@@ -657,10 +661,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 params = parse_qsl(self.path.partition("?")[2], strict_parsing=True, max_num_fields=4,
                                    keep_blank_values=True, errors="strict")
                 query = dict(params)
-                if (len(query) != len(params) or query.keys() - {"before", "room", "type", "group"}
+                if (len(query) != len(params) or query.keys() - {"before", "room", "type", "group", "until"}
+                    or ("until" in query and not re.fullmatch("[1-9][0-9]{0,14}", query["until"]))
                     or ("group" in query and query["group"] != "sightings")):
                     raise ValueError
                 page = self.server.dashboard.event_page(before=query.get("before"), room=query.get("room"),
+                                                       until=int(query["until"]) if "until" in query else None,
                                                        kind=query.get("type"), grouped=query.get("group") == "sightings")
             except ValueError:
                 self.json_reply(400, {"error": "Invalid timeline filter or page cursor."})
@@ -833,7 +839,7 @@ def main():
     mode.add_argument("--config", type=Path, help="private hub source configuration")
     parser.add_argument("--settings", type=Path, help="private source display settings file")
     parser.add_argument("--viewer-token-file", type=Path, help="read or generate a private browser pairing token")
-    parser.add_argument("--history", type=Path, help="private 15-day SQLite archive (configured cameras default to the settings directory)")
+    parser.add_argument("--history", type=Path, help="private SQLite archive (new archives keep 15 days by default)")
     parser.add_argument("--morning-reports", action="store_true",
                         help="save private text summaries beside persistent history after 07:00 host time")
     parser.add_argument("--morning-route", type=Path,
@@ -893,7 +899,8 @@ def main():
         if environment_token is None:
             print(f"Private viewer pairing file: {token_file}", flush=True)
         if history is not None:
-            print(f"Private 15-day event history: {history}", flush=True)
+            duration = "one calendar year" if dashboard.state.annual_since() is not None else "15 days"
+            print(f"Private event history ({duration}, photos up to 15 days): {history}", flush=True)
         poller = threading.Thread(target=dashboard.poll, args=(stop,), daemon=True)
         try:
             poller.start()

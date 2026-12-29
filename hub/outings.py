@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from .history import millis
+from .retention import PHOTO_MS
 from .night_checks import INTERRUPTIONS
 from .passage import BRIGHT, DIM, MINUTE, MOTION, PERSON
 
@@ -229,7 +230,7 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=()):
             if event["id"] in allowed:
                 time, suffix = clock(t).split(" ", 1)
                 stamp = f"{time}:{t//1000%60:02} {suffix}"
-                stills.setdefault(key, []).append(dict(id=event["id"], time=stamp,
+                stills.setdefault(key, []).append(dict(id=event["id"], time=stamp, expiresAt=t + PHOTO_MS,
                     room=labels[event["room_id"]], type=event["type"],
                     otherPerson=event["room_id"] == other and event["type"] == PERSON))
     return detail, stills

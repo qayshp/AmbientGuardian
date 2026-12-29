@@ -449,6 +449,19 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(photoReads.length, 2);
   assert.notEqual(photoReads[0], photoReads[1]);
   assert.notEqual(blob, await dialog.locator("img").getAttribute("src"));
+  if (process.env.AG_YEAR) {
+    // Simulate a still reaching its original deadline while the gallery stays open.
+    await page.evaluate(id => {
+      closeGallery();
+      openGallery([{id, room: "Example", time: "2:15 AM", type: "person_detected",
+                    expiresAt: hubNow() + 3200}], () => true);
+    }, photoReads[1].split("/").at(-2));
+    await dialog.locator("img").waitFor();
+    await dialog.getByText(/photo has expired/).waitFor();
+    assert.equal(await dialog.locator("img").getAttribute("src"), null);
+    assert(await page.locator("#morning-copy").isVisible());
+    console.log("PASS expired photo released from open gallery with event detail preserved");
+  }
   await page.keyboard.press("Escape");
   await dialog.waitFor({state: "detached"});
   const excluded = page.locator('.brief-trip[data-status="Excluded"]');
@@ -725,6 +738,34 @@ async function check() {
     await $("#morning-copy").waitFor();
     assert.match(await $("#morning-text").textContent(), /2 possible trips/);
     assert(await $("#morning-briefing").isVisible());
+    if (process.env.AG_YEAR) {
+      await $('a[href="#timeline"]').click();
+      await $("#events li").first().waitFor();
+      assert.match(await $("#timeline-range").innerText(), /1 year.*15 days/);
+      for (const width of [320, 390, 1200]) {
+        await page.setViewportSize({width, height: 860});
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        if (process.env.AG_QA_DIR) {
+          await page.screenshot({path: path.join(process.env.AG_QA_DIR, "year-" + width + ".png")});
+        }
+      }
+      assert(await page.evaluate(() => {
+        const h = latest.history;
+        return h.photo_retention_days === 15 && /15 days/.test(stillsCaption()) &&
+          eventDeadline("2032-02-29T18:30:00Z", h) === Date.parse("2033-03-01T00:00:00Z") &&
+          eventDeadline("2032-11-07T11:15:00Z", h) === Date.parse("2033-11-07T11:15:00Z");
+      }));
+      const firstPage = await $("#events time").first().getAttribute("datetime");
+      await $("#timeline-date").fill(exampleStart);
+      await $("#timeline-range").filter({hasText: "Through " + exampleStart}).waitFor();
+      await $("#events time").first().waitFor();
+      const through = await $("#events time").evaluateAll(times => times.map(t => localDate(new Date(t.dateTime))));
+      assert(through.length > 0 && through.every(date => date <= exampleStart));
+      await $("#newer").click();
+      await page.waitForFunction(() => !document.querySelector("#timeline-date").value);
+      assert.equal(await $("#events time").first().getAttribute("datetime"), firstPage);
+      console.log("PASS annual timeline, narrow layouts, photo caption and leap-day deadlines");
+    }
     await $('a[href="#overnight"]').click();
     await $("#night-form").waitFor();
     await checkCleared(page);
@@ -855,4 +896,4 @@ async function check() {
   }
 }
 
-check().catch(error => { console.error(error.message); process.exitCode = 1; });
+check().catch(error => { console.error(error.stack); process.exitCode = 1; });

@@ -129,7 +129,9 @@ def companion_probe(days=366):
             record = dict(revision=1, original=original, bedtime="21:25", arrival="21:50", start="06:40")
             check_record(day, record, timezone.utc)
             annotations["days"][str(day)] = record
-        reports._store(index)
+        # The current writer now checks the size before publishing as well.
+        # Construct the oversized legacy fixture directly to probe both readers.
+        reports.index.write_bytes(json.dumps(index, sort_keys=True).encode("ascii"))
         reports.annotations.write_bytes(json.dumps(annotations, sort_keys=True).encode("ascii"))
         rejected = []
         # Exercise the real reader at the first boundary so a successful read

@@ -115,6 +115,7 @@ function reset() {
   text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
+  el("timeline-date").value = "";
   el("night-form").reset();
   el("morning").hidden = true;
   el("morning-date").replaceChildren();
@@ -216,7 +217,7 @@ function updateRooms() {
   }
 }
 function readingHistory() {
-  return extended || window.scrollY > 8;
+  return extended || !!el("timeline-date").value || window.scrollY > 8;
 }
 
 async function loadPage(before = null, jumpToNewest = false) {
@@ -224,6 +225,13 @@ async function loadPage(before = null, jumpToNewest = false) {
   const params = new URLSearchParams();
   if (!el("individual-sightings").checked) params.set("group", "sightings");
   if (before) params.set("before", before);
+  else if (el("timeline-date").value && !jumpToNewest) {
+    // Use the viewer's local day, just like the timeline headings.
+    // The next midnight may be 23 or 25 hours away.
+    const end = new Date(el("timeline-date").value + "T00:00");
+    end.setDate(end.getDate() + 1);
+    params.set("until", +end);
+  }
   if (el("timeline-room").value) params.set("room", roomId(el("timeline-room").value));
   if (el("timeline-type").value) params.set("type", el("timeline-type").value);
   loadingPage = true; pageError = null;
@@ -245,7 +253,7 @@ async function loadPage(before = null, jumpToNewest = false) {
       extended = false;
     }
     page = {...data, receivedAt: performance.now()};
-    if (jumpToNewest) { closePreview(); window.scrollTo(0, 0); }
+    if (jumpToNewest) { el("timeline-date").value = ""; closePreview(); window.scrollTo(0, 0); }
   } catch (error) {
     if (epoch !== archiveEpoch || id !== session) return;
     if ([401, 403].includes(error.status)) { reset(); return; }
@@ -256,17 +264,25 @@ async function loadPage(before = null, jumpToNewest = false) {
 }
 function renderEvents(lost) {
   const history = latest.history;
+  const day = el("timeline-date");
+  el("timeline-day").hidden = history?.event_retention !== "calendar_year";
+  if (!el("timeline-day").hidden) {
+    day.min = localDate(new Date(history.event_cutoff_ms + 1));
+    day.max = localDate(new Date(history.as_of_ms));
+  }
   const hasUpdates = page && pageAnchor !== liveSignature;
   if (!lost && !loadingPage && !pageError && (!page ||
       (hasUpdates && !readingHistory() && !openEvent && history?.status !== "degraded"))) {
     loadPage(); return;
   }
   updateRooms();
-  text("timeline-range", (history ? history.persistent ? "Last " + history.retention_days + " days" : "This session" : "Recent events")
-    + " · Newest first");
+  const duration = history?.event_retention === "calendar_year" ? "Events up to 1 year · Photos up to 15 days"
+    : history?.persistent ? "Last " + history.retention_days + " days" : history ? "This session" : "Recent events";
+  text("timeline-range", day.value ? "Through " + day.value + " · Newest first" :
+    duration + (history?.event_retention === "calendar_year" ? "" : " · Newest first"));
   el("older").hidden = !page?.next_cursor;
   el("newer").hidden = !page || (!readingHistory() && !hasUpdates);
-  text("newer", hasUpdates ? "Show new events" : "Back to newest");
+  text("newer", day.value ? "Back to newest" : hasUpdates ? "Show new events" : "Back to newest");
   el("older").disabled = el("newer").disabled = lost || loadingPage;
   el("retry-events").hidden = !pageError; el("retry-events").disabled = lost;
   updateTimelineRows();
@@ -278,7 +294,7 @@ function renderEvents(lost) {
   el("timeline-message").hidden = !status;
   let message = "";
   if (!page && loadingPage) message = "Loading events…";
-  else if (page && !renderedRows.length && (el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
+  else if (page && !renderedRows.length && (day.value || el("timeline-room").value || el("timeline-type").value)) message = "No events match these filters.";
   else if (page && !renderedRows.length) {
     const enabled = latest.sources.filter(s => s.enabled);
     message = "No events recorded.";
@@ -291,26 +307,38 @@ function renderEvents(lost) {
   el("activity-empty").hidden = !message;
 }
 
+function eventDeadline(at, history) {
+  const date = new Date(at);
+  if (history.event_retention !== "calendar_year") return +date + history.retention_days * 86400000;
+  if (date.getUTCMonth() === 1 && date.getUTCDate() === 29) date.setUTCHours(0, 0, 0, 0);
+  return date.setUTCFullYear(date.getUTCFullYear() + 1);
+}
+function hubNow() {
+  const now = latest?.history?.as_of_ms;
+  return Number.isFinite(now) && received ? now + secondsSince(received) * 1000 : null;
+}
 function updateTimelineRows() {
-  const days = latest.history?.retention_days;
-  const policy = latest.settings_version + "/" + days;
+  const history = latest.history, days = history?.retention_days;
+  const policy = latest.settings_version + "/" + days + "/" + history?.photo_retention_days;
   const now = performance.now();
   if (!page || (page === renderedPage && policy === renderedPolicy && now < nextExpiry)) return;
   const updateCaptions = policy !== renderedPolicy;
   renderedPage = page; renderedPolicy = policy; nextExpiry = Infinity;
   // Expiry follows the hub clock even while the viewer keeps a loaded batch open.
-  const archiveTime = page.serverTime + now - page.receivedAt;
-  const cutoff = Number.isFinite(archiveTime) && days ? archiveTime - days * 86400000 : -Infinity;
+  const archiveTime = hubNow() ?? (page.serverTime + now - page.receivedAt);
   const permitted = new Set(latest.sources.filter(s => s.enabled && s.event_images).map(s => s.id));
   const events = [];
-  function retained(at) {
-    const remaining = Date.parse(at) - cutoff;
+  function retained(at, photo = false) {
+    if (!days || !Number.isFinite(archiveTime)) return true;
+    const deadline = photo ? Date.parse(at) + (history.photo_retention_days ?? 15) * 86400000
+      : eventDeadline(at, history);
+    const remaining = deadline - archiveTime;
     if (remaining > 0) nextExpiry = Math.min(nextExpiry, now + remaining);
     return remaining > 0;
   }
   for (const event of page.events) {
     if (!retained(event.at)) continue;
-    const hasImage = event.has_image && permitted.has(event.source_id) && retained(event.image_at || event.at);
+    const hasImage = event.has_image && permitted.has(event.source_id) && retained(event.image_at || event.at, true);
     const clipped = event.count > 1 && !retained(event.first_at);
     events.push(hasImage === event.has_image && !clipped ? event
       : {...event, has_image: hasImage, count: clipped ? 1 : event.count});
@@ -369,7 +397,7 @@ function renderTimelineRows(events, updateCaptions) {
     [...container.querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
   }
 }
-for (const id of ["timeline-room", "timeline-type", "individual-sightings"]) el(id).addEventListener("change", () => { clearPage(); render(); });
+for (const id of ["timeline-room", "timeline-type", "individual-sightings", "timeline-date"]) el(id).addEventListener("change", () => { clearPage(); render(); });
 el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage(page.next_cursor); });
 el("newer").addEventListener("click", () => loadPage(null, true));
 el("retry-events").addEventListener("click", () => { if (pageError) loadPage(pageError.before, pageError.jumpToNewest); });
@@ -534,7 +562,9 @@ function showNight(data, start, end) {
   const rows = data.events, now = data.as_of_ms;
   const caveats = [now < end ? "In progress" : "Updated", dateFormat.format(now)];
   if (!data.history.persistent) caveats.push("This session only");
-  else if (+start < now - data.history.retention_days * 86400000) caveats.push("Outside retention for part or all of this window");
+  else if (+start <= (data.history.event_cutoff_ms ?? now - data.history.retention_days * 86400000)) {
+    caveats.push("Outside retention for part or all of this window");
+  }
   if (data.history.status === "degraded" || data.history.unsaved_dropped) caveats.push("History incomplete");
   text("night-range", nightClock.format(start) + " – " + nightClock.format(end));
   text("night-snapshot", caveats.join(" · "));
@@ -584,11 +614,18 @@ function showNight(data, start, end) {
   text("night-status", "");
   el("night-report").hidden = false;
   if (rows.length && data.history.persistent) {
-    const left = Date.parse(rows[0].at) + data.history.retention_days * 86400000 - now;
-    nightExpiry = setTimeout(() => {
+    const deadline = eventDeadline(rows[0].at, data.history), started = performance.now();
+    function expireNight() {
+      const left = deadline - (now + performance.now() - started);
+      // Longer timers overflow the browser's signed 32-bit delay.
+      if (left > 0) {
+        nightExpiry = setTimeout(expireNight, Math.min(left, 86400000));
+        return;
+      }
       clearNight();
       text("night-status", "Some records have expired. Show the report again to update it.");
-    }, Math.max(0, left));
+    }
+    expireNight();
   }
 }
 async function loadNight() {
@@ -642,8 +679,9 @@ function openGallery(photos, current, initial = 0) {
   actions.append(prev, next);
   actions.hidden = photos.length === 1;
   box.append(heading, caption, image, status, actions);
-  let index = 0, version = 0, url = null;
+  let index = 0, version = 0, url = null, expiry = null;
   function clear() {
+    clearTimeout(expiry);
     ++version;
     image.hidden = true;
     image.removeAttribute("src");
@@ -668,6 +706,19 @@ function openGallery(photos, current, initial = 0) {
     prev.disabled = i === 0;
     next.disabled = i === photos.length - 1;
     status.textContent = "Loading photo…";
+    if (Number.isFinite(photo.expiresAt) && hubNow() !== null) {
+      const left = photo.expiresAt - hubNow();
+      if (left <= 0) {
+        status.textContent = "This photo has expired. The event is still in the report.";
+        return;
+      }
+      expiry = setTimeout(() => {
+        if (active()) {
+          clear();
+          status.textContent = "This photo has expired. The event is still in the report.";
+        }
+      }, left);
+    }
     try {
       const blob = await request("/api/events/" + photo.id + "/image", "GET", undefined, true);
       if (!active()) return;
@@ -1241,7 +1292,7 @@ function field(group, name, caption, value, type = "text") {
   group.append(wrap);
 }
 function stillsCaption() {
-  return latest.history?.persistent ? "Save event stills on this hub for up to " + latest.history.retention_days + " days"
+  return latest.history?.persistent ? "Save event stills on this hub for up to " + (latest.history.photo_retention_days ?? 15) + " days"
     : "Keep event stills in memory for this session";
 }
 function draftRooms() {

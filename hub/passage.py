@@ -138,7 +138,7 @@ def analyze(report, start_ms, end_ms, route, rooms, aliases):
     if not report["history"].get("persistent") or report["history"].get("status") != "ok":
         return unavailable("The history is temporary or storage reported a problem.")
     days = report["history"].get("retention_days")
-    if days and start_ms <= report["as_of_ms"] - days * 86_400_000:
+    if days and start_ms <= report["history"].get("event_cutoff_ms", report["as_of_ms"] - days * 86_400_000):
         return unavailable("Part of the selected window is outside the retained history.")
     rows = report["events"]
     if len({e["id"] for e in rows}) != len(rows) or any("count" in e or "first_at" in e for e in rows):

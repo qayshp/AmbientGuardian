@@ -334,15 +334,16 @@ class RoomState:
         with self._lock:
             return self._timeline.image(key, time.monotonic() if now is None else now)
 
-    def event_page(self, *, before=None, room=None, kind=None, grouped=False, room_aliases=None):
+    def event_page(self, *, before=None, room=None, kind=None, grouped=False, room_aliases=None, until=None):
         with self._lock:
-            return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases)
+            return self._timeline.page(time.monotonic(), before, room, kind, grouped=grouped, room_aliases=room_aliases,
+                                       until=until)
 
     def event_window(self, start_ms, end_ms, *, with_checks=False):
         with self._lock:
             as_of_ms = int(time.time() * 1000)
             rows = self._timeline.window(time.monotonic(), start_ms, min(end_ms, as_of_ms + 1))
-            result = rows, self._timeline.health(), as_of_ms
+            result = rows, self._timeline.health(as_of_ms), as_of_ms
             if with_checks and self._night:
                 return (*result, self._night.snapshot(self._settings, start_ms, end_ms))
             return result
@@ -350,6 +351,10 @@ class RoomState:
     def report_scope(self):
         with self._lock:
             return self._timeline.archive.report_scope()
+
+    def annual_since(self):
+        with self._lock:
+            return self._timeline.archive.annual_since
 
     def close(self):
         with self._lock:
