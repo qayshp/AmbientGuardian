@@ -344,6 +344,10 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
     const request = route.request();
     const headers = request.headers();
     const api = request.url().startsWith(base + "api/");
+    // WebKit routes even the disposable JPEG object URL through this mock.
+    if (request.resourceType() === "image" && request.url().startsWith("blob:" + base)) {
+      return route.continue();
+    }
     if (!request.url().startsWith(base) || request.method() !== "GET" ||
         (api && (headers["x-guardian-viewer"] !== "1" || headers.authorization ||
                  headers["x-guardian-browser"] || request.url().endsWith("/session")))) {
@@ -765,6 +769,13 @@ async function check() {
   const [port, ending, starting, digest, exampleStart, narrative] = process.argv.slice(2);
   const base = "http://localhost:" + port + "/";
   const token = fs.readFileSync(0, "utf8");
+  if (process.env.AG_GALLERY_WEBKIT) {
+    const browser = await require("playwright").webkit.launch({headless: true});
+    try {
+      await checkReadOnly(browser, base, token, ending, digest, starting, exampleStart, narrative);
+    } finally { await browser.close(); }
+    return;
+  }
   const browser = await chromium.launch({ channel: process.env.AG_BROWSER || "chrome", headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 925 }, locale: "en-US" });
