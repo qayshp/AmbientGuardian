@@ -492,6 +492,7 @@ class Dashboard:
             if stop.is_set() or self.state.enabled_generation(name) != revision:
                 return
             images = self.settings[name]["event_images"]
+        sampled = None
         if token:
             row, jpeg = camera.dashboard_sample(images)
             sampled = time.monotonic()
@@ -501,15 +502,6 @@ class Dashboard:
                 row, jpeg = dict(health="unpaired", freshness="unknown"), None
             elif row.get("error") in ("http_401", "http_403"):
                 row["health"] = "unauthorized"
-            elif type(row.get("age_upper_ms")) in (int, float) and row["age_upper_ms"] >= 0:
-                # Route verification can be slow on a recovering node. It must
-                # never make an old result appear current when finally published.
-                age = row["age_upper_ms"] + max(0., time.monotonic() - sampled) * 1000
-                row = dict(row, age_upper_ms=age)
-                if age > MAX_AGE_MS:
-                    row["freshness"] = "stale"
-                    row["health"] = "stale_frame"
-                    jpeg = None
         else:
             row, jpeg = dict(health="unpaired", freshness="unknown"), None
         if stop.is_set():
@@ -522,9 +514,9 @@ class Dashboard:
         else:
             self.retries.pop(name, None)
         pending = self.retries.get(name)
-        self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg,
-                           retry_at=pending.after if pending else None)
-        if images and row.get("freshness") == "fresh":
+        accepted = self.state.observe(name, row, generation=revision, poll_round=poll_round, jpeg=jpeg,
+                                      sampled_at=sampled, retry_at=pending.after if pending else None)
+        if images and accepted:
             with self.lock:
                 worker = self.image_workers.get(name)
                 if stop.is_set() or worker and worker.is_alive():

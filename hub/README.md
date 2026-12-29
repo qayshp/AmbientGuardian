@@ -56,6 +56,8 @@ The demo moves a colored rectangle across the public Chelsea cat photograph and 
 
 In **Room overview** expand **Sample quality since startup**. Each enabled device has separate counts for settled checks, usable person results, valid motion and light replies and missed deadlines. Low contrast can make person detection unusable while a scene reply is valid. A usable negative counts as a person result. A retry can consume a check without returning either result.
 
+**Checks without either result** breaks down checks with no usable signal. For example, a late request can cost one check at its deadline and a second if the previous worker is still busy. A repeated frame, an image already too old on arrival and one that expires during processing or before recording need different investigations. Low-contrast checks that still returned scene information appear separately. These session totals are diagnostic clues. They cannot establish a Wi-Fi outage or tell you how long a room was empty. See [counting rules](../docs/coverage.md#source-interruptions).
+
 These counts live in memory, reset on hub restart or a device settings change, and exclude checks still in flight. A settings change can interrupt a pending check on another device. A frame that might predate a move or re-enable cannot establish presence in the new assignment. The counters do not measure elapsed coverage. See [measurement and limitations](../docs/coverage.md).
 
 ### Overnight activity

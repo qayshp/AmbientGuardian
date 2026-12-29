@@ -29,7 +29,21 @@ For a future [record](AmbientGuardian-Product-Handoff.md#proposed-minimum-data-c
 
 Keep retry waits and deadline misses separate. Discard late results. At timeout, a previous round can update Last seen only for one unambiguous room with a still-fresh detection, at the original observation time. Rechecking a route after inference consumes the frame's age budget. Diagnostics reset on restart and changed source settings. They cannot reconstruct an earlier night or distinguish a powered-off device from lost transport.
 
+**Session breakdown.** Each source's `source_health.losses` has one fixed category per settled check with neither usable signal. Missing keys mean zero when this map exists. Older hubs omit the map. The `deadline` and `busy` counts split `sample_checks.missed`. A late round followed by a busy worker counts once in each. The `retry` count matches `backoff`. Do not add these legacy counts again. A settings cancellation is separate. `low_contrast_scene` is a subset of scene replies and never a loss. No raw errors, captures or diagnostic timeseries are saved.
+
+The first rejection point distinguishes a repeated frame, an age bound already exceeded on arrival, expiry during processing and expiry before publication. Age includes rechecking the route and waiting to enter the room state lock. A synthetic regression against `ce7795d` on 2026-12-29 accepted a 1,950 ms frame after a further 100 ms delay before publication. With the revised check, 2,000 ms still qualifies and 2,001 ms contributes neither signal, a sighting, an evidence request nor an overnight success. This test establishes a possible failure mode. It cannot diagnose previous household gaps. In the next approved trial compare the counters for the same worker before and after a gap, keeping the age limit and two-second cadence fixed.
+
 Run `python -m unittest discover -s tests -p test_offline_dashboard.py -v` for the three-source mid-session loss, peer progress, recovery, identity and still-preservation checks. Repeat for `test_source_retry.py` and `test_rooms.py` for controlled clocks, overlap and stale evidence.
+
+### Three local feeds under load
+
+For an optional 90-second exercise run `python -m experiments.check_loss` from the repository root. The [manual check](../experiments/check_loss.py) runs the real dashboard scheduler and NanoDet with three request-driven loopback publishers, a temporary database, authenticated state and timeline reads, [public walk and cat photos](../tests/fixtures/README.md) and synthetic flat frames. Each round is two seconds. A 3.25-second delay and two later HTTP 503 replies affect only B. Each source must settle 45 checks, both peers must keep delivering and the last replies must be current. Timing assertions are deliberately outside CI.
+
+On 2026-12-29 Windows ARM64, the original `ce7795d` and a disposable combined tree of [#94](https://github.com/qayshp/AmbientGuardian/pull/94) `fecec61`, [#95](https://github.com/qayshp/AmbientGuardian/pull/95) `f8ef05c`, [#96](https://github.com/qayshp/AmbientGuardian/pull/96) `dc9bfaa`, [#97](https://github.com/qayshp/AmbientGuardian/pull/97) `e9c4444` and [#98](https://github.com/qayshp/AmbientGuardian/pull/98) `07898f5` each returned 45, 37 and 45 scene replies. Each run retained 25 fixture events with stills and served over 340 authenticated reads. B recovered twice. The revised counters identified one late check, one busy slot, four retry waits and two unavailable responses. C's 22 flat inputs counted as scene replies with low contrast. The remaining 23 returned usable person results.
+
+Repeating on the timing branch alone gave B 38 replies, three retry waits and one gap reaching the three-check threshold. The two healthy peers were unchanged. Small timing differences near a scheduled retry can change the number of skipped slots. The check requires the peer results, reconciliation, a gap and recovery, without hard-coding a skip count.
+
+This exercises two brief losses and local observer isolation. It cannot qualify a physical host, validate Wi-Fi or replace the [independent publisher schedule](../experiments/source-schedule.md) or [combined multi-day trial](operator-trials.md#combined-operation).
 
 ## Synthetic decisions
 

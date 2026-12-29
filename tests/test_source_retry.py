@@ -74,6 +74,7 @@ class RetryTests(unittest.TestCase):
         self.tick(4)
         health = self.server.state.snapshot(now=4)["source_health"]["a"]
         self.assertEqual((health["backoff"], health["consecutive"], health["retry_in_s"]), (1, 3, 2))
+        self.assertEqual(health["losses"], {"source_unreachable": 2, "retry": 1})
         self.assertTrue(health["gap"])
         self.assertEqual(read.call_count, 2)
         read.return_value = dict(health="ok", freshness="fresh", age_upper_ms=20,
@@ -104,6 +105,29 @@ class RetryTests(unittest.TestCase):
         self.assertIsNone(result["current"]["room"])
         self.assertEqual(result["sample_checks"]["a"]["scene_received"], 0)
         self.assertEqual(result["source_health"]["a"]["consecutive"], 1)
+        self.assertEqual(result["source_health"]["a"]["losses"], {"publication": 1})
+
+    def test_waiting_to_publish_counts_towards_age_and_drops_evidence(self):
+        self.server.settings["a"]["event_images"] = True
+        self.camera.dashboard_sample.return_value = dict(
+            health="ok", freshness="fresh", age_upper_ms=1950, time_basis="fixture-production",
+            sequence=1, capture_elapsed_ms=1, session="new", person_visible=True, scene_supported=True), b"test"
+        state = self.server.state
+        publish = state.observe
+        with patch("hub.dashboard.time.monotonic", return_value=7.) as clock:
+            n, _ = state.begin_round({"a"})
+            def delayed(*args, **kwargs):
+                clock.return_value += .1
+                return publish(*args, **kwargs)
+            with patch.object(state, "observe", delayed), patch.object(state, "claim_evidence") as fetch:
+                self.server.sample(self.source, self.cameras, 0, n, self.stop)
+                fetch.assert_not_called()
+            result = self.server.snapshot()
+        self.assertEqual(result["source_health"]["a"]["losses"], {"publication": 1})
+        self.assertIsNone(result["last_seen"])
+        self.assertIsNone(result["current"]["room"])
+        self.assertEqual(result["sample_checks"]["a"]["scene_received"], 0)
+        self.assertEqual(result["sample_checks"]["a"]["person_usable"], 0)
 
     def test_stop_during_resolution_or_request_discards_late_results(self):
         binding = Mock(spec=Binding)

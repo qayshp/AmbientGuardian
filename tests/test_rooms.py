@@ -1,3 +1,4 @@
+from datetime import datetime
 import unittest
 
 from hub.rooms import RoomState, validate_settings
@@ -20,6 +21,46 @@ def single_source_round(state, source, observation, now, wall, **kwargs):
 
 
 class RoomsTests(unittest.TestCase):
+    def test_exact_age_limit_and_one_millisecond_late_in_night_checks(self):
+        wall = datetime(2025, 2, 7, 23).timestamp()
+        for initial, ok in ((1875, True), (1876, False)):
+            with self.subTest(initial=initial):
+                state = RoomState(settings(), now=0, measure_night=True)
+                n, _ = state.begin_round({"a"}, now=4, wall=wall)
+                observation = row(age=initial, scene_supported=True)
+                accepted = state.observe("a", observation, poll_round=n, now=4.125,
+                                         wall=wall+.125, sampled_at=4)
+                self.assertIs(accepted, ok)
+                self.assertEqual(observation["age_upper_ms"], initial)
+                result = state.snapshot(4.125)
+                self.assertEqual(bool(result["last_seen"]), ok)
+                self.assertEqual(bool(result["events"]), ok)
+                point = state._night.points["a"][-1]
+                self.assertEqual((point.person, point.scene), (ok, ok))
+                self.assertEqual(point.positive, int((wall - 1.875)*1000) if ok else None)
+
+    def test_loss_categories_are_exclusive_bounded_and_snapshot_safe(self):
+        state = RoomState(settings(), now=0)
+        for i, error in enumerate(("capture_did_not_advance", "age_limit_exceeded",
+                                   "expired_during_processing", "private-error-example")):
+            single_source_round(state, "a", row(health="stale_frame", freshness="stale",
+                                               error=error), i+1, 100+i)
+        old = state.snapshot(5)["source_health"]["a"]["losses"]
+        self.assertEqual(old, dict(repeat=1, arrival=1, processing=1, stale=1))
+        single_source_round(state, "a", row(health="unusable_frame", error="low_contrast"), 6, 106)
+        single_source_round(state, "a", row(seq=2, health="unusable_frame", error="low_contrast",
+                                           scene_supported=True), 7, 107)
+        single_source_round(state, "a", row(seq=2), 8, 108)
+        single_source_round(state, "a", row(seq=3, health="private-example"), 9, 109)
+        single_source_round(state, "a", row(seq=4), 10, 110)
+        latest = state.snapshot(11)
+        health = latest["source_health"]["a"]
+        self.assertEqual(old["repeat"], 1)
+        self.assertEqual(health["losses"], dict(old, low_contrast=1, repeat=2, other=1))
+        self.assertEqual(health["low_contrast_scene"], 1)
+        self.assertEqual(sum(health["losses"].values()) + 2, latest["sample_checks"]["a"]["total"])
+        self.assertNotIn("private-", str(latest))
+
     def test_pending_timeout_preserves_only_fresh_unambiguous_peer_at_original_time(self):
         for age, expected in ((150, "Office"), (1700, None)):
             with self.subTest(age=age):
@@ -47,6 +88,7 @@ class RoomsTests(unittest.TestCase):
         gap = state.snapshot(4.1)["source_health"]["b"]
         self.assertTrue(gap["gap"])
         self.assertEqual(gap["consecutive"], 3)
+        self.assertEqual(gap["losses"], {"deadline": 1, "busy": 2})
         self.assertIsNone(gap["last_reply_s"])
         single_source_round(state, "b", row(health="unusable_frame", error="low_contrast",
                                            scene_supported=True), 6, 600)
@@ -62,6 +104,8 @@ class RoomsTests(unittest.TestCase):
         state.configure(settings(room_b="Kitchen"), now=9)
         self.assertIsNone(state.snapshot(9)["source_health"]["b"]["last_reply_s"])
         self.assertEqual(state.snapshot(9)["source_health"]["b"]["recoveries"], 0)
+        self.assertEqual(state.snapshot(9)["source_health"]["b"]["losses"], {})
+        self.assertEqual(state.snapshot(9)["source_health"]["b"]["low_contrast_scene"], 0)
 
     def test_sample_checks_split_person_from_scene_and_preserve_unknown(self):
         state = RoomState(settings(), now=0)

@@ -440,6 +440,9 @@ details .brief-counts dd { margin: 0; font-size: 1rem; }
 #check-panel p, #checks > div { padding: 0 1rem .8rem; }
 #check-status:empty { display: none; }
 #checks > div { border-top: 1px solid var(--line); padding-top: .8rem; }
+.check-losses { max-width: 30rem; margin-block: .45rem; border-left: 3px solid var(--line); padding-left: .7rem; font-size: .9rem; }
+.check-losses ul { margin: .1rem 0 0; padding: 0; color: #495f57; list-style: none; }
+.check-losses li { display: flex; gap: 1rem; justify-content: space-between; font-variant-numeric: tabular-nums; }
 #night-rooms summary .sub { margin: .15rem 0 0 1.25rem; }
 #night-rooms ol { margin: 0; padding: 0; }
 #night-rooms li { list-style: none; display: grid; grid-template-columns: 1.2fr 1fr .75fr; align-items: baseline; padding: .7rem 1rem; border-top: 1px solid var(--line); gap: .5rem; font-size: .93rem; }

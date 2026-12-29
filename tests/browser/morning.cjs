@@ -1086,6 +1086,13 @@ async function check() {
     assert.deepEqual(await $(".sample-gap").allTextContents(), Array(2).fill("4 checks without a usable reply."));
     assert.match(await $(".sample-return").innerText(), /Signal returned after 3 checks/);
     assert.match(await $("#checks").innerText(), /Gaps ended 1/);
+    assert.match(await $("#checks").innerText(), /3 checks without either result/);
+    const losses = $("#checks .check-losses").first();
+    assert.equal(await losses.locator("strong").textContent(), "4 checks without either result");
+    assert.deepEqual(await losses.locator("li span").allTextContents(),
+      ["Too old on arrival", "Previous check still running", "Frame did not advance"]);
+    assert.deepEqual(await losses.locator("li b").allTextContents(), ["2", "1", "1"]);
+    assert.match(await $("#checks").innerText(), /person detection on 1 check\. Motion and light replies still arrived/);
     assert.equal(await $("#location").innerText(), "Current location unknown");
     for (const width of [320, 390, 1200]) {
       await page.setViewportSize({width, height: 925});
@@ -1093,6 +1100,7 @@ async function check() {
       assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth));
       if (process.env.AG_QA_DIR) {
         await page.screenshot({path: path.join(process.env.AG_QA_DIR, "gap-" + width + ".png")});
+        await $("#check-panel").screenshot({path: path.join(process.env.AG_QA_DIR, "losses-" + width + ".png")});
       }
     }
     await $('a[href="#overnight"]').click();

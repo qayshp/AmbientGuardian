@@ -1055,6 +1055,18 @@ function gapMessage(health, elapsed) {
   return health.consecutive + " checks without a usable reply." + when +
     (delay > 0 ? " Retry in about " + delay + " s." : "");
 }
+// One category per settled check with neither signal. An old hub only supplies
+// the combined deadline count and retry count.
+const lossLabels = {
+  deadline: "Missed deadline", busy: "Previous check still running", retry: "Waiting to retry",
+  repeat: "Frame did not advance", arrival: "Too old on arrival",
+  processing: "Expired during processing", publication: "Expired before recording",
+  stale: "Stale frame", unpaired: "Pairing unavailable", unauthorized: "Access denied",
+  source_unreachable: "Source unreachable", camera_unavailable: "Camera unavailable",
+  low_contrast: "Low contrast with no scene reply", unusable_frame: "Unusable image",
+  model_unavailable: "Detector unavailable", other: "Other unusable checks"
+};
+
 function renderChecks(lost, elapsed) {
   const panel = el("check-panel");
   panel.hidden = !latest.sample_checks;
@@ -1064,20 +1076,43 @@ function renderChecks(lost, elapsed) {
   for (const source of latest.sources) {
     if (!source.enabled || !Object.hasOwn(latest.sample_checks, source.id)) continue;
     const info = latest.sample_checks[source.id];
+    const health = latest.source_health?.[source.id];
     const row = element("div", "");
     row.append(element("strong", roomLabel(source.room) + " · " + source.label));
     const counts = info.total ? [
       info.total.toLocaleString() + (info.total === 1 ? " check" : " checks"),
       "Usable person results " + info.person_usable.toLocaleString(),
       "Motion and light replies " + info.scene_received.toLocaleString(),
-      "Missed deadlines " + info.missed.toLocaleString(),
+      health?.losses ? "" : "Missed deadlines " + info.missed.toLocaleString(),
       info.interrupted ? "Interrupted by settings " + info.interrupted.toLocaleString() : ""
     ].filter(Boolean).join(" · ") : "Waiting for first check";
     row.append(element("span", counts, "sub"));
-    const health = latest.source_health?.[source.id];
     if (health) {
+      if (health.low_contrast_scene) {
+        const n = health.low_contrast_scene.toLocaleString();
+        row.append(element("span", "Low contrast prevented person detection on " + n +
+          (health.low_contrast_scene === 1 ? " check." : " checks.") + " Motion and light replies still arrived.", "sub"));
+      }
+      if (health.losses) {
+        const reasons = Object.keys(lossLabels).filter(key => health.losses[key] > 0)
+          .sort((a, b) => health.losses[b] - health.losses[a]);
+        const total = reasons.reduce((n, key) => n + health.losses[key], 0);
+        if (total) {
+          const detail = element("div", "", "check-losses");
+          detail.append(element("strong", total.toLocaleString() +
+            (total === 1 ? " check without either result" : " checks without either result")));
+          const list = element("ul", "");
+          for (const key of reasons) {
+            const item = element("li", "");
+            item.append(element("span", lossLabels[key]), element("b", health.losses[key].toLocaleString()));
+            list.append(item);
+          }
+          detail.append(list);
+          row.append(detail);
+        }
+      }
       const history = [
-        "Checks waiting for retry " + health.backoff,
+        health.losses ? "" : "Checks waiting for retry " + health.backoff,
         "Longest run without a usable reply " + health.longest,
         "Gaps ended " + health.recoveries,
         !lost && health.last_recovery_s !== null ? "Last gap ended " + ago(health.last_recovery_s + elapsed) : ""
