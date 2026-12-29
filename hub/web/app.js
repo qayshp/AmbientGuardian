@@ -148,7 +148,105 @@ function element(tag, value, className) {
   if (className) node.className = className;
   return node;
 }
+// Only the currently open still can request a replay. The SVG uses the
+// decoded image aspect ratio and the same centered contain fit as the pixels.
+function detectionReview(image, key, active, missing) {
+  if (!latest?.still_review || !/^[0-9a-f]{24}$/.test(key)) return null;
+  const frame = element("div", "", "still-frame");
+  const controls = element("div", "", "still-tools");
+  const toggle = element("button", "Show detection box", "review-detection");
+  toggle.type = "button";
+  toggle.setAttribute("aria-expanded", "false");
+  const response = element("div", "", "still-response");
+  response.setAttribute("role", "status");
+  const svg = name => document.createElementNS("http://www.w3.org/2000/svg", name);
+  const layer = svg("svg");
+  layer.setAttribute("aria-hidden", "true");
+  const w = image.naturalWidth, h = image.naturalHeight;
+  layer.setAttribute("viewBox", "0 0 " + w + " " + h);
+  image.replaceWith(frame);
+  frame.append(image, layer);
+  controls.append(toggle, response);
+  frame.after(controls);
+  let ticket = 0, shown = false;
+  function clear() {
+    ++ticket;
+    shown = false;
+    layer.replaceChildren();
+    response.replaceChildren();
+    toggle.textContent = "Show detection box";
+    toggle.setAttribute("aria-expanded", "false");
+  }
+  function vote(name, role, result, style) {
+    const row = element("div", "", "still-vote " + style);
+    const words = !result ? "Unavailable" : result.found ? "Person candidate" : "No person detected";
+    const detail = element("span", name + " · " + role, "sub");
+    row.append(element("strong", words), detail);
+    if (result) {
+      const numbers = element("div", "Score " + result.score.toFixed(3) +
+        " · Cutoff " + result.threshold.toFixed(2), "sub");
+      row.append(numbers);
+      if (result.found && result.box) {
+        const [x, y, right, bottom] = result.box;
+        const rect = svg("rect");
+        for (const [attr, value] of Object.entries({x: w*x, y: h*y, width: w*(right-x), height: h*(bottom-y)})) {
+          rect.setAttribute(attr, value);
+        }
+        rect.setAttribute("class", style);
+        rect.setAttribute("vector-effect", "non-scaling-stroke");
+        layer.append(rect);
+        const control = element("label");
+        const show = element("input");
+        show.type = "checkbox"; show.checked = true;
+        show.setAttribute("aria-label", "Show " + name + " outline");
+        show.onchange = () => rect.setAttribute("visibility", show.checked ? "visible" : "hidden");
+        control.append(show, style === "hub-vote" ? "Solid gold box" : "Dashed blue box");
+        row.append(control);
+      }
+    }
+    response.append(row);
+  }
+  toggle.onclick = async () => {
+    if (shown) { clear(); return; }
+    if (!active()) return;
+    const version = ++ticket;
+    shown = true;
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.textContent = "Hide review";
+    response.textContent = "Checking this photo locally…";
+    try {
+      const result = await request("/api/events/" + key + "/review");
+      if (!active() || ticket !== version) return;
+      if (result.status === "low_contrast") {
+        response.textContent = "Too little contrast to assess this photo.";
+        return;
+      }
+      if (result.status !== "ok") {
+        clear();
+        response.textContent = result.status === "busy" ? "Another check just ran. Try again in a moment."
+          : "The local check is unavailable. You can still review the photo.";
+        return;
+      }
+      const disagree = result.yolox && result.nano.found !== result.yolox.found;
+      response.replaceChildren(element("strong", disagree ? "The models disagree" : "Local photo review"));
+      vote("NanoDet", "Hub model replay", result.nano, "hub-vote");
+      vote("YOLOX", "Second opinion", result.yolox, "second-vote");
+      const note = "These are new checks of this still. Scores use different scales and don’t give probabilities. " +
+        "The original event and trip estimate are unchanged.";
+      response.append(element("p", note, "sub"));
+    } catch (error) {
+      if (!active() || ticket !== version) return;
+      clear();
+      if ([401, 403].includes(error.status)) { reset(); return; }
+      if (error.status === 404) { missing(); return; }
+      response.textContent = "Couldn’t check this photo. Try again.";
+    }
+  };
+  return () => { clear(); frame.replaceWith(image); controls.remove(); };
+}
+let closeDetection = null;
 function closePreview() {
+  closeDetection?.(); closeDetection = null;
   ++previewVersion; openEvent = null;
   el("event-preview").hidden = true;
   el("preview-image").hidden = true; el("preview-image").removeAttribute("src"); el("preview-image").alt = "";
@@ -188,8 +286,12 @@ async function viewStill(event) {
     if (blob.type !== "image/jpeg") throw new Error();
     previewUrl = URL.createObjectURL(blob);
     el("preview-image").src = previewUrl;
+    await el("preview-image").decode();
+    if (version !== previewVersion) return;
     el("preview-image").alt = "Event still from " + deviceLabel(event) + " in " + roomLabel(event.room);
     el("preview-image").hidden = false; text("preview-message", "");
+    closeDetection = detectionReview(el("preview-image"), openEvent, () => version === previewVersion &&
+      !document.hidden, closePreview);
   } catch (error) {
     if (version === previewVersion && [401, 403].includes(error.status)) { reset(); return; }
     if (version === previewVersion) text("preview-message", "Still unavailable.");
@@ -680,7 +782,9 @@ function openGallery(photos, current, initial = 0) {
   actions.hidden = photos.length === 1;
   box.append(heading, caption, image, status, actions);
   let index = 0, version = 0, url = null, expiry = null;
+  let removeReview = null;
   function clear() {
+    removeReview?.(); removeReview = null;
     clearTimeout(expiry);
     ++version;
     image.hidden = true;
@@ -703,6 +807,7 @@ function openGallery(photos, current, initial = 0) {
     const active = () => ticket === version && box.open && current() && !document.hidden;
     count.textContent = "Photo " + (index + 1) + " of " + photos.length;
     caption.textContent = [photo.time, photo.room, eventName(photo)].join(" · ");
+    box.scrollTop = 0;
     prev.disabled = i === 0;
     next.disabled = i === photos.length - 1;
     status.textContent = "Loading photo…";
@@ -728,6 +833,12 @@ function openGallery(photos, current, initial = 0) {
       if (!active()) return;
       image.alt = "Event still · " + caption.textContent;
       image.hidden = false;
+      removeReview = detectionReview(image, photo.id, active, () => {
+        clear();
+        status.textContent = "This photo is no longer available. The event is still in the report.";
+      });
+      // Keep navigation beside the image when the optional model results expand.
+      if (removeReview) box.querySelector(".still-tools").before(actions);
       status.textContent = "Hub time · Selected stills, not continuous footage.";
     } catch (error) {
       if (!active()) return;
@@ -1016,7 +1127,7 @@ async function request(path, method = "GET", body, asBlob = false, pairingKey) {
   if (tailnetViewer && (pairingKey || (!correction && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(),
-    correction || path.startsWith("/api/overnight?") ? 12000 : tailnetViewer ? 5500 : 2200);
+    correction || path.startsWith("/api/overnight?") || path.endsWith("/review") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
     const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;

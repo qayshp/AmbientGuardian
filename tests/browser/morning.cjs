@@ -338,6 +338,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   page.setDefaultTimeout(9000);
   let denied = false, unexpected = 0, withhold = false, expired = false, photoAccess = true;
   const photoReads = [];
+  let replayRequests = 0, delayed;
   const reads = [];
   await page.route("**/*", async route => {
     const request = route.request();
@@ -350,6 +351,14 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
       return route.abort();
     }
     if (api && denied) return route.fulfill({status: 403, body: ""});
+    if (request.url().endsWith("/review")) {
+      const which = ++replayRequests;
+      if (which === 2) await new Promise(resolve => { delayed = resolve; });
+      return route.fulfill({json: {
+        status: "ok", nano: {score: .43, threshold: .35, found: true, box: [.15, .2, .55, .65]},
+        yolox: {score: .13, threshold: .30, found: false, box: null}
+      }});
+    }
     if (request.url().endsWith("/image")) {
       photoReads.push(request.url());
       if (expired) return route.fulfill({status: 404, body: ""});
@@ -444,8 +453,44 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(photoReads.length, 1);
   assert.match(await dialog.innerText(), /Main passage/);
   const blob = await dialog.locator("img").getAttribute("src");
+  // This synthetic disagreement is independent of the public image content.
+  assert.equal(replayRequests, 0);
+  const review = dialog.locator(".review-detection");
+  await review.click();
+  await dialog.getByText("The models disagree").waitFor();
+  const outline = dialog.locator("svg rect.hub-vote");
+  assert.equal(await outline.count(), 1);
+  assert.equal(await dialog.locator("svg rect.second-vote").count(), 0);
+  assert((await dialog.getByText("Next").boundingBox()).y < (await review.boundingBox()).y);
+  assert(await dialog.evaluate(root => {
+    const image = root.querySelector("img");
+    const rect = root.querySelector("rect").getBoundingClientRect();
+    const r = image.getBoundingClientRect();
+    const scale = Math.min(r.width/image.naturalWidth, r.height/image.naturalHeight);
+    const w = image.naturalWidth * scale, h = image.naturalHeight * scale;
+    return Math.abs(rect.x - (r.x + (r.width-w)/2 + w*.15)) < 1 &&
+      Math.abs(rect.y - (r.y + (r.height-h)/2 + h*.2)) < 1 &&
+      Math.abs(rect.width - w*.4) < 1 && root.scrollWidth <= root.clientWidth + 1;
+  }));
+  if (process.env.AG_QA_DIR) {
+    await dialog.screenshot({path: path.join(process.env.AG_QA_DIR, "review-example.png")});
+  }
+  await dialog.getByLabel("Show NanoDet outline").uncheck();
+  assert.equal(await outline.getAttribute("visibility"), "hidden");
+  await review.click();
+  assert.equal(await outline.count(), 0);
+  const inFlight = page.waitForRequest(r => r.url().endsWith("/review"));
+  await review.click();
+  await inFlight;
   await dialog.getByText("Next").click();
   await dialog.locator("img").waitFor();
+  const returned = page.waitForResponse(r => r.url().endsWith("/review"));
+  delayed();
+  await returned;
+  assert.equal(await dialog.locator("rect").count(), 0);
+  assert.equal(await review.getAttribute("aria-expanded"), "false");
+  assert.equal(replayRequests, 2);
+  console.log("PASS full-frame replay, visible disagreement, opt-in and stale-result dismissal");
   assert.equal(photoReads.length, 2);
   assert.notEqual(photoReads[0], photoReads[1]);
   assert.notEqual(blob, await dialog.locator("img").getAttribute("src"));
@@ -457,8 +502,11 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
                     expiresAt: hubNow() + 3200}], () => true);
     }, photoReads[1].split("/").at(-2));
     await dialog.locator("img").waitFor();
+    await dialog.locator(".review-detection").click();
+    await dialog.locator("rect").waitFor();
     await dialog.getByText(/photo has expired/).waitFor();
     assert.equal(await dialog.locator("img").getAttribute("src"), null);
+    assert.equal(await dialog.locator("rect, .still-tools").count(), 0);
     assert(await page.locator("#morning-copy").isVisible());
     console.log("PASS expired photo released from open gallery with event detail preserved");
   }

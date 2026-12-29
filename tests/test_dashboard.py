@@ -140,6 +140,23 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(self.dashboard.snapshot()["events"][0]["has_image"])
         self.assertEqual(self.request("GET", path, token=self.token)[0], 404)
 
+    def test_review_requires_pairing_and_still_grant_and_reads_twice(self):
+        key = "b"*24
+        path = f"/api/events/{key}/review"
+        headers = {"X-Guardian-Still-Index": "1"}
+        with patch.object(self.dashboard.state, "event_image", return_value=b"mock") as read, \
+                patch("hub.still_review.isolated", return_value={"status": "low_contrast"}) as check:
+            self.assertEqual(self.request("GET", path)[0], 401)
+            self.assertEqual(self.request("GET", path, token=self.token)[0], 403)
+            for invalid in (path+"?new=1", path+"/", path.replace(key, key[:-1])):
+                self.assertEqual(self.request("GET", invalid, token=self.token, headers=headers)[0], 404)
+            read.assert_not_called()
+            status, reply, body = self.request("GET", path, token=self.token, headers=headers)
+            self.assertEqual((status, reply["Cache-Control"]), (200, "no-store"))
+            self.assertEqual(json.loads(body), {"status": "low_contrast"})
+            check.assert_called_once_with(b"mock")
+            self.assertEqual([c.args for c in read.call_args_list], [(key,), (key,)])
+
     def test_persistence_and_concurrent_editor_revision(self):
         initial = json.loads(self.request("GET", "/api/state", token=self.token)[2])
         doc = self.document()

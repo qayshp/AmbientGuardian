@@ -31,6 +31,7 @@ from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
 from .morning import period, window
 from .night_checks import camera_checks
+from .still_review import StillReview
 from .story import build
 from .week import comparison
 from .report_store import MorningReports
@@ -513,6 +514,7 @@ class DashboardServer(ThreadingHTTPServer):
 
     def __init__(self, port, dashboard, token, *, passkeys_path=None):
         self.dashboard = dashboard
+        self.stills = StillReview()
         self.credential = ("Bearer " + check_token(token)).encode("ascii")
         super().__init__(("127.0.0.1", port), DashboardHandler)
         self.auth = ViewerAuth(token, self.server_port, passkeys_path)
@@ -615,6 +617,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.session_status()
         elif self.path == "/api/state":
             state = self.server.dashboard.snapshot()
+            state["still_review"] = self.server.stills.enabled
             if state["history"]["persistent"]:
                 state["history"]["as_of_ms"] = int(time.time() * 1000)
             self.json_reply(200, state)
@@ -674,6 +677,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.json_reply(503, {"error": "The history archive is temporarily unavailable."})
             else:
                 self.json_reply(200, page)
+        elif match := re.fullmatch(r"/api/events/([0-9a-f]{24})/review", self.path):
+            if self.bearer and self.headers.get_all("X-Guardian-Still-Index", []) != ["1"]:
+                self.json_reply(403, {"error": "Image grant required."})
+                return
+            result = self.server.stills.inspect(self.server.dashboard.state.event_image, match[1])
+            if not self.allowed(True):
+                return
+            if result is None:
+                self.json_reply(404, {"error": "Event image unavailable."})
+            else:
+                self.json_reply(200, result)
         elif match := re.fullmatch(r"/api/events/([0-9a-f]{24})/image", self.path):
             jpeg = self.server.dashboard.state.event_image(match[1])
             if jpeg is None:

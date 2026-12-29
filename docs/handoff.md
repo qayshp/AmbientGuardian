@@ -10,6 +10,8 @@ The [product handoff](AmbientGuardian-Product-Handoff.md) describes two goals, a
 
 ## Establish the current state
 
+**Detector review #88.** See the [still controls](../hub/README.md#passage-and-room-evidence) and [local worker](../hub/still_review.py). Use `tests/test_still_review.py` and the browser check with public fixtures. Verify optional model availability separately from the live person detector. A passing replay is independent of host rollout and does not validate field accuracy.
+
 Start at the [repository](https://github.com/qayshp/AmbientGuardian) on `main`. With no checkout, use `git clone https://github.com/qayshp/AmbientGuardian.git` and enter `AmbientGuardian`. In an existing checkout inspect local changes first. Verify the remote privately before fetching. Substitute the intended upstream name in a fork.
 
 ```sh

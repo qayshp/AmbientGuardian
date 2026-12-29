@@ -33,6 +33,7 @@ PHONE_HEAD = (b'<link rel="manifest" href="/app.webmanifest">'
               b'<link rel="apple-touch-icon" href="/icon.png">'
               b'<script src="/notices.js" defer></script>')
 IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
+REVIEW = re.compile(r"/api/events/[0-9a-f]{24}/review")
 DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
 CORRECTION = re.compile(rf"/api/mornings/({DAY})/correction")
@@ -129,6 +130,8 @@ def route(target, images):
         return JSON
     if images and IMAGE.fullmatch(target):
         return "image/jpeg"
+    if images and REVIEW.fullmatch(target):
+        return JSON
     return None
 
 
@@ -163,6 +166,8 @@ def correction_body(day, body):
 
 
 def fetch(target, mime, images, key_file, worker_file, *, correction=None):
+    if REVIEW.fullmatch(target) and (not images or mime != JSON):
+        raise ValueError("Image grant required")
     if correction is not None and (not CORRECTION.fullmatch(target) or mime != JSON):
         raise ValueError("Invalid correction target")
     upstream = HTTPConnection(LOCAL, HUB_PORT, timeout=10)
@@ -175,7 +180,7 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None):
             raise ValueError("Invalid viewer configuration")
         # No incoming request headers, cookies, redirects or methods are relayed.
         headers = {"Authorization": "Bearer " + token}
-        if images and correction is None and target.endswith("/context"):
+        if images and correction is None and (target.endswith("/context") or REVIEW.fullmatch(target)):
             headers["X-Guardian-Still-Index"] = "1"
         if correction is None:
             upstream.request("GET", target, headers=headers)
@@ -321,6 +326,10 @@ class Viewer(BaseHTTPRequestHandler):
             if not self.approved_request(policy, None):
                 return self.respond(403)
             status, data = fetch(self.path, mime, images, self.server.key, self.server.worker)
+            if REVIEW.fullmatch(self.path):
+                current = grant(self.headers, read(self.server.policy), whois)
+                if not current or current != device or current.get("images") is not True:
+                    return self.respond(403)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
                 subprocess.SubprocessError, HTTPException):
             return self.respond(503, b"Private viewer temporarily unavailable.")
