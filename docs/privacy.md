@@ -55,7 +55,7 @@ While enabled, the host checks at startup and periodically, expiring managed rep
 
 ## Future access and retention
 
-The [reference prototype](../experiments/nightly-history.md) uses invented data. Indefinite nightly numbers and a persistent fixed reference remain proposals. The year option does not keep any additional layer beyond that year.
+The [reference prototype](../experiments/nightly-history.md) uses invented data. The approved follow-up design permits only compact nightly numbers beyond the year, while space allows, with explicit clearing. Annual mode alone does not enable this extra layer. Verify the active configuration and grants before making any claim about retention.
 
 [Product goals PV-01–05 and IN-01–02](AmbientGuardian-Product-Handoff.md#7-privacy-and-incident-review) do not expand pilot permissions. Keep reporting useful without photographs. Use non-imaging sensing inside bathrooms. Treat room histories, derived estimates, caregiver notes and exports as sensitive. A future testing mode needs visible status and automatic expiry.
 
