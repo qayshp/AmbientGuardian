@@ -326,6 +326,10 @@ class RoomState:
                 self._timeline.observe(source_id, setting, row, reading.status, now, wall, jpeg)
             self._settle_reading(source_id, reading, now, wall)
 
+    def available_images(self, keys):
+        with self._lock:
+            return self._timeline.available_images(keys)
+
     def event_image(self, key, now=None):
         with self._lock:
             return self._timeline.image(key, time.monotonic() if now is None else now)

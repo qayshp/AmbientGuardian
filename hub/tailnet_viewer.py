@@ -175,6 +175,8 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None):
             raise ValueError("Invalid viewer configuration")
         # No incoming request headers, cookies, redirects or methods are relayed.
         headers = {"Authorization": "Bearer " + token}
+        if images and correction is None and target.endswith("/context"):
+            headers["X-Guardian-Still-Index"] = "1"
         if correction is None:
             upstream.request("GET", target, headers=headers)
         else:
@@ -188,8 +190,10 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None):
         data = response.read(MAX_REPLY + 1)
         if len(data) > MAX_REPLY or len(data) != int(response.headers["Content-Length"]):
             raise ValueError("Unexpected reply size")
-        if not images and target.partition("?")[0] in ("/api/state", "/api/events"):
+        if not images and (target.partition("?")[0] in ("/api/state", "/api/events")
+                           or target.endswith("/context") or correction is not None):
             document = json.loads(data)
+            document.pop("stills", None)
             for source in document.get("sources", []):
                 source["event_images"] = False
             for event in document.get("events", []):

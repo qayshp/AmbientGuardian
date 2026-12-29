@@ -63,6 +63,17 @@ class DashboardTests(unittest.TestCase):
         return {"sources": [{"id": key, "label": key.capitalize()+" camera", "room": room, "enabled": True}
                             for key, room in (("left", "West room"), ("right", "East room"))]}
 
+    def test_morning_photo_index_requires_an_explicit_gateway_grant(self):
+        path = "/api/mornings/2030-05-03/context"
+        with patch.object(self.dashboard, "morning_context", return_value={"week": {}}) as context:
+            for headers, expected in (({}, False), ({"X-Guardian-Still-Index": "0"}, False),
+                                      ({"X-Guardian-Still-Index": "1"}, True)):
+                code, reply, _ = self.request("GET", path, token=self.token, headers=headers)
+                self.assertEqual(code, 200)
+                self.assertEqual(reply["Cache-Control"], "no-store")
+                context.assert_called_once_with("2030-05-03", include_stills=expected)
+                context.reset_mock()
+
     def test_pairing_and_origins(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         for verb, path in (("GET", "/api/state"), ("GET", "/api/events?room=West"), ("POST", "/api/settings")):

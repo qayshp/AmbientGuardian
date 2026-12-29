@@ -25,6 +25,10 @@ git branch -a --no-merged origin/main
 
 A fetch updates references without replacing work. Review divergence and uncommitted files before switching branches. Offline, state the last local SHA and mark remote status unknown.
 
+**Passage briefing · December 28, 2026.** [PR #82](https://github.com/qayshp/AmbientGuardian/pull/82) for [#81](https://github.com/qayshp/AmbientGuardian/issues/81) has a [verified source checkpoint](experiments.md#december-28-2026--passage-briefing) at `29ba0fd`. Recheck its head, CI and merge state. Start with the [caregiver view](../hub/README.md#passage-and-room-evidence) and [rules](coverage.md#overnight-camera-checks). [Grouping](../hub/outings.py), [new-report decisions](../hub/route_review.py) and [saved-night supplements](../hub/week.py) have separate responsibilities. Run `python -m unittest discover -s tests -p test_outings.py -v` and the [browser check](../hub/README.md#last-7-nights).
+
+The review itself made no pilot changes. For a separately approved rollout, include both the hub and the private viewer. A previous viewer withholds the new photo index. Verify a historical download against its original bytes, image access on an approved phone and no references for a reader without image access. Use a newly measured night to check whether a passage pause qualifies, with independent observations where available. Replaying an old night cannot supply those checks. Keep the original alert, retention and permission settings.
+
 Check [issues](https://github.com/qayshp/AmbientGuardian/issues), [PRs](https://github.com/qayshp/AmbientGuardian/pulls), [builds](https://github.com/qayshp/AmbientGuardian/actions) and [releases](https://github.com/qayshp/AmbientGuardian/releases) against the SHA being tested. Recheck before assuming a task is available. See the [pilot and source status](roadmap.md#pilot-and-source-status) and [current assignments](tasks.md) for work under review. DEV-2 delivered the custom day-period evaluator. The editor and display integration remain open.
 
 ## Current implementation and chosen direction

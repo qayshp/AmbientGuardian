@@ -7,6 +7,7 @@ import re
 
 from .history import millis
 from .night_checks import INTERRUPTIONS
+from . import outings
 from .passage import BRIGHT, DIM, MINUTE, MOTION, PERSON, _label
 from .route_review import assess
 
@@ -162,11 +163,19 @@ def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
               for key, label in zip(keys, labels)]
     healthy = report["history"].get("status") == "ok" and not report["history"].get("unsaved_dropped")
     trips = []
+    midnight = start + 120*MINUTE
+    summary = _account(groups, rows, times, midnight, clock, keys[2], labels[2])
     if healthy:
-        for item in assess(rows, keys, labels, None if replay else checks, series, clock):
+        # A reconstruction lacks per-check evidence. Do not recompute or change
+        # the saved estimate. The dated context supplies observational detail.
+        visits = [] if replay else outings.periods(rows, keys[1], midnight, end, checks)
+        if visits:
+            summary += " " + outings.account(visits, labels[1], clock)
+        edges = {pair for visit in visits if (pair := visit.sightings())}
+        for item in assess(rows, keys, labels, None if replay else checks, series, clock, paired_edges=edges):
             trips.append(dict(start=clock(item["first"]), end=clock(item["last"]),
                               status=item["status"], note=item["note"]))
-    return dict(summary=_account(groups, rows, times, start + 120*MINUTE, clock, keys[2], labels[2]),
+    return dict(summary=summary,
                 coverage=_coverage(checks), periods=periods, pauses=pauses, trips=trips,
                 tracks=tracks, labels=ticks, replay=replay)
 

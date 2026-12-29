@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 28, 2026 · Passage briefing
+
+[PR #82](https://github.com/qayshp/AmbientGuardian/pull/82) at [`29ba0fd`](https://github.com/qayshp/AmbientGuardian/commit/29ba0fd3e36277b51a0bdeb72043337a1df9ca47) separates windows of whole-house motion from a [passage-only review](coverage.md#overnight-camera-checks). An authorized, read-only comparison held the observations fixed and varied the gap from eight to twenty minutes. Short gaps sometimes split a return and long gaps sometimes joined successive patterns. A fixed twelve-minute gap preserved useful boundaries across different nights. A long gap between two records alone says little about how regularly activity recurs. These observations cannot establish accuracy or an optimal threshold.
+
+Inspecting sampled stills showed why a second camera's detection is worth reviewing. Some were visually supported and others were ambiguous. Detector scores overlapped, so raising the threshold could drop useful evidence. Rapid brightness reversals with a stable scene can also reflect exposure changes. Neither finding licenses ignoring the other room, inferring a switch was operated or identifying a person. The new review surfaces both kinds of evidence. Keep private examples out of source, issues and fixtures.
+
+On Windows, `python -m unittest discover -s tests -v` ran 344 tests. 342 passed. The local symbolic-link privilege test and optional combination with the separate route prototype were skipped. [Browser checks](../hub/README.md#last-7-nights) passed in Chrome at 320, 390 and 1200 pixels with public fixtures. They cover editing, byte-identical downloads, photo order, no prefetch, expiration, dismissal, backgrounding and access withdrawal. A separate offline rendering of retained reports checked dated comparisons, review links, interrupted nights and the original older format. No saved report changed. These checks do not establish delivery on a phone or performance on future nights.
+
 ## December 27, 2026 · Hosted build and pull rehearsal
 
 The [#79 Windows job](https://github.com/qayshp/AmbientGuardian/actions/runs/52108896449/job/161128155277) built the deterministic payload for PR test merge `0593091` and ran the extracted x64 executable with temporary settings. The person and cat, web assets, pairing and persistence checks passed. Upload steps are intentionally skipped on PRs. On a Windows ARM64 development machine, the [candidate client](hub-candidates.md) reconstructed exactly the Git-built bytes for public snapshots `921915a`, `1db1202` and `c271413`. It held the prior main build because the packaging job was absent.
