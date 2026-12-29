@@ -45,6 +45,29 @@ class Images(unittest.TestCase):
             self.assertEqual(list(self.folder.iterdir()), [self.target])
         self.sleep.assert_not_called()
 
+    def test_rate_limit_skips_the_origin_for_the_other_images_too(self):
+        sources = list(sdk.ORIGINS)
+        self.open.side_effect = [
+            sdk.HTTPError("example", 429, "slow down", {}, None), io.BytesIO(BODY), io.BytesIO(BODY)
+        ]
+        for name in ("one", "two"):
+            result = sdk.stage(self.folder, name, len(BODY), sha256(BODY).hexdigest(), sources=sources)
+            self.assertEqual(result, "verified download")
+        first, second = sdk.ORIGINS
+        self.assertEqual(sources, [second])
+        self.assertEqual([call.args[0].split("/maven2/")[0] for call in self.open.call_args_list],
+                         [first, second, second])
+
+    def test_two_throttled_sources_stop_preparation(self):
+        self.open.side_effect = [
+            sdk.HTTPError("one", 429, "slow down", {}, None),
+            sdk.HTTPError("two", 503, "busy", {"Retry-After": "120"}, None),
+        ]
+        with self.assertRaises(sdk.HTTPError):
+            self.run_stage()
+        self.assertEqual(self.open.call_count, 2)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
     def test_outage_has_a_bound_and_leaves_no_image(self):
         self.open.side_effect = OSError()
         with self.assertRaises(OSError):
