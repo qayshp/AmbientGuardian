@@ -16,14 +16,24 @@ public final class PreviewRotationRunner extends Instrumentation {
     private static final int[] LUMA = {32, 80, 144, 208};
     private static final int[][] CORNERS = {{0, 1, 2, 3}, {2, 0, 3, 1}, {3, 2, 1, 0}, {1, 3, 0, 2}};
 
+    private String recovery;
+
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
+        recovery = args == null ? null : args.getString("recovery");
         start();
     }
 
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            if (recovery != null) {
+                RecoveryProbe.run(this, recovery);
+                result.putString("recovery", recovery);
+                result.putInt("clock_pid", android.os.Process.myPid());
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             byte[] nv21 = new byte[WIDTH * HEIGHT * 3 / 2];
             Arrays.fill(nv21, WIDTH * HEIGHT, nv21.length, (byte) 128);
             for (int y = 0; y < HEIGHT; y++) for (int x = 0; x < WIDTH; x++)
