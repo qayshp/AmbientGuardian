@@ -31,6 +31,7 @@ from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
 from .morning import period, window
 from .night_checks import camera_checks
+from .outing_reviews import validate as validate_outing
 from .still_review import StillReview
 from .story import build
 from .week import comparison
@@ -282,10 +283,14 @@ class Dashboard:
             report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
 
-    def morning_context(self, key, change=None, *, include_stills=True):
+    def morning_context(self, key, change=None, *, include_stills=True, outing=None):
         """Bind the comparison and any correction to a verified, unexpired download."""
         if change is not None:
             validate_correction(change)
+        if outing is not None:
+            validate_outing(key, outing)
+            if change is not None:
+                raise CorrectionError(400)
         data = self.reports.download(key) if self.reports and self.measure_night else None
         if not data or b"\nCamera checks | Hub local time\n" not in data:
             return None
@@ -313,10 +318,12 @@ class Dashboard:
         def layout(a, b):
             return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
 
+        photos = include_stills and change is None and outing is None
         result = comparison(date.fromisoformat(key), read, saved, layout,
-                            available=self.state.available_images if include_stills and change is None else None)
+                            available=self.state.available_images if photos else None)
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
         self.reports.corrections(result, int(time.time() * 1000), change)
+        self.reports.outings(result, int(time.time() * 1000), outing)
         return result
 
     def set_settings(self, document):
@@ -763,9 +770,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         auth_route = self.path in {"/api/session", "/api/session/logout"} or self.path in PASSKEY_ROUTES
         if not self.allowed(not auth_route, browser_post=auth_route):
             return
-        if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/correction", self.path):
+        if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/(correction|outing)", self.path):
             try:
-                result = self.server.dashboard.morning_context(match[1], self.read_document())
+                body = self.read_document()
+                if match[2] == "outing":
+                    if self.bearer and self.headers.get_all("X-Guardian-Outing-Editor", []) != ["1"]:
+                        raise CorrectionError(403)
+                    result = self.server.dashboard.morning_context(match[1], outing=body)
+                else:
+                    result = self.server.dashboard.morning_context(match[1], body)
             except (CorrectionError, AuthError) as exc:
                 self.json_reply(exc.status, {"error": "Correction could not be saved."})
             except (ValueError, RecursionError, OverflowError):

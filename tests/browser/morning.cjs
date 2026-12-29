@@ -434,6 +434,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.match(await page.title(), /AmbientGuardian/);
   const supplement = await (await context).json();
   assert.equal(await page.locator(".routine-edit").count(), 0, "Viewer without a correction grant");
+  assert.equal(await page.locator(".outing-review select").count(), 0, "Viewer without an outing grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
   assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
   assert.equal(await page.locator(".brief-track").count(), 3);
@@ -607,23 +608,25 @@ async function checkCorrections(browser, base, token, date) {
   const context = await browser.newContext({viewport: {width: 390, height: 844}, locale: "en-US"});
   context.setDefaultTimeout(6500);
   const endpoint = base + "api/mornings/" + date + "/correction";
+  const outingEndpoint = base + "api/mornings/" + date + "/outing";
   const errors = [];
   context.on("page", p => p.on("pageerror", error => errors.push(error.message)));
   await context.route("**/*", async route => {
     const req = route.request(), headers = req.headers();
     const api = req.url().startsWith(base + "api/");
-    const write = req.method() === "POST" && req.url() === endpoint &&
+    const write = req.method() === "POST" && [endpoint, outingEndpoint].includes(req.url()) &&
       headers.origin === new URL(base).origin && headers["content-type"] === "application/json";
     if (!req.url().startsWith(base) || (req.method() !== "GET" && !write) ||
         (api && (headers["x-guardian-viewer"] !== "1" || headers.authorization || headers["x-guardian-browser"]))) {
       errors.push("Unexpected viewer request");
       return route.abort();
     }
-    if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token}});
+    if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token,
+      ...(write && req.url() === outingEndpoint ? {"X-Guardian-Outing-Editor": "1"} : {})}});
     if (req.resourceType() !== "document") return route.continue();
     const response = await route.fetch();
     const body = (await response.text()).replace('<html lang="en">',
-      '<html lang="en" data-tailnet-viewer data-routine-editor>');
+      '<html lang="en" data-tailnet-viewer data-routine-editor data-outing-editor>');
     await route.fulfill({response, body});
   });
   const open = async () => {
@@ -636,6 +639,49 @@ async function checkCorrections(browser, base, token, date) {
   const card = page.locator(".brief-routine");
   const editor = card.locator(".routine-edit");
   const original = await page.locator("#morning-text").textContent();
+  {
+    const trip = page.locator('.brief-trip[data-status="Excluded"]').first();
+    await trip.locator("summary").click();
+    const input = trip.locator(".outing-review select");
+    await input.selectOption("incorrect");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({width, height: 844});
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      assert(await trip.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    }
+    const [outcome] = await Promise.all([page.waitForResponse(outingEndpoint), trip.getByText("Save review").click()]);
+    assert.equal(outcome.status(), 200);
+    assert.deepEqual(Object.keys(outcome.request().postDataJSON()).sort(), ["assessment", "date", "outing", "version"]);
+    const reviewed = await outcome.json();
+    assert(!reviewed.stills && !reviewed.outingTargets);
+    const entry = reviewed.outingReviews.items.find(item => item.assessment === "incorrect");
+    assert.equal(entry.original, "Excluded");
+    await trip.getByText("Review saved. Original unchanged.").waitFor();
+    assert.match(await page.locator(".outing-tally").innerText(), /1 of .*reviewed/);
+    assert.match(await trip.locator("summary").innerText(), /Excluded/);
+    if (process.env.AG_QA_DIR) {
+      await trip.screenshot({path: path.join(process.env.AG_QA_DIR, "outing-example.png")});
+    }
+    const stale = other.locator('.brief-trip[data-status="Excluded"]').first();
+    await stale.locator("summary").click();
+    await stale.locator(".outing-review select").selectOption("elsewhere");
+    const [blocked] = await Promise.all([other.waitForResponse(outingEndpoint), stale.getByText("Save review").click()]);
+    assert.equal(blocked.status(), 409);
+    await stale.getByText(/Reopen the report before editing/).waitFor();
+    const restored = await open();
+    assert.match(await restored.locator('.brief-trip[data-status="Excluded"]').first().innerText(), /Incorrect detection/);
+    assert.equal(await restored.locator("#morning-text").textContent(), original);
+    await restored.close();
+    await input.selectOption("uncertain");
+    await trip.getByText("Save review").click();
+    await trip.locator(".outing-label").filter({hasText: "Uncertain"}).waitFor();
+    await trip.getByText("Clear review").click();
+    await trip.getByText("Review cleared.").waitFor();
+    assert.equal(await trip.locator(".outing-label").isVisible(), false);
+    assert.equal(await page.locator("#morning-text").textContent(), original);
+    await trip.locator("summary").click();
+    console.log("PASS individual outing edit, original assessment, stale tab, reload, clear and text integrity");
+  }
   assert.match(await card.locator(".routine-arrival").innerText(), /Unknown/);
   assert.equal(await editor.getByLabel("Bedroom arrival", {exact: true}).count(), 1);
   await editor.locator("input[name=bedtime]").fill("23:14");
@@ -773,6 +819,7 @@ async function check() {
     const browser = await require("playwright").webkit.launch({headless: true});
     try {
       await checkReadOnly(browser, base, token, ending, digest, starting, exampleStart, narrative);
+      await checkCorrections(browser, base, token, narrative);
     } finally { await browser.close(); }
     return;
   }

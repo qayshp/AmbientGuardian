@@ -53,6 +53,10 @@ The viewer stores one subscription and the last attempted date and outcome in a 
 
 While enabled, the host checks at startup and periodically, expiring managed reports when their first window boundary reaches the selected event cutoff. Downloads check expiry independently. Stopping the hub or disabling export stops on-disk rotation. An operator must review leftover files when retiring the host, changing retention or removing consent. Downloaded copies, backups and manually modified files need their own deletion plan. Locking the dashboard cannot retract a copy.
 
+### Outing assessments
+
+[Individual reviews](../hub/README.md#reviewing-an-outing) are visible to readers of the same report and writable through a paired dashboard or separately authorized viewer. Only a managed report whose retained evidence still matches can accept an edit. The report directory holds one private `.guardian-outing-corrections-YYYY-MM-DD.json` per edited morning, capped at 64 KiB and 256 items. It contains the archive scope, date and window start, report and evidence digests, original categories, revision numbers and selected labels. No photos or free text are copied. Clearing removes the judgment while retaining a revision to reject stale saves. Records expire with the report window, including where photos expire sooner. Check permissions, pending writes, backups and the reporting worker when retiring or restoring a host. Older versions without this feature cannot rotate these files.
+
 ### On-demand photo review
 
 An authorized reader of a retained photo can ask for a local replay of that image. It uses the same per-source consent, current image grant and expiry. The review process receives one JPEG in memory and returns only candidate scores and outlines. It has no recording, caching, notification or model-download step. Review results are discarded when leaving a photo. No outline, identity, extra still or longer retention is added to the report. See [review controls](../hub/README.md#passage-and-room-evidence).

@@ -125,6 +125,14 @@ Expand a period for its burst times, nearby activity in the other room and any i
 
 Only the selected photo loads. **Close** dismisses it. Buttons require access and retained examples. The timeline remains the full event list. [Access and retention](../docs/privacy.md#morning-snapshots)
 
+#### Reviewing an outing
+
+Open the **dated morning report**, then expand a time pair in **Overnight at a glance**. If the other room caused an exclusion, use **Check [room] first** when offered. Review the evidence, choose **Your assessment** and select **Save review**. Use **Likely bathroom**, **Another destination**, **Incorrect detection** or **Uncertain**. **Clear review** removes the judgment. A matched pair also shows the same label in **Passage & room evidence**. Single observations are not editable outings.
+
+The original classification, estimate, text download and routine times stay intact. A separate tally counts reviewed pairs once, including reviews of excluded pairs. The labels express a caregiver's interpretation. They do not confirm destinations or train the detector. A missing or stale review calls for reopening the report and checking the evidence. Access to an existing photo is independent of review access.
+
+An authorized paired dashboard can save reviews. For the private viewer, the owner must approve the separate `"outing_reviews":true` grant on every allowed address of that device. Remove it from every address to revoke. The default and the time editor grant alone allow no outing writes. Deploy matching web, gateway and hub revisions. Check edit, denial and stale-tab handling with disposable reports before a rollout.
+
 #### Estimated routine
 
 The measured briefing and weekly comparison estimate when activity settled down, when someone may have reached the bedroom and when sustained morning movement began. Dates refer to the morning. Expand **How these times were estimated** or open a date to see supporting observations and reasons for unknowns. A time can fall on either side of midnight.

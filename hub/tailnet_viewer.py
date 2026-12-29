@@ -36,7 +36,7 @@ IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
 REVIEW = re.compile(r"/api/events/[0-9a-f]{24}/review")
 DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
-CORRECTION = re.compile(rf"/api/mornings/({DAY})/correction")
+CORRECTION = re.compile(rf"/api/mornings/({DAY})/(correction|outing)")
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 JSON = "application/json"
 MAX_REPLY = 16 * 1024 * 1024
@@ -144,7 +144,7 @@ def assets():
     return files
 
 
-def correction_body(day, body):
+def correction_body(day, body, *, outing=False):
     """Only the hub can check the report version and which rows belong to this week."""
     def unique(pairs):
         result = dict(pairs)
@@ -154,6 +154,14 @@ def correction_body(day, body):
 
     date.fromisoformat(day)
     change = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if outing:
+        if (not isinstance(change, dict) or set(change) != {"date", "outing", "version", "assessment"}
+                or change["date"] != day or change["assessment"] not in (
+                    "bathroom", "elsewhere", "incorrect", "uncertain", None)
+                or any(not isinstance(change[k], str) or not re.fullmatch("[a-f0-9]{64}", change[k])
+                       for k in ("outing", "version"))):
+            raise ValueError("Invalid outing assessment")
+        return json.dumps(change, separators=(",", ":")).encode()
     if (not isinstance(change, dict) or set(change) - {"arrival"} != {"date", "version", "bedtime", "start"}
             or not isinstance(change["date"], str) or not re.fullmatch(DAY, change["date"])
             or not isinstance(change["version"], str) or not re.fullmatch(r"[0-9a-f]{64}", change["version"])):
@@ -180,6 +188,8 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None):
             raise ValueError("Invalid viewer configuration")
         # No incoming request headers, cookies, redirects or methods are relayed.
         headers = {"Authorization": "Bearer " + token}
+        if correction is not None and target.endswith("/outing"):
+            headers["X-Guardian-Outing-Editor"] = "1"
         if images and correction is None and (target.endswith("/context") or REVIEW.fullmatch(target)):
             headers["X-Guardian-Still-Index"] = "1"
         if correction is None:
@@ -222,7 +232,8 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         # Preserve the same-origin Origin header for approved POSTs even without phone notices.
-        writable = mime == "text/html" and (PHONE_HEAD in data or b" data-routine-editor>" in data)
+        writable = mime == "text/html" and (PHONE_HEAD in data or b" data-routine-editor" in data
+                                          or b" data-outing-editor" in data)
         self.send_header("Referrer-Policy", "same-origin" if writable else "no-referrer")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
@@ -248,7 +259,7 @@ class Viewer(BaseHTTPRequestHandler):
                 or self.headers.get_all("Content-Type") != [JSON]):
             return self.respond(400)
         if match:
-            return self.correct(match[1], body)
+            return self.correct(match[1], body, match[2])
         # The opted-in phone manages its own notification destination entirely here.
         self.notice_status(body)
 
@@ -257,19 +268,20 @@ class Viewer(BaseHTTPRequestHandler):
                 and self.headers.get_all("Sec-Fetch-Site", ["same-origin"]) == ["same-origin"]
                 and (not body or self.headers.get_all("Origin") == ["https://" + policy["host"]]))
 
-    def correct(self, day, body):
+    def correct(self, day, body, action):
         try:
             if not serve_peer(self.connection):
                 return self.respond(403)
             policy = read(self.server.policy)
             device = grant(self.headers, policy, whois, body_size=len(body))
-            if not device or device.get("corrections") is not True or not self.approved_request(policy, body):
+            grant_name = "outing_reviews" if action == "outing" else "corrections"
+            if not device or device.get(grant_name) is not True or not self.approved_request(policy, body):
                 return self.respond(403)
             try:
-                change = correction_body(day, body)
+                change = correction_body(day, body, outing=action == "outing")
             except (ValueError, RecursionError):
                 return self.respond(400)
-            status, data = fetch(f"/api/mornings/{day}/correction", JSON, False,
+            status, data = fetch(f"/api/mornings/{day}/{action}", JSON, False,
                                  self.server.key, self.server.worker, correction=change)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
                 subprocess.SubprocessError, HTTPException):
@@ -314,8 +326,13 @@ class Viewer(BaseHTTPRequestHandler):
                 return self.respond(404)
             if self.path in STATIC:
                 content = self.server.files[self.path]
-                if self.path == "/" and device.get("corrections") is True:
-                    content = content.replace(b" data-tailnet-viewer>", b" data-tailnet-viewer data-routine-editor>", 1)
+                if self.path == "/":
+                    marker = b" data-tailnet-viewer"
+                    if device.get("corrections") is True:
+                        marker += b" data-routine-editor"
+                    if device.get("outing_reviews") is True:
+                        marker += b" data-outing-editor"
+                    content = content.replace(b" data-tailnet-viewer>", marker + b">", 1)
                 if self.path == "/" and getattr(self.server, "notice", None):
                     try:
                         if self.server.notice.approved(policy, device["id"]):

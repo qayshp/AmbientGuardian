@@ -4,8 +4,10 @@ const el = id => document.getElementById(id);
 // The gateway authenticates each request. Only explicitly enabled viewers can correct times.
 const tailnetViewer = document.documentElement.hasAttribute("data-tailnet-viewer");
 const editRoutine = !tailnetViewer || document.documentElement.hasAttribute("data-routine-editor");
+const editOutings = !tailnetViewer || document.documentElement.hasAttribute("data-outing-editor");
 el("viewer-mode").hidden = !tailnetViewer;
 if (tailnetViewer && editRoutine) el("viewer-mode").textContent = "Edit times";
+if (tailnetViewer && editOutings) el("viewer-mode").textContent = editRoutine ? "Edit times & outings" : "Edit outings";
 el("settings-open").hidden = tailnetViewer;
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",
@@ -935,6 +937,8 @@ async function readMorning(copy, date) {
     if (extra.date === date && extra.digest === hex) {
       saved.digest = hex;
       saved.correctionUnavailable = extra.correctionUnavailable === true;
+      saved.outingReviews = extra.outingReviews;
+      saved.outingUnavailable = extra.outingUnavailable === true;
       if (!saved.story && extra.story?.replay === true) saved.story = extra.story;
       if (typeof extra.morning === "string") saved.morning = extra.morning;
       if (extra.week?.end === date) saved.week = extra.week;
@@ -986,11 +990,24 @@ async function openMorning(preview) {
         }
         return updated.week;
       }
+      async function saveOuting(body) {
+        if (!current() || !editOutings) return;
+        try {
+          const result = await request("/api/mornings/" + date + "/outing", "POST", body);
+          if (!current()) return;
+          if (result.digest !== saved.digest || result.date !== date || result.outingUnavailable) throw new Error();
+          return result.outingReviews?.items.find(item => item.id === body.outing);
+        } catch (error) {
+          if (current() && error.status === 401) reset();
+          throw error;
+        }
+      }
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
         const review = photoGrant === photoRevision ?
           (photos, initial) => openGallery(photos, () => photoGrant === photoRevision && current(), initial) : null;
-        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null, review));
+        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null,
+          review, editOutings && saved.digest ? saveOuting : null));
       } catch {
         brief.replaceChildren();
       }
@@ -1124,10 +1141,11 @@ function render() {
 }
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {
   const correction = editRoutine && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/correction$/.test(path);
-  if (tailnetViewer && (pairingKey || (!correction && (method !== "GET" || body)))) throw new Error("Read-only viewer");
+  const outing = editOutings && method === "POST" && /^\/api\/mornings\/\d{4}-\d\d-\d\d\/outing$/.test(path);
+  if (tailnetViewer && (pairingKey || (!correction && !outing && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(),
-    correction || path.startsWith("/api/overnight?") || path.endsWith("/review") ? 12000 : tailnetViewer ? 5500 : 2200);
+    correction || outing || path.startsWith("/api/overnight?") || path.endsWith("/review") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
     const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;

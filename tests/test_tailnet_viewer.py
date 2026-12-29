@@ -244,6 +244,23 @@ class TailnetViewerTest(unittest.TestCase):
                 request(403, body=json.dumps(dict(CHANGE, arrival="23:57")).encode())
                 self.assertNotIn(b"data-routine-editor", request(200, "/", "GET", referrer="no-referrer"))
                 self.assertEqual(fetch.call_count, 3)
+                outing = CORRECTION.replace("correction", "outing")
+                decision = dict(date="2030-02-01", outing="b"*64, version="c"*64, assessment="bathroom")
+                policy(corrections=True)
+                request(403, outing, body=json.dumps(decision).encode())
+                policy(outing_reviews=True)
+                self.assertIn(b"data-outing-editor", request(200, "/", "GET", referrer="same-origin"))
+                request(403)  # The inverse grant cannot edit routine times.
+                for change in ({"date": "2030-02-02"}, {"assessment": "home"}, {"name": "x"},
+                               {"version": "2"}, {"outing": 3}, {"assessment": []}):
+                    request(400, outing, body=json.dumps({**decision, **change}).encode())
+                request(403, outing, headers={**fields, "Origin": "https://another.test"},
+                        body=json.dumps(decision).encode())
+                self.assertEqual(fetch.call_count, 3)
+                request(200, outing, body=json.dumps(decision).encode())
+                self.assertEqual(json.loads(fetch.call_args.kwargs["correction"]), decision)
+                policy()
+                request(403, outing, body=json.dumps(decision).encode())
             finally:
                 server.shutdown()
                 thread.join()

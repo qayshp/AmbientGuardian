@@ -10,6 +10,7 @@ import stat
 import threading
 import time
 
+from . import outing_reviews
 from .corrections import CorrectionError, annotate, check_record
 from .events import WindowTooLarge
 from .history import report_scope, unique_fields
@@ -20,6 +21,9 @@ RETENTION = PHOTO_MS  # Short-format compatibility
 SHORT_INDEX, YEAR_INDEX = 16 * 1024, 64 * 1024
 SHORT_EDITS, YEAR_EDITS = 128 * 1024, 2 * 1024 * 1024
 MAX_DATES = 384
+OUTING_LIMIT = 64 * 1024
+OUTING_PREFIX = ".guardian-outing-corrections-"
+OUTING_STAGE = ".writing-outings"
 MAX_TEXT = 2 * 1024 * 1024
 ERRORS = (OSError, ValueError, TypeError, KeyError, OverflowError, sqlite3.Error)
 
@@ -161,11 +165,89 @@ class MorningReports:
             status, saved = self._cycle(snapshot, now_ms)
         except (*ERRORS, RecursionError):
             status, saved = "error", {}
+        try:
+            with self._edit_lock:
+                self._retire_outings(now_ms)
+        except (*ERRORS, RecursionError):
+            status = "error"
         with self._lock:
             self._status, self._saved = status, saved
         # An unrelated snapshot error must not suspend expiry of managed corrections.
         self.corrections(None, now_ms)
         return status
+
+    def _outing_document(self, path, key, start):
+        doc = json.loads(_read(path, OUTING_LIMIT), object_pairs_hook=unique_fields)
+        outing_reviews.validate_file(doc, self.scope, key, start)
+        return doc
+
+    def _retire_outings(self, now, *, inspect_only=False):
+        """A separate, bounded record for each saved morning that has been edited."""
+        if not self.folder.exists():
+            return
+        _check(self.folder, folder=True)
+        boundary = cutoff(now, self.annual_since)
+        pending = self.folder / OUTING_STAGE
+        if not inspect_only and pending.exists():
+            _check(pending)
+            pending.unlink()
+        errors = False
+        for path in self.folder.glob(OUTING_PREFIX + "*.json"):
+            try:
+                key = path.name[len(OUTING_PREFIX):-5]
+                start, end = window(_day(key), self.zone)
+                if inspect_only or start <= boundary:
+                    self._outing_document(path, key, start)
+                    if inspect_only:
+                        if start <= boundary or end > now:
+                            raise ValueError("Outing assessment outside short lifetime")
+                    else:
+                        path.unlink()
+            except (*ERRORS, RecursionError):
+                errors = True  # An unreadable record cannot block expiry of unrelated days.
+        if errors:
+            raise ValueError("Check managed outing records")
+
+    def outings(self, context, now, change=None):
+        """Do not attach reviews to changed reports or grant access to any photo."""
+        items = context.pop("outingTargets", [])
+        key, digest = context["date"], context["digest"]
+        if change is not None:
+            outing_reviews.validate(key, change)
+        try:
+            with self._edit_lock:
+                _check(self.folder, folder=True)
+                start, end = window(_day(key), self.zone)
+                if start <= cutoff(now, self.annual_since) or end > now:
+                    if change is not None:
+                        raise CorrectionError(404)
+                    return
+                path = self.folder / (OUTING_PREFIX + key + ".json")
+                exists = path.exists() or path.is_symlink()
+                doc = self._outing_document(path, key, start) if exists else dict(
+                    format=1, archive=self.scope, date=key, start=start, report=digest, entries={})
+                if doc["report"] != digest:
+                    raise ValueError("Different saved report")
+                result, changed = outing_reviews.annotate(doc, items, change)
+                if change is not None:
+                    # Re-check the current managed bytes inside the single edit lock.
+                    text = self.download(key)
+                    if not text or hashlib.sha256(text).hexdigest() != digest:
+                        raise CorrectionError(409)
+                if changed:
+                    outing_reviews.validate_file(doc, self.scope, key, start)
+                    data = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("ascii")
+                    if len(data) > OUTING_LIMIT:
+                        raise ValueError("Too many outing corrections")
+                    _write(path, data, replace=exists, staging=OUTING_STAGE)
+                if items or result["unmatched"]:
+                    context["outingReviews"] = result
+        except CorrectionError:
+            raise
+        except (*ERRORS, RecursionError) as exc:
+            if change is not None:
+                raise CorrectionError(503) from exc
+            context["outingUnavailable"] = True
 
     def corrections(self, context, now, change=None):
         """Clean up on the report cycle. Reads never write or repair private files."""
@@ -318,3 +400,4 @@ def check_transition(database, db, now):
             raise ValueError("Report outside short lifetime")
         store._verified(key, meta)
     store._corrections(None, now, None, inspect_only=True)
+    store._retire_outings(now, inspect_only=True)
