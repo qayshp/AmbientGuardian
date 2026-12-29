@@ -167,9 +167,23 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .review-gallery { color: #173a32; width: min(46rem, 96vw); max-height: 94dvh; padding: 1rem;
   border: 0; border-radius: .85rem; overflow-wrap: anywhere; }
 .review-gallery::backdrop { background: rgb(8 29 26 / 78%); }
+.review-gallery > .section-title { position: sticky; z-index: 1; top: 0; background: #fff; }
 .review-gallery img { width: 100%; max-height: 55vh; object-fit: contain; display: block; background: #111; }
 .review-gallery p { margin: .6rem 0; }
-.review-actions { display: flex; gap: .55rem; }
+.still-frame { position: relative; background: #111; }
+#event-preview .still-frame { margin-top: .75rem; }
+.still-frame #preview-image { width: 100%; margin: 0; }
+.still-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.still-frame rect { fill: none; stroke-width: 3px; stroke: #ffcd42; filter: drop-shadow(0 0 2px #000); }
+.still-frame .second-vote { stroke: #64ddff; stroke-dasharray: 8 5; }
+.still-tools { margin-top: .6rem; }
+.review-detection { width: 100%; border: 1px solid #176354; background: #fff; color: #134b40; }
+.still-response:not(:empty) { margin-top: .75rem; }
+.still-vote { padding: .55rem .75rem; margin: .5rem 0; border-left: 5px solid #edb722; background: #fff6db; }
+.still-vote.second-vote { border-left: 5px dashed #2587ae; background: #e9f6ff; }
+.still-vote label { display: flex; align-items: center; gap: .55rem; font-size: .9rem; min-height: 44px; }
+.still-vote input { width: 1.2rem; height: 1.2rem; }
+.review-actions { display: flex; gap: .55rem; margin-top: .6rem; }
 .review-actions button { flex: 1; padding-inline: .5rem; }
 .review-actions button:disabled { color: #5a6965; background: #eee; border-color: #d6d6d6; cursor: default; }
 .brief-trip[data-status="Review"] small { color: #794709; font-weight: 650; }

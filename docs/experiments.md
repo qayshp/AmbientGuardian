@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 28, 2026 · On-demand still review
+
+The [first implementation](https://github.com/qayshp/AmbientGuardian/commit/f73699a) for [#88](https://github.com/qayshp/AmbientGuardian/issues/88) passed 374 local tests with two environment-dependent skips. The isolated CPU process loaded the pinned optional YOLOX model from outside the repository. Five public controls produced the expected votes from both models, including an empty mobility aid and a person using it. Locally a cold two-model request took approximately 2.3–2.5 seconds. This measures the development machine. A small selected set cannot estimate accuracy on real nights.
+
+The [browser test](../tests/browser/morning.cjs) uses an invented disagreement over a public fixture to check placement and labels independently of model output. Chrome and WebKit passed the gallery flow, including navigating away during analysis, removing an expired image and withdrawing permission. For WebKit set `AG_GALLERY_WEBKIT=1` and `AG_YEAR=1` before running the existing browser check with that engine installed. The fixture interceptor must allow its same-page JPEG blob URL. A blocked blob made an available image appear missing in the first WebKit test. See [configuration](../hub/README.md#passage-and-room-evidence). Shipping a source change does not provision a second model on a household hub.
+
 ## December 28, 2026 · Annual history deployment
 
 The owner approved the annual policy and the movement timing rollout. At [6e41027](https://github.com/qayshp/AmbientGuardian/commit/6e410275e279702ac6747cf027cb874fc8221349), [main CI](https://github.com/qayshp/AmbientGuardian/actions/runs/52455529618) passed Windows, Linux, packaging and Windows executable checks. The Windows pilot used the corresponding pinned Git export and existing supervisor. The default for other installations is still 15 days.

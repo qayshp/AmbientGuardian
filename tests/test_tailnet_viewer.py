@@ -22,6 +22,7 @@ HEADERS = {"Host": HOST, "Tailscale-User-Login": LOGIN, "X-Forwarded-Host": HOST
 IDENTITY = {"Node": {"StableID": "test-device", "User": 123},
             "UserProfile": {"ID": 123, "LoginName": LOGIN}}
 IMAGE = "/api/events/" + "a"*24 + "/image"
+REVIEW = IMAGE.replace("/image", "/review")
 CORRECTION = "/api/mornings/2030-02-01/correction"
 CHANGE = {"date": "2030-01-31", "version": "a"*64, "bedtime": "23:37", "start": None}
 
@@ -80,6 +81,11 @@ class TailnetViewerTest(unittest.TestCase):
         check.assert_not_called()
 
     def test_limit_data_and_paths(self):
+        self.assertIsNone(viewer.route(REVIEW, False))
+        self.assertIsNone(viewer.route(REVIEW + "?a=b", True))
+        self.assertEqual(viewer.route(REVIEW, True), viewer.JSON)
+        with self.assertRaises(ValueError):
+            viewer.fetch(REVIEW, viewer.JSON, False, None, None)
         self.assertIsNone(viewer.route(IMAGE, False))
         self.assertEqual(viewer.route(IMAGE, True), "image/jpeg")
         for path in ("/api/settings", "/api/session", "/api/passkeys/login/options",
@@ -279,6 +285,16 @@ class TailnetViewerTest(unittest.TestCase):
                 report = "/api/mornings/2030-02-01.txt"
                 self.assertEqual(request(report, 200), b"sample text")
                 fetch.assert_called_once_with(report, "text/plain", True, None, None)
+                self.assertEqual(request(REVIEW, 200), b"sample text")
+                fetch.assert_called_with(REVIEW, viewer.JSON, True, None, None)
+                # A grant withdrawn during a slow replay suppresses the reply.
+                denied = json.loads(json.dumps(POLICY))
+                denied["addresses"][ADDRESS]["images"] = False
+                with patch.object(viewer, "read", side_effect=[POLICY, denied]):
+                    self.assertEqual(request(REVIEW, 403), b"")
+                with patch.object(viewer, "read", return_value=denied):
+                    self.assertEqual(request(REVIEW, 404), b"")
+                self.assertEqual(fetch.call_count, 3)  # report and two initially granted replays
                 # The viewer handles this one destination locally, never via the hub.
                 body = b'{"subscription":null}'
                 fields = {**HEADERS, "Origin": "https://" + HOST, "Content-Type": "application/json"}
@@ -307,7 +323,7 @@ class TailnetViewerTest(unittest.TestCase):
                 check.side_effect = None
                 server.policy.write_text(json.dumps({**POLICY, "addresses": {}}))
                 request(report, 403)
-                self.assertEqual(fetch.call_count, 1)
+                self.assertEqual(fetch.call_count, 3)
             finally:
                 server.shutdown()
                 thread.join()

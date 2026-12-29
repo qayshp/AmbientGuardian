@@ -53,6 +53,10 @@ The viewer stores one subscription and the last attempted date and outcome in a 
 
 While enabled, the host checks at startup and periodically, expiring managed reports when their first window boundary reaches the selected event cutoff. Downloads check expiry independently. Stopping the hub or disabling export stops on-disk rotation. An operator must review leftover files when retiring the host, changing retention or removing consent. Downloaded copies, backups and manually modified files need their own deletion plan. Locking the dashboard cannot retract a copy.
 
+### On-demand photo review
+
+An authorized reader of a retained photo can ask for a local replay of that image. It uses the same per-source consent, current image grant and expiry. The review process receives one JPEG in memory and returns only candidate scores and outlines. It has no recording, caching, notification or model-download step. Review results are discarded when leaving a photo. No outline, identity, extra still or longer retention is added to the report. See [review controls](../hub/README.md#passage-and-room-evidence).
+
 ## Future access and retention
 
 The [reference prototype](../experiments/nightly-history.md) uses invented data. The approved follow-up design permits only compact nightly numbers beyond the year, while space allows, with explicit clearing. Annual mode alone does not enable this extra layer. Verify the active configuration and grants before making any claim about retention.
