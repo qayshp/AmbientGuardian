@@ -897,6 +897,8 @@ async function checkNumbers(browser, base, token, date) {
   await panel.getByText("Clear numbers and stop").click();
   await panel.getByText(/Nightly numbers cleared/).waitFor();
   await p.reload();
+  // Wait for the dated briefing above the controls to finish laying out.
+  await p.locator("#morning-copy").waitFor();
   await panel.locator(":scope > summary").click();
   await panel.getByText(/Collection is off/).waitFor();
   assert.equal(await panel.locator(".numbers-table").count(), 0);
@@ -908,6 +910,9 @@ async function checkNumbers(browser, base, token, date) {
   assert.equal(posts, 3);
   assert.equal(await p.locator("#morning-text").textContent(), before);
   await p.locator('a[href="#timeline"]').click();
+  // The fragment navigation dispatches hashchange after the link click.
+  await p.locator('#timeline:not([hidden])').waitFor();
+  assert.deepEqual(await panel.evaluate(el => [el.hidden, el.open]), [true, false]);
   assert.equal(await panel.locator("#numbers-content").textContent(), "");
   assert.deepEqual(errors, []);
   await context.close();
