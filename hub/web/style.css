@@ -257,10 +257,13 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 @container (max-width: 16rem) {
   .week-routines .week-columns { font-size: .87rem; }
 }
-.brief-pauses ul { list-style: none; margin: 0; padding: 0; }
-.brief-pauses li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+.motion-times { list-style: none; margin: 0; padding: 0; }
+.motion-times li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: 0 .6rem; padding-block: .35rem; font-size: .94rem; font-variant-numeric: tabular-nums; }
-.brief-pauses li + li { border-top: 1px solid #d9e1dc; }
+.motion-times li + li { border-top: 1px solid #d9e1dc; }
+.movement-spacing .motion-times { margin-block: .4rem .75rem; color: #10483c; }
+.movement-spacing > p { max-width: 65ch; }
+.movement-spacing summary { text-wrap: balance; }
 
 /* Rows share a hub-time axis, including shorter and longer clock-change nights.
    Motion sits high, person detections low and isolated light changes are diamonds. */
