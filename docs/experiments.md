@@ -2,6 +2,10 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Viewer reconnect
+
+At `e994157` the [viewer](../hub/README.md#private-tailscale-viewer) waited for a tap after one temporary status failure. The regression failed in WebKit before the change. Run `python tests/browser/morning.py` with Node, Playwright and Chrome, then repeat with `AG_GALLERY_WEBKIT=1` and Playwright WebKit. Both engines recovered the original dated link with fresh authorization against a disposable hub. The [test](../tests/browser/morning.cjs) simulates a network loss, gateway failures, exhausted retries, manual retry, backgrounding, access denial and an ambiguous save. The failed write occurred once. Browser time advances under test control. The change does not diagnose the original 503s or repair an outage before the page loads.
+
 ## December 29, 2026 · Caregiver review deployment
 
 The Windows pilot ran the morning export and obtained the scheduled push provider’s acceptance before maintenance. That receipt confirms provider acceptance only. The [hub and viewer at bc2ddb8](https://github.com/qayshp/AmbientGuardian/commit/bc2ddb864a5fe0020b7095b9a0b39bbfc954e51f) enabled [photo review](../hub/README.md#passage-and-room-evidence), [outing corrections](../hub/README.md#reviewing-an-outing), [nightly numbers](../hub/README.md#nightly-numbers-and-fixed-reference) and [sample loss details](../hub/README.md#sample-quality). All three sources returned fresh results within 16 seconds of the start of the first switch. The extended check also observed a temporary gap and recovery. Fresh replies after a restart cannot establish uninterrupted monitoring.
@@ -12,7 +16,7 @@ Independent reconstruction from retained motion records matched every compact da
 
 A real on-demand review then twice failed to return a result within its budget. After [#107 and its checks](https://github.com/qayshp/AmbientGuardian/actions/runs/52574272199), all 89 selected staged tests passed on the host. An intentionally slow second model on a public fixture left the first result available at 7.02 seconds. A comparison of both build inventories showed an unchanged viewer and a single runtime change in the hub, [still_review.py](../hub/still_review.py). We switched only the hub to [d72eb35](https://github.com/qayshp/AmbientGuardian/commit/d72eb35006ab74fffae3f9d0bcb7189fc85f026f). All three sources returned fresh results within 19 seconds. Both switches verified pre-existing event, still and report digests. Compact history, device grants, enrollment and the morning receipt matched after the second switch. A repeat on the same retained image returned both votes over the private viewer with the original event intact. The [timing trials](#december-29-2026--photo-review-deadline) describe the tradeoff.
 
-Some independent read requests returned HTTP 503 before any photo review began. Distinguish a viewer connection failure from a model timeout or a camera gap. No root cause established. Verify recovery with synthetic interruptions and a denied request before changing retry behavior. The next field checks are a caregiver's own phone review and accumulation of future qualifying nights. Keep household images, records and rollout receipts private.
+Some independent read requests returned HTTP 503 before any photo review began. Distinguish a viewer connection failure from a model timeout or a camera gap. No root cause established. See the [reconnect rehearsal](#december-29-2026--viewer-reconnect) for the browser response. The next field checks are a caregiver's own phone review and accumulation of future qualifying nights. Keep household images, records and rollout receipts private.
 
 ## December 29, 2026 · Photo review deadline
 

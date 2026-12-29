@@ -1208,11 +1208,28 @@ async function request(path, method = "GET", body, asBlob = false, pairingKey) {
     return data;
   } finally { clearTimeout(timeout); }
 }
-async function poll(id) {
+// Restore only the viewer's state read. Each attempt must pass the gateway
+// again. Never retry a write, an evidence request or a denied session.
+const reconnectSeconds = [1, 3, 8];
+function viewerFailure(error, attempt) {
+  reset();
+  const delay = reconnectSeconds[attempt];
+  const temporary = [502, 503, 504].includes(error.status) ||
+    error.name === "AbortError" || error instanceof TypeError;
+  if (!temporary || !delay || document.hidden || !navigator.onLine) return;
+  const expected = session;
+  text("viewer-message", "Connection interrupted. Trying again in " + delay + (delay === 1 ? " second." : " seconds."));
+  timer = setTimeout(() => {
+    if (expected === session && !document.hidden && navigator.onLine) connectViewer(attempt + 1);
+  }, delay * 1000);
+}
+async function poll(id, attempt = 0) {
   if (id !== session || !auth.authenticated) return;
   const started = clock();
+  let reading = true;
   try {
     const data = await request("/api/state");
+    reading = false;
     if (id !== session) return;
     const first = !latest, previous = latest;
     const settingsChanged = previous && data.settings_version !== previous.settings_version;
@@ -1248,7 +1265,11 @@ async function poll(id) {
     render();
   } catch (error) {
     if (id !== session) return;
-    if (tailnetViewer) { reset(); return; }
+    if (tailnetViewer) {
+      if (reading) viewerFailure(error, attempt);
+      else reset();
+      return;
+    }
     if (error.status === 401 || error.status === 403 || !latest) {
       reset();
       text("pair-message", error.status === 401 || error.status === 403
@@ -1313,15 +1334,17 @@ async function lockDashboard() {
     if (!pendingLock) el("open-key").focus();
   }
 }
+function connectViewer(attempt = 0) {
+  if (document.hidden || auth.authenticated) return;
+  clearTimeout(timer);
+  text("viewer-message", "Connecting to the dashboard…");
+  el("viewer-retry").hidden = true;
+  show("viewer-status");
+  auth = {authenticated: true};
+  return poll(++session, attempt);
+}
 async function restoreSession() {
-  if (tailnetViewer) {
-    if (document.hidden || auth.authenticated) return;
-    text("viewer-message", "Connecting to the dashboard…");
-    el("viewer-retry").hidden = true;
-    show("viewer-status");
-    auth = {authenticated: true};
-    return poll(++session);
-  }
+  if (tailnetViewer) return connectViewer();
   if (pendingLock) { await lockDashboard(); return; }
   const id = ++session;
   setAuthBusy(true);
