@@ -126,7 +126,7 @@ def _second(folder, image):
     return _vote(_yolox(net, image), .30)
 
 
-def analyze(jpeg, folder=None):
+def analyze(jpeg, folder=None, *, primary_ready=None):
     try:
         first, image = replay(NanoDetDetector(), jpeg)
     except ValueError as err:
@@ -136,6 +136,8 @@ def analyze(jpeg, folder=None):
     vote = _vote(first, .35)
     second = None
     if folder:
+        if primary_ready is not None:
+            primary_ready(vote)
         try:
             second = _second(folder, image)
         except (OSError, ValueError, RuntimeError, cv2.error, MemoryError):
@@ -143,11 +145,43 @@ def analyze(jpeg, folder=None):
     return dict(status="ok", nano=vote, yolox=second)
 
 
+def _before_second(vote):
+    # The parent can still return the completed replay if the optional model
+    # exhausts the budget. Only the isolated child changes its OpenCV pool.
+    print("nano", json.dumps([vote["score"], vote["box"]], allow_nan=False), flush=True)
+    if (os.cpu_count() or 1) >= 4:
+        cv2.setNumThreads(2)
+
+
+def _primary(output):
+    # A timeout may interrupt any write. Require the complete first line,
+    # never a prefix of a result or the optional model's unfinished vote.
+    line, end, _ = (output or b"").partition(b"\n")
+    if not end or not line.startswith(b"nano "):
+        return None
+    try:
+        pair = json.loads(line[5:])
+        if not isinstance(pair, list):
+            return None
+        score, box = pair
+        if type(score) not in (int, float):
+            return None
+        if box is not None and (type(box) is not list or len(box) != 4 or
+                                any(type(x) not in (int, float) for x in box)):
+            return None
+        vote = _vote(Candidate(score, box), .35)
+        if vote["box"] != box:
+            return None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return dict(status="ok", nano=vote, yolox=None)
+
+
 def _stdin():
     if hasattr(os, "nice"):
         os.nice(10)
     data = sys.stdin.buffer.read(MAX_FRAME + 1)
-    print(json.dumps(analyze(data, os.getenv("AMBIENTGUARDIAN_REVIEW_MODELS")),
+    print(json.dumps(analyze(data, os.getenv("AMBIENTGUARDIAN_REVIEW_MODELS"), primary_ready=_before_second),
                      allow_nan=False, separators=(",", ":")))
 
 
@@ -160,10 +194,17 @@ def isolated(jpeg):
         "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "AMBIENTGUARDIAN_REVIEW_MODELS"}}
     env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     flags = (subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
-    result = subprocess.run([sys.executable, "-I", "-B", "-c", command, str(Path(__file__).resolve().parents[1])],
-                            input=jpeg, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-                            check=True, timeout=7, creationflags=flags)
-    return json.loads(result.stdout)
+    try:
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", command, str(Path(__file__).resolve().parents[1])],
+                                input=jpeg, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                check=True, timeout=7, creationflags=flags)
+    except subprocess.TimeoutExpired as error:
+        primary = _primary(error.stdout)
+        if primary is None:
+            raise
+        return primary
+    # A complete worker response supersedes any earlier NanoDet-only line.
+    return json.loads(result.stdout.rstrip(b"\r\n").rpartition(b"\n")[2])
 
 
 class StillReview:
