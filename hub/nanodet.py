@@ -6,7 +6,7 @@ from time import perf_counter
 import cv2
 import numpy as np
 
-from hub.detector import configure_cpu, jpeg_dimensions
+from hub.detector import configure_cpu, jpeg_dimensions, low_contrast
 
 
 class NanoDetDetector:
@@ -33,7 +33,7 @@ class NanoDetDetector:
         if frame is None:
             raise ValueError("decode_failed")
         decoded = perf_counter()
-        if cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY).std() < 2.0:
+        if low_contrast(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)):
             raise ValueError("low_contrast")
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         height, width = rgb.shape[:2]
@@ -43,7 +43,10 @@ class NanoDetDetector:
         canvas = np.zeros((416, 416, 3), dtype=np.uint8)
         left, top = (416 - size[0]) // 2, (416 - size[1]) // 2
         canvas[top:top + size[1], left:left + size[0]] = resized
-        blob = cv2.dnn.blobFromImage((canvas.astype(np.float32) - self.mean) / self.std)
+        # Normalize the float32 RGB planes in place, including the padding.
+        blob = cv2.dnn.blobFromImage(canvas)
+        blob -= self.mean[:, None, None]
+        blob /= self.std[:, None, None]
         self.net.setInput(blob)
         prepared = perf_counter()
 

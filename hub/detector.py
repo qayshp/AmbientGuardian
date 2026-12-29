@@ -20,6 +20,17 @@ def configure_cpu():
     cv2.ocl.setUseOpenCL(False)
 
 
+def low_contrast(gray):
+    """Same population standard deviation gate for a decoded 8-bit gray frame."""
+    # Avoid NumPy's full-frame float64 temporary. The two algorithms can
+    # round an exact 2.0 in different directions. Keep the original decision
+    # in a narrow band around the cutoff, including exactly 2.0.
+    sigma = float(cv2.meanStdDev(gray)[1][0, 0])
+    if abs(sigma - 2.0) <= 1e-6:
+        sigma = float(gray.std())
+    return sigma < 2.0
+
+
 def jpeg_dimensions(data):
     if not 4 <= len(data) <= MAX_FRAME or data[:2] != b"\xff\xd8":
         raise ValueError("invalid_jpeg")
@@ -65,7 +76,7 @@ class HogDetector:
             gray = cv2.resize(gray, None, fx=ratio, fy=ratio, interpolation=cv2.INTER_AREA)
         if gray.shape[0] < 128 or gray.shape[1] < 64:
             raise ValueError("undersized_hog_input")
-        if float(gray.std()) < 2.0:
+        if low_contrast(gray):
             raise ValueError("low_contrast")
         prepared = time.perf_counter()
         boxes, margins = self.model.detectMultiScale(gray, 0., (8, 8), (8, 8), 1.05, 2, False)
