@@ -274,11 +274,87 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     parent.append(button);
   }
 
+  function outingCounts(row) {
+    const data = row?.outings;
+    const time = t => typeof t === "string" && /^(?:[1-9]|1[0-2]):[0-5]\d AM(?: [+-]\d{4})?$/.test(t);
+    if (!data || !row.saved || row.state !== "records" || report.storageProblem ||
+        !Array.isArray(data.starts) || !data.starts.every(time) || new Set(data.starts).size !== data.starts.length ||
+        typeof data.continued !== "boolean" || typeof data.shared !== "boolean" ||
+        !Number.isSafeInteger(data.partial) || data.partial < 0) return null;
+    if (row.date !== date) return data;
+    // Keep malformed or mixed-version context out of the selected counts.
+    const patterns = activityReview?.patterns;
+    if (!Array.isArray(patterns) || patterns.length !== data.starts.length + data.partial) return null;
+    let n = 0;
+    for (const p of patterns) {
+      if (!activityReview.items.some(x => x.key === p?.key) || typeof p.prolonged !== "boolean" ||
+          !Array.isArray(p.motion) || p.motion.length !== 2 ||
+          !p.motion.every(edge => Array.isArray(edge) && edge.length === 2 && edge.every(time)) ||
+          !Array.isArray(p.sightings) || p.sightings.length !== 2 || !p.sightings.some(time) ||
+          ![...p.sightings, p.inPassage, p.elsewhere, p.atOrigin, p.trail].every(t => t === null || time(t))) return null;
+      if (p.sightings.every(time)) {
+        if (p.motion[0][0] !== data.starts[n]) return null;
+        n++;
+      }
+    }
+    return n === data.starts.length ? data : null;
+  }
+
   function passageCount(row) {
-    const data = row.passage;
-    if (!Array.isArray(data?.pairs) || !Number.isSafeInteger(data.count) || !data.count) return "";
-    return data.pairs.length ? data.pairs.length + " possible outing" + (data.pairs.length === 1 ? "" : "s")
-      : "No clear pair · outings unknown";
+    const data = outingCounts(row);
+    if (!data) return "";
+    const n = data.starts.length;
+    return n ? n + " possible outing" + (n === 1 ? "" : "s") : "Outings unknown";
+  }
+
+  function measures(row, possible) {
+    const data = outingCounts(row);
+    const lead = node("div", "", "passage-lead");
+    const list = node("dl", "", "night-measures");
+    function measure(label, value, window) {
+      const line = node("div");
+      const name = node("dt", label);
+      name.append(node("small", window));
+      line.append(name, node("dd", value));
+      list.append(line);
+    }
+    measure("Movement periods", row.periods === null ? "Unknown" : number(row.periods),
+      "All rooms · Midnight to 7 AM");
+    measure("Possible outings", data?.starts.length ? number(data.starts.length) : "Unknown",
+      activityReview.room + " · Midnight to 7 AM");
+    measure("Bathroom trips", possible ? number(possible) + " possible" : "Unknown", "Saved estimate · 10 PM to 7 AM");
+    lead.append(list);
+    if (row.interruptions) lead.append(note("Interrupted checks. Counts cover only the recorded portions."));
+    if (data?.starts.length) {
+      const start = data.starts[0], last = data.starts.at(-1);
+      lead.append(node("p", data.starts.length === 1 ? "Passage motion began at " + start + "." :
+        "The first possible outing began at " + start + " and the last at " + last + "."));
+      if (data.shared) lead.append(note("One movement period included more than one possible outing."));
+      if (data.continued) lead.append(note("Passage motion fell within a movement period that began before midnight."));
+      const split = node("p", "", "passage-split");
+      morningSplit(row, split);
+      lead.append(split);
+    } else {
+      lead.append(note(data ? "No clear pair with a person detection near both bursts. Outings may have been missed." :
+        "A separate outing count is unavailable for this night."));
+    }
+    if (data?.partial) lead.append(note(data.partial + (data.partial === 1 ?
+      " other pattern had" : " other patterns had") + " person detections at only one end. " +
+      (data.partial === 1 ? "It stays" : "They stay") + " outside the count."));
+    lead.append(note("Two bursts of passage motion can suggest an outing. They can’t confirm a wake-up or a destination."));
+    if (activityReview.items.length) {
+      const jump = node("button", "Review passage & room evidence", "review-jump");
+      jump.type = "button";
+      jump.onclick = () => {
+        const target = jump.closest("#morning-briefing")?.querySelector(".passage-evidence");
+        if (!target) return;
+        target.tabIndex = -1;
+        target.focus();
+        target.scrollIntoView({block: "start"});
+      };
+      lead.append(jump);
+    }
+    return lead;
   }
 
   function morningSplit(row, target) {
@@ -292,7 +368,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       const corrected = correctionFor(row)?.start?.time;
       const time = corrected || estimateFor(row)?.start.time;
       const boundary = minutes(time);
-      const starts = row.passage.pairs.map(minutes);
+      const starts = (outingCounts(row)?.starts || []).map(minutes);
       target.hidden = row.morningPending || !(boundary < 420) || !starts.length || !starts.every(Number.isFinite);
       if (target.hidden) { target.textContent = ""; return; }
       const earlier = starts.filter(t => t < boundary).length;
@@ -303,37 +379,68 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     refresh();
   }
 
+  function motionEvidence(detail, p, data) {
+    const span = ([a, b]) => a === b ? a : a + " – " + b;
+    detail.append(node("p", "Motion at " + p.motion.map(span).join(" and ") + "."),
+      node("p", "Person detected near " + (p.sightings.every(Boolean) ? "both bursts" : "one burst") +
+        " at " + p.sightings.filter(Boolean).join(" and ") + "."));
+    for (const [label, time] of [[data.room, p.inPassage], [bathroom.rooms[0].label, p.atOrigin],
+                               [data.other, p.elsewhere]]) {
+      if (time) detail.append(node("p", label + " also registered a person at " + time +
+        " during the pause in passage motion.", "brief-decision"));
+    }
+    if (p.prolonged) detail.append(note("A group of person detections spanned more than two minutes. " +
+      "The bathroom estimate requires two shorter groups."));
+    if (p.trail) detail.append(note("A lone motion record at " + p.trail + " is outside this pair."));
+  }
+
   function passageReview(data) {
     if (!data.items.length && !data.highlights.length) return;
     const block = section("Passage & room evidence");
     block.classList.add("passage-evidence");
     if (data.items.length) {
       block.append(node("p", data.room + " · Midnight to 7 AM", "passage-caption"),
-        note("A 12-minute gap separates periods. Two short bursts can suggest an outing. " +
-          "The times show observations, not time away. Photos open only when selected."));
+        note("Look for two short bursts of motion separated by at least 2 but less than 12 minutes. " +
+          "Each needs a person detection within 45 seconds of motion. Someone can stay in view during the pause. " +
+          "The times don’t measure time away. Photos open only when selected."));
     }
+    const patterns = outingCounts(week?.rows[0]) ? data.patterns : [];
     for (const item of data.items) {
-      const times = item.start === item.end ? item.start : item.start + " – " + item.end;
+      const matches = patterns.filter(p => p.key === item.key);
+      const counted = matches.filter(p => p.sightings.every(Boolean)).length;
+      const first = matches.length === 1 ? matches[0].motion[0][0] : item.start;
+      const last = matches.length === 1 ? matches[0].motion[1][1] : item.end;
+      const times = first === last ? first : first + " – " + last;
       const match = report.story?.trips.find(t => t.start === item.edges[0] && t.end === item.edges[1]);
       const verdicts = {Possible: "Possible bathroom trip", Excluded: "Excluded from bathroom estimate",
         Unresolved: "Unresolved route", Review: "Worth reviewing"};
-      const title = item.interrupted ? "Interrupted checks" : match ? verdicts[match.status] :
-        item.between ? data.other + " sighting between crossings" :
-        item.paired ? "Possible outing · destination unclear" : "Activity without a clear pair";
-      const detail = fold(times, title, "passage-evidence-row");
-      detail.append(node("p", (item.bursts.length === 1 ? "Activity began at " : "Bursts began at ") +
-        item.bursts.join(" · ") + "."));
-      if (item.paired) detail.append(note(item.supported ?
-        "Both bursts had motion and a person detection." : "Person and motion signals were uneven across the pair."));
-      if (item.trail) detail.append(note("A separate motion signal at " + item.trail + " is outside the pair."));
-      if (item.otherSighting) detail.append(node("p", data.other + " detected a person at " + item.otherSighting +
-        (item.between ? " between passage sightings." : " during this period.")));
-      else if (item.nearby) detail.append(node("p", data.other + " detected a person at " + item.nearby +
+      const label = counted ? (counted === 1 ? "Possible outing" : counted + " possible outings") :
+        matches.length ? "Partial evidence" : item.interrupted ? "Interrupted checks" : "Other passage activity";
+      const verdict = match ? verdicts[match.status] : item.between ? data.other + " detection between sightings" :
+        counted ? "Destination unclear" : "";
+      const detail = fold(times, label + (verdict ? " · " + verdict : ""), "passage-evidence-row");
+      for (const p of matches) motionEvidence(detail, p, data);
+      if (!matches.length) {
+        detail.append(node("p", (item.bursts.length === 1 ? "Activity began at " : "Bursts began at ") +
+          item.bursts.join(" · ") + "."));
+        if (item.paired) detail.append(note("The original review grouped these signals together. " +
+          "This pair is outside the new outing count."));
+        if (item.trail) detail.append(note("A separate motion signal at " + item.trail + " is outside the pair."));
+      } else if (!counted) {
+        detail.append(note("Evidence was uneven across the two bursts. This pattern stays outside the outing count."));
+      }
+      if (item.otherSighting && !matches.some(p => p.elsewhere === item.otherSighting)) {
+        detail.append(node("p", data.other + " detected a person at " + item.otherSighting +
+          (item.between ? " between passage sightings." : " during this period.")));
+      } else if (item.nearby) detail.append(node("p", data.other + " detected a person at " + item.nearby +
         ", close to this period but outside it."));
       else if (item.otherMotion) detail.append(node("p", data.other + " also recorded movement."));
       if (match) detail.append(node("p", match.note));
       if (item.limited) detail.append(note("Camera checks were limited during this period. See coverage above."));
-      photoButton(detail, item.key, data.room + " " + times, item.between);
+      photoButton(detail, item.key, data.room + " " + times, item.between || matches.some(p => p.elsewhere));
+      if (counted && !item.paired && saveOuting) {
+        detail.append(note("This pattern is for viewing only. Caregiver reviews attach to the original pairs."));
+      }
       outingForm(detail, item.key);
       block.append(detail);
     }
@@ -393,6 +500,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     }
     if (bathroom) {
       const {possible, excluded, unresolved, other, limits} = bathroom;
+      if (activityReview) story.append(measures(week.rows[0], possible));
       const estimate = node("div", "", "brief-estimate");
       estimate.append(node("span", "Experimental estimate", "brief-kicker"),
         node("strong", possible ? number(possible) + " possible bathroom trip" + (possible === 1 ? "" : "s") :
@@ -454,11 +562,18 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     else caution.after(overview);
     overview.classList.add("brief-story");
     if (night.replay) overview.append(node("p", "Reconstructed from retained events", "brief-replay"));
-    overview.append(node("p", night.summary));
+    // Remove only the exact legacy suffix verified against this same night.
+    // Its mixed-signal pairs still drive the original report and corrections.
+    const row = week?.rows[0];
+    const suffix = activityReview?.account;
+    const summary = suffix && outingCounts(row) && night.summary.endsWith(" " + suffix) ?
+      night.summary.slice(0, -suffix.length).trimEnd() : night.summary;
+    overview.append(node("p", summary));
+    const possible = night.trips.filter(t => t.status === "Possible");
+    if (activityReview) overview.append(measures(row, possible.length));
 
-    const timing = startSpacing(week?.rows[0]);
+    const timing = startSpacing(row);
     if (timing) {
-      const row = week.rows[0];
       const detail = fold(row.periods + " periods after midnight", timing.summary, "movement-spacing");
       const list = node("ul", "", "motion-times");
       const {starts, minutes} = row.startSpacing;
@@ -475,50 +590,18 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       overview.append(detail);
     }
 
-    if (activityReview?.items.length) {
-      const row = week.rows[0];
-      const lead = node("div", "", "passage-lead");
-      if (activityReview.account && !night.summary.endsWith(activityReview.account)) {
-        overview.append(node("p", activityReview.account));
-      }
-      const split = node("p", "", "passage-split");
-      morningSplit(row, split);
-      lead.append(node("span", activityReview.room + " · Midnight to 7 AM"),
-        node("strong", passageCount(row)), split);
-      const paired = activityReview.items.filter(x => x.paired);
-      const supported = paired.filter(x => x.supported).length;
-      if (paired.length && supported < paired.length) {
-        lead.append(note(supported ? supported + " of " + paired.length +
-          " pairs had both motion and a person detection each time." :
-          paired.length === 1 ? "Only one burst had both motion and a person detection." :
-          "Only one burst in each pair had both motion and a person detection."));
-      }
-      lead.append(note("Wake-ups and destinations are uncertain."));
-      const jump = node("button", "Review passage & room evidence", "review-jump");
-      jump.type = "button";
-      jump.onclick = () => {
-        const target = overview.parentElement.querySelector(".passage-evidence");
-        target.tabIndex = -1;
-        target.focus();
-        target.scrollIntoView({block: "start"});
-      };
-      lead.append(jump);
-      overview.append(lead);
-    }
-
-    const possible = night.trips.filter(row => row.status === "Possible");
     const leads = night.trips.filter(row => row.status === "Review");
     const estimate = node("div", "", "brief-estimate brief-trip-summary");
     estimate.append(node("span", "Bathroom trips · 10 PM to 7 AM", "brief-kicker"));
-    if (possible.length) {
-      estimate.append(node("strong", number(possible.length) + " possible bathroom " +
-        (possible.length === 1 ? "trip" : "trips")));
-    } else if (!leads.length) {
-      estimate.append(node("strong", "No clear bathroom estimate"));
+    if (!activityReview || (!leads.length && !possible.length)) {
+      estimate.append(node("strong", possible.length ? number(possible.length) + " possible bathroom " +
+        (possible.length === 1 ? "trip" : "trips") : "Bathroom trip count unknown"));
+    } else if (possible.length) {
+      estimate.append(node("strong", possible.map(range).join(" · ")));
     }
     if (leads.length) {
       const label = number(leads.length) + (leads.length === 1 ? " passage" : " passages") + " to review";
-      estimate.append(node(possible.length ? "p" : "strong", label),
+      estimate.append(node(activityReview && !possible.length ? "strong" : "p", label),
         node("p", leads.slice(0, 3).map(range).join(" · ") + (leads.length > 3 ? " …" : "")),
         node("p", possible.length ? "These less certain passages are outside the estimate." :
           "The evidence is too limited to estimate a trip count."));
@@ -530,12 +613,11 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const excluded = night.trips.filter(row => row.status === "Excluded").length;
     const unresolved = night.trips.filter(row => row.status === "Unresolved").length;
     const reasons = [];
-    const additional = activityReview?.items.filter(x => x.supported && !x.between &&
-      !night.trips.some(t => t.start === x.edges[0] && t.end === x.edges[1])).length;
-    if (additional) {
-      reasons.push(additional + (additional === 1 ? " other pair has" : " other pairs have") +
-        " motion and a person detection at both ends. " +
-        (additional === 1 ? "It is" : "They are") + " outside the saved estimate.");
+    if (outingCounts(row)?.starts.length) {
+      const long = activityReview.patterns.filter(p => p.sightings.every(Boolean) && p.prolonged).length;
+      if (long) reasons.push("For " + long + (long === 1 ? " outing" : " outings") +
+        ", person detections at one or both ends spanned over two minutes. " +
+        "The bathroom estimate requires shorter groups at both ends.");
     }
     if (excluded) reasons.push(number(excluded) + " excluded for person detections in " + bathroom.other);
     if (unresolved) reasons.push(number(unresolved) + " unresolved");
@@ -849,8 +931,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       const warning = typeof row.interruptions === "string" && row.interruptions;
       const timing = startSpacing(row);
       const legend = [warning ? "Interrupted checks" : checks[row.coverage]];
-      if (recorded && passageCount(row)) legend.push(passageCount(row));
-      if (recorded && row.possible) legend.push(number(row.possible) + " possible " + (row.possible === 1 ? "trip" : "trips"));
+      if (recorded && passageCount(row)) {
+        legend.push(passageCount(row));
+        if (row.outings.partial) legend.push(number(row.outings.partial) + " partial");
+      }
+      if (recorded && row.possible) {
+        legend.push(number(row.possible) + " possible bathroom " + (row.possible === 1 ? "trip" : "trips"));
+      } else if (recorded && row.saved) legend.push("Bathroom estimate unknown");
       if (recorded && row.review) legend.push(number(row.review) + (row.review === 1 ? " passage" : " passages") + " to review");
       if (recorded && row.bins) {
         const strip = node("span", "", "week-strip");
@@ -901,7 +988,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           metrics.lastElementChild.append(split);
         }
         metric("Longest gap in motion records", row.gap ? [row.gap, row.gapRange].filter(Boolean).join(" · ") : "Unknown");
-        metric("Possible bathroom trips", row.possible ? number(row.possible) : "Unknown");
+        metric("Bathroom trips · 10 PM to 7 AM", row.possible ? number(row.possible) : "Unknown");
         if (row.review) metric("Other passages to review", number(row.review));
       }
       metric("First motion from 7 AM", row.morning || (row.morningPending ? "Pending" : "Unknown"));

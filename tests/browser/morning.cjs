@@ -605,7 +605,31 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await page.locator(".brief-prev").click();
   await page.locator(".brief-trip summary").first().click();
   assert.match(await page.locator(".brief-trip").first().innerText(), /brightened and dimmed/);
-  assert.match(await page.locator(".passage-lead").innerText(), /1 possible outing/);
+  const measures = page.locator(".night-measures");
+  assert.deepEqual(await measures.locator("dd").allTextContents(), ["1", "1", "Unknown"]);
+  assert.match(await measures.innerText(), /Movement periods.*Possible outings.*Bathroom trips/s);
+  assert.match(await page.locator(".passage-lead").innerText(), /1 other pattern.*outside the count/s);
+  assert.match(await page.locator(".week-night.current .week-status").innerText(),
+    /1 possible outing.*1 partial.*Bathroom estimate unknown/);
+  assert.doesNotMatch(await page.locator(".brief-story").innerText(), /pair of short bursts/);
+  assert.match(await page.locator("#morning-text").textContent(), /pair of short bursts/);
+  assert(await page.evaluate(({date, context}) => {
+    const saved = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
+    const activity = context.passageActivity;
+    return [undefined, null, [{key: "passage0"}], [...activity.patterns].reverse().slice(1)].every(patterns => {
+      const f = morningBriefing({...saved, week: context.week, passageActivity: {...activity, patterns}});
+      return f.querySelectorAll(".night-measures dd").length === 3 &&
+        f.querySelectorAll(".night-measures dd")[1].textContent === "Unknown" &&
+        f.querySelector(".brief-trip-summary").textContent.includes("1 passage to review");
+    });
+  }, {date: narrative, context: supplement}));
+  await page.locator(".review-jump").click();
+  assert(await page.locator(".passage-evidence").evaluate(el => el === document.activeElement));
+  const possibleOuting = page.locator(".passage-evidence-row").nth(1);
+  await possibleOuting.locator("summary").click();
+  assert.match(await possibleOuting.innerText(), /Possible outing.*both bursts.*during the pause/s);
+  assert.equal(await possibleOuting.locator(".review-photos").count(), 1);
+  await possibleOuting.locator("summary").click();
   assert.equal(photoReads.length, 0);
   const dialog = page.locator(".review-gallery");
   await page.locator(".brief-trip .review-photos").first().click();
@@ -708,6 +732,9 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   for (const width of [320, 390, 1200]) {
     await page.setViewportSize({width, height: 844});
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.AG_QA_DIR) {
+      await page.locator(".passage-lead").screenshot({path: path.join(process.env.AG_QA_DIR, "counts-" + width + ".png")});
+    }
     if (process.env.AG_QA_DIR && width === 390) {
       await page.locator(".brief-chart").screenshot({path: path.join(process.env.AG_QA_DIR, "chart.png")});
       await page.locator(".brief-story").screenshot({path: path.join(process.env.AG_QA_DIR, "story.png")});

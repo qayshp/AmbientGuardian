@@ -1,4 +1,5 @@
 """On-demand comparison for a verified morning. No extra persistence or images."""
+from bisect import bisect_right
 from collections import Counter
 import re
 import sqlite3
@@ -59,7 +60,7 @@ def _night(row, report, start, end, zone):
     groups = timing["groups"]
     if not groups:
         row["note"] = "Only other signals were recorded. Movement is unknown."
-        return
+        return []
     midnight = start + 120 * MINUTE
     starts = timing["starts"]
     row["periods"] = len(starts)
@@ -77,6 +78,7 @@ def _night(row, report, start, end, zone):
     if len(groups) >= 2:
         gap, a, b = timing["longest"]
         row.update(gap=_duration(gap), gapRange=f"{clock(a)} – {clock(b)}")
+    return starts
 
 
 def _describe(rows):
@@ -146,7 +148,7 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
             if copy and not matches_records(copy, original):
                 row["note"] = "Retained records differ from the saved night. Open its original briefing."
                 continue
-            _night(row, report, start, end, zone)
+            starts = _night(row, report, start, end, zone)
             checks = saved_checks(copy, start, end, zone)
             if checks:
                 detail = interruptions(checks, _clock(start, end, zone))
@@ -191,14 +193,24 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                     checks["rooms"] == [dict(label=r["label"]) for r in route[1]["rooms"]]):
                 keys = route[0]
                 clock = _clock(start, end, zone)
-                groups = outings.periods(night, keys[1], start + 120*MINUTE, end, checks)
+                midnight = start + 120*MINUTE
+                groups = outings.periods(night, keys[1], midnight, end, checks)
+                pairs = outings.matched_pairs(night, keys[1], midnight, end, checks, groups)
+                outings_at = [p.start for _, p in pairs if all(p.sightings)]
+                # The two motion bursts are <12 min apart, hence in one
+                # 15-minute movement period. Multiple outings can share it.
+                periods = [bisect_right(starts, t) for t in outings_at]
+                row["outings"] = dict(starts=[clock(t) for t in outings_at],
+                                      partial=len(pairs)-len(outings_at),
+                                      shared=len(periods) != len(set(periods)),
+                                      continued=0 in periods)
                 row["passage"] = dict(count=len(groups), pairs=[clock(g.start) for g in groups if g.pair])
                 if not offset:
                     decisions = ([(x["start"], x["end"], x["status"]) for x in story["trips"]] if story else
                                  re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ([^|\n]+) \| ", copy, re.M))
                     trips = [(a, b) for a, b, _ in decisions]
                     detail, stills = outings.review(night, groups, keys, checks, clock,
-                                                     available=available, trips=trips)
+                                                     available=available, trips=trips, pairs=pairs)
                     result["passageActivity"] = detail
                     result["outingTargets"] = outing_reviews.targets(night, keys, detail, decisions)
                     if stills:
