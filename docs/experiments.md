@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Local camera Stop
+
+At `f75bc1a` three new JVM cases failed. Withholding the Stop service message after the screen tap allowed a late first frame to publish or left an existing marker active. Restoring the old preference alone after a handled Stop requested capture on the next foreground launch. This reproduces failure modes in simulation. It does not identify the cause of the earlier Portal outage.
+
+At [`cc860f7`](https://github.com/qayshp/AmbientGuardian/commit/cc860f73b69f5421463e22297c61f323cd67d325) the [local Stop and two-part marker](camera-recovery.md#stop-from-the-clock) passed all 54 Clock and 10 Node tests on Windows with JDK 17, SDK 35. Cases include a queued Start delivered after Stop, stale and duplicate requests, preference errors and unavailable private storage. Both debug APKs and the clock instrumentation APK built. Debug lint reported zero errors and 16 Clock and 8 Node warnings. Reproduce from `android/` with the [wrapper](../CONTRIBUTING.md#android-without-a-device) and tasks `:clock:testDebugUnitTest :node:testDebugUnitTest :clock:assembleDebug :node:assembleDebug :clock:assembleDebugAndroidTest :clock:lintDebug :node:lintDebug`.
+
+The [camera-free Android workflow](https://github.com/qayshp/AmbientGuardian/actions/runs/52512187897) exercises the updated three-process probe. No physical app changed. Keep [display recovery](clock-return.md) separate. A real alarm, delivered Stop, opt-in, camera result and receipt at the hub each require their own evidence.
+
 ## December 29, 2026 · Stop across processes
 
 [Android run](https://github.com/qayshp/AmbientGuardian/actions/runs/52504549394) at [65ff1d8](https://github.com/qayshp/AmbientGuardian/commit/65ff1d845e60f9750f6b1f1896ec28f2c0706379) passed the [three-process check](camera-recovery.md#stop-across-processes) and all four synthetic preview rotations. The synthetic marker survived the first process change and stayed absent after a handled Stop and the second process change. An independent witness survived. No physical trial, failure injection or camera grant.
