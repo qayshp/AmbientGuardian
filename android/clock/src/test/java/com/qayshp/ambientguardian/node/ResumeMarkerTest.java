@@ -43,6 +43,49 @@ public class ResumeMarkerTest {
                 });
     }
 
+    private static final class InterruptedWrite extends Error {}
+
+    // Unlike the emulator control, both choices are on here. A missing proof
+    // must be enough to prevent recovery even with a valid installation stamp.
+    @Test public void interruptionDuringArmLeavesNoUsablePreviousProof() {
+        arm();
+        Context cut = new ContextWrapper(app) {
+            int requests;
+            @Override public File getNoBackupFilesDir() {
+                if (++requests == 2) throw new InterruptedWrite();
+                return super.getNoBackupFilesDir();
+            }
+        };
+        try {
+            ResumeMarker.arm(cut, prefs.edit().putBoolean("witness", true), stamp);
+            fail("Expected interruption before proof creation");
+        } catch (InterruptedWrite expected) {
+            assertTrue(prefs.getBoolean("witness", false));
+            assertEquals(stamp, prefs.getLong("live", -1));
+            assertFalse(proof.exists());
+            assertFalse(ResumeMarker.consume(app));
+            assertFalse(prefs.contains("live"));
+        }
+    }
+
+    @Test public void interruptionDuringStopLeavesOnlyAnIneligiblePreference() {
+        arm();
+        Context cut = new ContextWrapper(app) {
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                throw new InterruptedWrite();
+            }
+        };
+        try {
+            ResumeMarker.clear(cut, null);
+            fail("Expected interruption before preference removal");
+        } catch (InterruptedWrite expected) {
+            assertEquals(stamp, prefs.getLong("live", -1));
+            assertFalse(proof.exists());
+            assertFalse(ResumeMarker.consume(app));
+            assertFalse(prefs.contains("live"));
+        }
+    }
+
     @Test public void failedArmCannotKeepAnEarlierPermit() {
         for (boolean error : new boolean[] {false, true}) {
             arm();

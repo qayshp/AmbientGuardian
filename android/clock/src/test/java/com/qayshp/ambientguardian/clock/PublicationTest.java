@@ -182,6 +182,22 @@ public class PublicationTest {
         }
     }
 
+    @Test public void withdrawnNotificationDoesNotStopTheCameraButClockStopStillCan() throws Exception {
+        assertTrue(publish(0, 0));
+        armed();
+        Notification n = ReflectionHelpers.callInstanceMethod(service, "notification");
+        android.app.PendingIntent action = n.actions[0].actionIntent;
+        action.cancel();
+        try {
+            action.send();
+            fail("Cancelled Stop was sent");
+        } catch (android.app.PendingIntent.CanceledException expected) {
+            assertNull(shadowOf(app).getNextStartedService());
+            armed();
+        }
+        stopUsingClock();
+    }
+
     @Test public void notificationStopBeatsLateFirstFrame() throws Exception {
         notificationStop();
     }
