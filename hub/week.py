@@ -178,7 +178,12 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                     if story and not offset:
                         result["story"] = story
             _decisions(row, copy, story)
-            if checks and route and checks["rooms"] == [dict(label=r["label"]) for r in route[1]["rooms"]]:
+            # Preserve the saved room attribution. Matching hourly totals
+            # alone cannot justify attaching new route details or photos.
+            table = "\nRooms with records\n"
+            if (checks and route and table in copy and
+                    original.partition(table)[2] == copy.partition(table)[2] and
+                    checks["rooms"] == [dict(label=r["label"]) for r in route[1]["rooms"]]):
                 keys = route[0]
                 clock = _clock(start, end, zone)
                 groups = outings.periods(night, keys[1], start + 120*MINUTE, end, checks)

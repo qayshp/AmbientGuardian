@@ -54,7 +54,10 @@ def _pair(bursts):
     events = [e for b in core for _, e in b]
     if len({e["source_id"] for e in events}) != 1:
         return None
-    if not any(e["type"] == PERSON for e in events) or not any(e["type"] in MOTION for e in events):
+    # Two unrelated singletons (one motion, one detection) are weak support.
+    # At least one crossing needs both signals together.
+    if not any(any(e["type"] == PERSON for _, e in b) and
+               any(e["type"] in MOTION for _, e in b) for b in core):
         return None
     return tuple(core)
 
@@ -101,16 +104,17 @@ def account(groups, room, clock):
 
     def describe(part):
         a, b = clock(part[0][0]), clock(part[-1][1])
-        if len(part) == 1:
-            return f"one pair of activity bursts from {a} to {b}"
-        return f"{len(part)} pairs of activity bursts between {a} and {b}"
+        count = "one pair" if len(part) == 1 else f"{len(part)} pairs"
+        return f"{count} of short bursts from {a} to {b}"
 
     # Split the sentence only. Never pick a different threshold per night.
     gap, i = max(((right[0]-left[1], i) for i, (left, right) in enumerate(pairwise(pairs), 1)),
                  default=(0, 0))
     detail = describe(pairs)
     if gap >= 60*MINUTE:
-        detail = describe(pairs[:i]) + " and " + describe(pairs[i:])
+        more = len(pairs) - i
+        detail = (describe(pairs[:i]) + f", then {more} more "
+                  f"from {clock(pairs[i][0])} to {clock(pairs[-1][1])}")
     return f"After midnight, {room} recorded {detail}."
 
 

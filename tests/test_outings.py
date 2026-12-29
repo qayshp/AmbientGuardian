@@ -1,13 +1,14 @@
 """Synthetic route windows only. No cameras, live files or subscriptions."""
 from datetime import date, timezone
 import unittest
+from unittest.mock import patch
 
 from hub.history import iso
 from hub.morning import window
 from hub.night_checks import NEW_SESSION, Point
-from hub.outings import periods, review
+from hub.outings import account, periods, review
 from hub.passage import MINUTE, PERSON
-from hub.story import build
+from hub.story import _clock, build
 
 START, END = window(date(2032, 2, 6), timezone.utc)
 MID = START + 120 * MINUTE
@@ -29,6 +30,18 @@ def group(rows, gaps=()):
 
 
 class OutingsTests(unittest.TestCase):
+    def test_short_gaps_split_returns_and_long_gaps_merge_adjacent_outings(self):
+        # Two nine-minute returns separated by 13 minutes of quiet.
+        rows = sum((burst(m*60) for m in (3, 12, 25, 34)), [])
+        def pairs(minutes):
+            with patch("hub.outings.SEPARATE", minutes*MINUTE):
+                return sum(bool(g.pair) for g in group(rows))
+        self.assertEqual([pairs(t) for t in (8, 10, 12, 15, 20)], [0, 2, 2, 0, 0])
+        rows += burst(99*60) + burst(104*60)
+        self.assertEqual(account(group(rows), "Hall", _clock(START, END, timezone.utc)),
+                         "After midnight, Hall recorded 2 pairs of short bursts from 12:03 AM to 12:34 AM, "
+                         "then 1 more from 1:39 AM to 1:44 AM.")
+
     def test_direct_review_includes_conflicting_sighting_and_rapid_reversals(self):
         rows = burst(120) + burst(540) + [event(240, PERSON, "other"), event(1500, MOVE, "other")]
         for sec in (600, 702, 980):
@@ -64,6 +77,8 @@ class OutingsTests(unittest.TestCase):
             self.assertFalse(group(rows+extra)[0].pair)
         self.assertFalse(group([event(0), event(180)])[0].pair)
         self.assertFalse(group([event(0, PERSON), event(180, PERSON)])[0].pair)
+        self.assertFalse(group([event(0), event(180, PERSON)])[0].pair)
+        self.assertFalse(group([event(0, PERSON), event(180)])[0].pair)
         single = group(burst(0)+[event(121)])[0]
         self.assertTrue(single.pair)
         self.assertIsNone(single.sightings())
@@ -91,6 +106,18 @@ class OutingsTests(unittest.TestCase):
         self.assertEqual(status(samples, [event(360, PERSON, "home")]), ["Unresolved"])
         self.assertEqual(status(samples, [event(115, MOVE, "other")]), ["Review"])
         self.assertEqual(status(samples, [event(330)]), [])
+        # A single usable interior minute is sufficient. Sparse, interrupted
+        # or positive checks cannot turn a quiet event list into a return.
+        def measured(interior):
+            hall = [Point(p.slot, (p.slot-MID)//1000 in interior, True) for p in samples["hall"]]
+            return status(dict(samples, hall=hall))
+        enough = set(range(240, 300, 4))
+        self.assertEqual(measured(enough), ["Possible"])
+        self.assertEqual(measured(enough - {256}), ["Review"])
+        self.assertEqual(measured(set(range(240, 270, 2))), ["Review"])
+        clash = samples["hall"].copy()
+        clash[150] = Point(MID+300000, True, True, MID+300000)
+        self.assertEqual(status(dict(samples, hall=clash)), ["Unresolved"])
         for key in ("hall", "other"):
             dark = [Point(p.slot, False, True) for p in samples[key]]
             self.assertEqual(status(dict(samples, **{key: dark})), ["Review"])

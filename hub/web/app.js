@@ -619,7 +619,7 @@ el("night-form").addEventListener("input", clearNight);
 el("night-date").addEventListener("focus", event => { event.target.max = localDate(new Date()); });
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
-let morningRequest = 0, linkedMorning = null, closeGallery = null;
+let morningRequest = 0, linkedMorning = null, closeGallery = null, photoRevision = 0;
 
 // Fetch only the requested photo, through the same grant as the timeline.
 // Closing, backgrounding or stepping through the gallery invalidates late replies.
@@ -787,7 +787,7 @@ async function readMorning(copy, date) {
   return saved;
 }
 async function openMorning(preview) {
-  const id = session, date = el("morning-date").value;
+  const id = session, date = el("morning-date").value, photoGrant = photoRevision;
   if (!latest?.morning_reports?.mornings.includes(date)) return;
   // Downloading the original leaves the visible briefing and its edit session intact.
   const version = preview ? ++morningRequest : morningRequest;
@@ -826,8 +826,9 @@ async function openMorning(preview) {
       }
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
-        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null,
-          photos => openGallery(photos, current)));
+        const review = photoGrant === photoRevision ?
+          photos => openGallery(photos, () => photoGrant === photoRevision && current()) : null;
+        if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null, review));
       } catch {
         brief.replaceChildren();
       }
@@ -994,17 +995,22 @@ async function poll(id) {
     const settingsChanged = previous && data.settings_version !== previous.settings_version;
     const roomsMerged = settingsChanged && JSON.stringify(previous.room_aliases || {}) !== JSON.stringify(data.room_aliases || {});
     const archiveRecovered = previous?.history?.status === "degraded" && data.history?.status === "ok";
-    const accessChanged = settingsChanged && data.sources.some((source, index) => {
-      const prior = previous.sources[index];
-      return source.id !== prior?.id || source.enabled !== prior.enabled || source.event_images !== prior.event_images;
-    });
+    // The viewer can withdraw photo access independently of the hub settings.
+    const accessChanged = previous && (data.sources.length !== previous.sources.length ||
+      data.sources.some((source, index) => {
+        const prior = previous.sources[index];
+        return source.id !== prior?.id || source.enabled !== prior.enabled || source.event_images !== prior.event_images;
+      }));
     latest = data; received = started; disconnected = false;
     liveSignature = JSON.stringify(data.events || []);
     if (roomsMerged) clearPage();
     if (accessChanged || archiveRecovered) pageAnchor = null;
-    if (tailnetViewer && accessChanged) {
+    if (accessChanged) {
+      ++photoRevision;
+      closeGallery?.();
+      el("morning-briefing").querySelectorAll(".review-photos").forEach(button => button.remove());
       closePreview();
-      clearPage();
+      if (tailnetViewer) clearPage();
     }
     if (settingsChanged || archiveRecovered) {
       if (!el("overnight").hidden) loadNight();

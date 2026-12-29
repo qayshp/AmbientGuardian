@@ -299,7 +299,7 @@ async function checkNotices(page, base) {
 async function checkReadOnly(browser, base, token, ending, digest, earlier, measured, narrative) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
-  let denied = false, unexpected = 0, withhold = false, expired = false;
+  let denied = false, unexpected = 0, withhold = false, expired = false, photoAccess = true;
   const photoReads = [];
   const reads = [];
   await page.route("**/*", async route => {
@@ -326,10 +326,11 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
       if (request.url().endsWith("/context")) paired["X-Guardian-Still-Index"] = "1";
       if (request.url().startsWith(base + "api/mornings/")) reads.push(request.url().slice(base.length));
       if (request.url().startsWith(base + "api/overnight?")) unexpected++;
-      if (withhold && request.url() === base + "api/state") {
+      if ((withhold || !photoAccess) && request.url() === base + "api/state") {
         const response = await route.fetch({headers: paired});
         const json = await response.json();
-        json.morning_reports.mornings = json.morning_reports.mornings.filter(date => date !== earlier);
+        if (withhold) json.morning_reports.mornings = json.morning_reports.mornings.filter(date => date !== earlier);
+        if (!photoAccess) json.sources.forEach(source => { source.event_images = false; });
         return route.fulfill({response, json});
       }
       return route.continue({headers: paired});
@@ -443,6 +444,15 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
     }
   }
   console.log("PASS automatic story, timeline navigation, review evidence, post-cutoff update and width checks");
+  // A change at the viewer alone does not increment the hub settings version.
+  await evidence.locator("button").click();
+  await dialog.locator("img").waitFor();
+  photoAccess = false;
+  await dialog.waitFor({state: "detached"});
+  assert.equal(await page.locator(".review-photos").count(), 0);
+  assert(await page.locator(".passage-lead").isVisible());
+  photoAccess = true;
+  console.log("PASS withdrawing only photo access drops an open image and keeps the briefing");
   await checkWeek(page, base, narrative, supplement);
   await page.goto(base + "#morning=" + ending);
   await page.locator("#morning-copy").waitFor();

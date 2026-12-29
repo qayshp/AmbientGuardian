@@ -359,8 +359,15 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
       const split = node("p", "", "passage-split");
       morningSplit(row, split);
       lead.append(node("span", activityReview.room + " · Midnight to 7 AM"),
-        node("strong", passageCount(row)), split,
-        note("Based on passage activity. Wake-ups and destinations are uncertain."));
+        node("strong", passageCount(row)), split);
+      const paired = activityReview.items.filter(x => x.paired);
+      const supported = paired.filter(x => x.supported).length;
+      if (paired.length && supported < paired.length) {
+        lead.append(note(supported ? supported + " of " + paired.length +
+          " pairs had both motion and a person detection each time." :
+          "Only one side of each pair had both motion and a person detection."));
+      }
+      lead.append(note("Wake-ups and destinations are uncertain."));
       const jump = node("button", "Review passage & room evidence", "review-jump");
       jump.type = "button";
       jump.onclick = () => {
@@ -401,7 +408,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
       !night.trips.some(t => t.start === x.edges[0] && t.end === x.edges[1])).length;
     if (additional) {
       reasons.push(additional + (additional === 1 ? " other pair has" : " other pairs have") +
-        " motion and a person detection at both ends. These are outside the saved estimate.");
+        " motion and a person detection at both ends. " +
+        (additional === 1 ? "It is" : "They are") + " outside the saved estimate.");
     }
     if (excluded) reasons.push(number(excluded) + " excluded for person detections in " + bathroom.other);
     if (unresolved) reasons.push(number(unresolved) + " unresolved");
