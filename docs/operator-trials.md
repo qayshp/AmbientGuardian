@@ -12,6 +12,8 @@ Use **pass**, **fail**, **blocked** or **unrun** per step. State whether evidenc
 
 [OPS-1 #39](https://github.com/qayshp/AmbientGuardian/issues/39) · [Rollout gates](deployment-proposal.md#updates-after-a-merge) · [Local rehearsal](dashboard-supervision.md#camera-free-rehearsal)
 
+If a phone viewer is installed, first run the [viewer rollback rehearsal](../experiments/update-recovery.md#viewer-reminder-across-rollback). Keep the tested pair separate from service configuration. A reminder with unknown delivery must retain its claim through recovery.
+
 **One approved maintenance window.** The [window controller](../tools/maintenance_window.py) and [replacement helper](../tools/maintenance_files.py) can be tested offline with Python 3.12 from the repository root.
 
 ```sh
