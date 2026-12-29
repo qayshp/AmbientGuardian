@@ -174,6 +174,20 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .passage-evidence summary, .review-gallery { font-variant-numeric: tabular-nums; }
 .review-photos, .review-jump { margin-top: .7rem; line-height: 1.3; padding: .6rem .8rem; max-width: 100%; overflow-wrap: anywhere; }
 .review-jump { width: 100%; font-size: .96rem; }
+.direction-check { margin-top: .9rem; padding: .85rem; border: 1px solid #b2d4c8; border-radius: .55rem;
+  background: white; color: #143d37; overflow-wrap: anywhere; }
+.direction-check label { color: #254d47; font-size: .94rem; font-weight: 550; }
+.direction-check select { font-weight: 650; }
+.direction-check button { line-height: 1.3; width: 100%; max-width: 100%; min-height: 44px; }
+.direction-check .direction-run { margin-top: .55rem; }
+.direction-check .direction-clear { margin-top: .75rem; color: var(--teal); background: #e7f4f0; font-size: .9rem; }
+.direction-progress:not(:empty) { color: #10483c; font-size: 1.13rem; font-weight: 700; margin: .45rem 0 .6rem; }
+.direction-progress:empty { display: none; }
+.direction-output .direction-split { font-weight: 700; }
+.direction-output .direction-warning { color: #744207; background: #fff5e2; border-radius: .4rem; padding: .6rem; }
+.direction-output .direction-row { border-top: 1px solid #d3e5de; margin-top: .45rem; padding-top: .35rem; }
+.direction-row .review-photos { font-size: .95rem; }
+@media (max-width: 360px) { .direction-check { padding: .62rem; } }
 .review-gallery { color: #173a32; width: min(46rem, 96vw); max-height: 94dvh; padding: 1rem;
   border: 0; border-radius: .85rem; overflow-wrap: anywhere; }
 .review-gallery::backdrop { background: rgb(8 29 26 / 78%); }

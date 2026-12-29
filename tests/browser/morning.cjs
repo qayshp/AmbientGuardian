@@ -494,6 +494,8 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   let denied = false, unexpected = 0, withhold = false, expired = false, photoAccess = true;
   const photoReads = [];
   let replayRequests = 0, delayed;
+  let directionRequests = 0, busyRetries = 0, holdDirection = false, releaseDirection, revokeDirection = false;
+  const directionCache = new Map();
   const reads = [];
   await page.route("**/*", async route => {
     const request = route.request();
@@ -510,6 +512,35 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
       return route.abort();
     }
     if (api && denied) return route.fulfill({status: 403, body: ""});
+    if (request.url().includes("/direction/")) {
+      directionRequests++;
+      if (holdDirection) {
+        holdDirection = false;
+        await new Promise(resolve => { releaseDirection = resolve; });
+      }
+      if (revokeDirection) return route.fulfill({status: 404, body: ""});
+      const [side, key] = request.url().split("/").slice(-2);
+      if (!directionCache.has(key)) {
+        const response = await route.fetch({headers: {...headers, authorization: "Bearer " + token,
+          "X-Guardian-Still-Index": "1"}});
+        const reply = await response.json();
+        assert.equal(response.status(), 200);
+        if (reply.status === "busy") {
+          busyRetries++;
+          return route.fulfill({json: reply});
+        }
+        assert.equal(reply.status, "ok");
+        assert.equal(reply.token, key);
+        assert.equal(reply.side, side);
+        assert(reply.photos.length >= 4 && reply.photos.length <= 16);
+        directionCache.set(key, reply);
+      }
+      // The real read path above uses public fixtures. Supply invented
+      // crossings for the presentation tests, independent of their contents.
+      const r = directionCache.get(key);
+      return route.fulfill({json: {...r, side, outcome: r.index ? "both" : "limited",
+        first: r.index ? side : "unclear", last: r.index ? (side === "left" ? "right" : "left") : "unclear"}});
+    }
     if (request.url().endsWith("/review")) {
       const which = ++replayRequests;
       if (which === 2) await new Promise(resolve => { delayed = resolve; });
@@ -632,6 +663,63 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await possibleOuting.locator("summary").click();
   assert.equal(photoReads.length, 0);
   const dialog = page.locator(".review-gallery");
+  const direction = page.locator(".direction-check");
+  const runDirection = direction.locator(".direction-run");
+  const clearDirection = direction.locator(".direction-clear");
+  assert.equal(directionRequests, 0);
+  assert.equal(supplement.directionChecks?.length, 2);
+  assert.equal(await direction.locator("select").inputValue(), "left");
+  const originalText = await page.locator("#morning-text").textContent();
+  await runDirection.click();
+  await direction.getByText("2 possible bathroom approaches").waitFor({timeout: 18000});
+  assert.equal(directionRequests - busyRetries, 2);
+  assert.equal(photoReads.length, 0);
+  assert.match(await direction.innerText(), /1 clearer.*1 with limited evidence/);
+  assert.match(await direction.innerText(), /visible for 1 of 2/);
+  // The intervening person notice is in the passage itself.
+  assert.doesNotMatch(await direction.innerText(), /another room reporting/);
+  const secondRow = direction.locator(".direction-row").last();
+  await secondRow.locator("summary").click();
+  assert.match(await secondRow.innerText(), /passage also registered a person/);
+  await secondRow.locator("summary").click();
+  const directionRow = direction.locator(".direction-row").first();
+  await directionRow.locator("summary").click();
+  assert.match(await directionRow.innerText(), /Only one burst/);
+  for (const width of [320, 390, 1200]) {
+    await page.setViewportSize({width, height: 850});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    if (process.env.AG_QA_DIR) await direction.screenshot({
+      path: path.join(process.env.AG_QA_DIR, "direction-" + width + ".png")});
+  }
+  await page.setViewportSize({width: 390, height: 844});
+  await directionRow.locator("button").last().click();
+  await dialog.locator("img").waitFor();
+  assert.match(await dialog.innerText(), /Main passage/);
+  await dialog.getByText("Close").click();
+  assert.equal(photoReads.length, 1);
+  photoReads.length = 0;
+  await direction.locator("select").selectOption("right");
+  assert.equal(await direction.locator(".direction-row").count(), 0);
+  await runDirection.click();
+  await direction.getByText("2 possible bathroom approaches").waitFor();
+  await clearDirection.click();
+  assert.equal(await direction.locator(".direction-row").count(), 0);
+  holdDirection = true;
+  const pending = page.waitForRequest(r => r.url().includes("/direction/"));
+  await runDirection.click();
+  await pending;
+  await clearDirection.click();
+  const response = page.waitForResponse(r => r.url().includes("/direction/"));
+  releaseDirection();
+  await response;
+  assert.equal(directionRequests - busyRetries, 5);
+  assert.equal(await direction.locator(".direction-row").count(), 0);
+  revokeDirection = true;
+  await runDirection.click();
+  await direction.getByText(/permissions changed/).waitFor();
+  assert.equal(await direction.locator(".direction-row").count(), 0);
+  assert.equal(await page.locator("#morning-text").textContent(), originalText);
+  console.log("PASS opt-in directional replay, mixed support, evidence, mirrored side, stop and revocation");
   await page.locator(".brief-trip .review-photos").first().click();
   await dialog.locator("img").waitFor();
   assert.equal(photoReads.length, 1);
@@ -748,6 +836,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   photoAccess = false;
   await dialog.waitFor({state: "detached"});
   assert.equal(await page.locator(".review-photos").count(), 0);
+  assert.equal(await page.locator(".direction-check").count(), 0);
   assert(await page.locator(".passage-lead").isVisible());
   photoAccess = true;
   console.log("PASS withdrawing only photo access drops an open image and keeps the briefing");

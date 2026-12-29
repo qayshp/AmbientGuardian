@@ -301,7 +301,7 @@ class Dashboard:
             report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
 
-    def morning_context(self, key, change=None, *, include_stills=True, outing=None):
+    def morning_context(self, key, change=None, *, include_stills=True, outing=None, direction_token=None):
         """Bind the comparison and any correction to a verified, unexpired download."""
         if change is not None:
             validate_correction(change)
@@ -337,8 +337,14 @@ class Dashboard:
             return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
 
         photos = include_stills and change is None and outing is None
+        plans = [] if photos else None
         result = comparison(date.fromisoformat(key), read, saved, layout,
-                            available=self.state.available_images if photos else None)
+                            available=self.state.available_images if photos else None,
+                            plans=plans, selected_only=direction_token is not None)
+        if direction_token is not None:
+            return next((p for p in plans or () if p.token == direction_token), None)
+        if plans:
+            result["directionChecks"] = [p.offer() for p in plans]
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
         self.reports.corrections(result, int(time.time() * 1000), change)
         self.reports.outings(result, int(time.time() * 1000), outing)
@@ -728,6 +734,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.json_reply(200, state)
         elif match := re.fullmatch(r"/api/nightly-numbers(?:/([0-9]{4}-[0-9]{2}-[0-9]{2}))?", self.path):
             self.number_reply(match[1])
+        elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})"
+                                   r"/direction/(left|right)/([0-9a-f]{32})", self.path):
+            if self.bearer and self.headers.get_all("X-Guardian-Still-Index", []) != ["1"]:
+                self.json_reply(403, {"error": "Image grant required."})
+                return
+            dashboard = self.server.dashboard
+            try:
+                result = self.server.stills.directions(
+                    lambda: dashboard.morning_context(match[1], direction_token=match[3]),
+                    dashboard.state.event_image, match[2])
+            except (ValueError, WindowTooLarge, sqlite3.Error, OSError):
+                result = None
+            if not self.allowed(True):
+                return
+            if result is None:
+                self.json_reply(404, {"error": "Evidence unavailable."})
+            else:
+                self.json_reply(200, result)
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
             try:
                 # An older gateway cannot confirm the peer's image grant.

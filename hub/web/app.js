@@ -765,6 +765,7 @@ el("night-date").addEventListener("focus", event => { event.target.max = localDa
 el("night-form").addEventListener("submit", event => { event.preventDefault(); loadNight(); });
 
 let morningRequest = 0, linkedMorning = null, closeGallery = null, photoRevision = 0;
+let clearDirections = null;
 
 // Fetch only the requested photo, through the same grant as the timeline.
 // Closing, backgrounding or stepping through the gallery invalidates late replies.
@@ -865,6 +866,7 @@ function openGallery(photos, current, initial = 0) {
 }
 
 function closeMorning() {
+  clearDirections?.(); clearDirections = null;
   closeGallery?.();
   numbersView?.closeReport();
   ++morningRequest;
@@ -951,6 +953,7 @@ async function readMorning(copy, date) {
       if (saved.week && extra.passageActivity) {
         saved.passageActivity = extra.passageActivity;
         saved.stills = extra.stills;
+        saved.directionChecks = extra.directionChecks;
       }
     }
   } catch (error) {
@@ -1012,8 +1015,19 @@ async function openMorning(preview) {
       try {
         const review = photoGrant === photoRevision ?
           (photos, initial) => openGallery(photos, () => photoGrant === photoRevision && current(), initial) : null;
+        clearDirections?.(); clearDirections = null;
+        const direction = review && latest?.still_review ? {
+          active: () => current() && !document.hidden && photoGrant === photoRevision,
+          now: hubNow,
+          onClear(fn) { clearDirections = fn; },
+          async check(side, token) {
+            if (!this.active()) throw new Error();
+            const path = "/api/mornings/" + date + "/direction/" + side + "/" + token;
+            return request(path);
+          }
+        } : null;
         if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null,
-          review, editOutings && saved.digest ? saveOuting : null));
+          review, editOutings && saved.digest ? saveOuting : null, direction));
       } catch {
         brief.replaceChildren();
       }
@@ -1201,7 +1215,7 @@ async function request(path, method = "GET", body, asBlob = false, pairingKey) {
   if (tailnetViewer && (pairingKey || (!correction && !outing && !numbers && (method !== "GET" || body)))) throw new Error("Read-only viewer");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(),
-    correction || outing || numbers || path.startsWith("/api/overnight?") || path.endsWith("/review") ? 12000 : tailnetViewer ? 5500 : 2200);
+    correction || outing || numbers || path.startsWith("/api/overnight?") || path.endsWith("/review") || path.includes("/direction/") ? 12000 : tailnetViewer ? 5500 : 2200);
   try {
     const headers = tailnetViewer ? {"X-Guardian-Viewer": "1"} : {"X-Guardian-Browser": binding};
     if (pairingKey) headers.Authorization = "Bearer " + pairingKey;
@@ -1260,6 +1274,8 @@ async function poll(id, attempt = 0) {
     if (accessChanged || archiveRecovered) pageAnchor = null;
     if (accessChanged) {
       ++photoRevision;
+      clearDirections?.(); clearDirections = null;
+      el("morning-briefing").querySelectorAll(".direction-check").forEach(panel => panel.remove());
       closeGallery?.();
       el("morning-briefing").querySelectorAll(".review-photos").forEach(button => button.remove());
       closePreview();
@@ -1473,7 +1489,7 @@ window.addEventListener("pagehide", reset);
 window.addEventListener("pageshow", restoreSession);
 window.addEventListener("online", () => { if (pendingLock || !latest) restoreSession(); });
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) closeGallery?.();
+  if (document.hidden) { clearDirections?.(); closeGallery?.(); }
   if (tailnetViewer) {
     if (document.hidden) reset();
     else restoreSession();

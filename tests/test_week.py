@@ -301,11 +301,23 @@ class WeekTests(unittest.TestCase):
         saved = render(snapshot, a, b, timezone.utc)
         self.copies[str(self.day)] = saved
 
-        def read(allowed=None):
+        def read(allowed=None, plans=None):
             return comparison(self.day, lambda start, _: self.reports[start+EVENING], self.copies.get,
-                              lambda *_: (tuple(rooms), checks), zone=timezone.utc, available=allowed)
+                              lambda *_: (tuple(rooms), checks), zone=timezone.utc, available=allowed,
+                              plans=plans)
 
-        current = read(lambda ids: ids)
+        plans, revoked, repeat = [], [], []
+        current = read(lambda ids: ids, plans)
+        self.assertEqual(current, read(lambda ids: ids, repeat))
+        self.assertEqual(plans, repeat)
+        self.assertTrue(plans)
+        self.assertNotIn(home, {p["id"] for plan in plans for p in plan.photos})
+        self.assertNotIn(elsewhere, {p["id"] for plan in plans for p in plan.photos})
+        self.assertEqual(read(), read(lambda ids: set(), revoked))
+        self.assertEqual(revoked, [])
+        changed = []
+        read(lambda ids: ids - {plans[0].photos[0]["id"]}, changed)
+        self.assertNotIn(plans[0].token, {p.token for p in changed})
         row = current["week"]["rows"][0]
         self.assertEqual(row["periods"], 2)
         self.assertIsNone(row["possible"])

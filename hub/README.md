@@ -121,7 +121,7 @@ Under **Overnight activity → Saved morning reports**, choose the ending mornin
 
 The standard Python installation includes NanoDet. To enable the second opinion, provision the approved [YOLOX weights](../experiments/detector_replay.py) outside Git once. From a development checkout, `python -m experiments.detector_replay --models /absolute/private/folder --prepare` downloads optional experiment files. Only the pinned `object_detection_yolox_2022nov.onnx` is needed by the host. Set `AMBIENTGUARDIAN_REVIEW_MODELS` to its absolute parent directory in the dashboard process before launch. An unavailable second model leaves NanoDet usable. The demonstration-only frozen Windows build omits interactive replay.
 
-The host runs at most one review at a time with a two-second minimum between starts. The isolated worker reads a bounded JPEG on stdin and has seven seconds for both models. NanoDet uses one OpenCV thread. Only the optional second pass in the isolated process may use two on a host with at least four logical CPUs. A completed NanoDet reply can survive an overrun. An unfinished second opinion appears as **Unavailable**. A timeout before the first complete reply, a busy worker or a missing result is inconclusive. The viewer and hub check photo access again after a slow reply. The [privacy rules](../docs/privacy.md) still apply.
+The host shares one review slot. A single-photo check reserves a two-second minimum between starts. The isolated worker reads a bounded JPEG on stdin and has seven seconds for both models. NanoDet uses one OpenCV thread. Only the optional second pass in the isolated process may use two on a host with at least four logical CPUs. A completed NanoDet reply can survive an overrun. An unfinished second opinion appears as **Unavailable**. A timeout before the first complete reply, a busy worker or a missing result is inconclusive. The viewer and hub check photo access again after a slow reply. The [privacy rules](../docs/privacy.md) still apply.
 
 On a matching measured night, **Review passage & room evidence** opens the supporting observations. Partial patterns with person detections at only one end are shown separately. If the morning start falls before 07:00, the report separates possible outings beginning before it from later ones. A caregiver correction changes that split without changing the fixed window or saved estimate. The download preserves the earlier grouping of motion and person notices together. A new pattern without a matching original pair is view-only.
 
@@ -130,6 +130,14 @@ Expand a period for motion and sighting times, detections during the pause, near
 **View photos** opens selected retained stills in time order. When an alternative room caused an exclusion and a relevant still is available, **Check [room] first** opens that room’s example. Use **Previous** for the preceding passage photo or **Next** for the return when available. The timestamp, room and event appear with each image. A selected example may show a nearby check. Some detections exist only in the original check buffer and have no event image.
 
 Only the selected photo loads. **Close** dismisses it. Buttons require access and retained examples. The timeline remains the full event list. [Access and retention](../docs/privacy.md#morning-snapshots)
+
+#### Check direction in photos
+
+On a morning with matching passage evidence, find **Check direction in photos** in the briefing. Use the side that leads to the bathroom as you see it in the saved photos. **Left** is the default. If the view has changed or either route could lead elsewhere, inspect the photos before drawing conclusions. The selected side applies only to this open report.
+
+One tap checks retained photos for up to 12 midnight-to-07:00 passage sequences. It includes partial patterns. The result shows clearer and limited **approaches** separately, how many also show a crossing back and any conflicting sightings in another room. Expand a time and compare **First photos** with **Later photos**. A crossing can still involve another person or a detector error. A missing return can mean too few photos. The original outing count, bathroom estimate, corrections, text file and nightly numbers stay intact.
+
+The button requires a compatible hub, still access and two available samples at each end of at least one sequence. **Stop checking** cancels the remaining sequences. The current short check may finish and its reply is ignored. **Clear photo results**, changing the side, hiding the page or leaving the report discards the result. If access or photos changed, reopen the report. See the [sampling rules](../docs/coverage.md#possible-outings-in-a-morning-briefing) and [privacy limits](../docs/privacy.md#on-demand-photo-review).
 
 #### Reviewing an outing
 
@@ -277,7 +285,7 @@ On an approved device, connect Tailscale and open the host's private HTTPS addre
 
    | Grant set to `true` | Additional access |
    | --- | --- |
-   | `images` | View opted-in, retained stills and request a [local detector replay](#passage-and-room-evidence). |
+   | `images` | View opted-in, retained stills and request a [local detector replay](#passage-and-room-evidence) or [passage direction check](#check-direction-in-photos). |
    | `corrections` | Save and clear [routine times](#correcting-times). |
    | `outing_reviews` | Save and clear [outing assessments](#reviewing-an-outing). |
    | `nightly_numbers` | Read [compact numerical history](#nightly-numbers-and-fixed-reference). |

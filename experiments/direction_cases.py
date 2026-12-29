@@ -2,7 +2,7 @@
 
 from collections import Counter
 
-from .direction_review import crossing, point, sample, verdict
+from hub.direction import crossing, point, sample, verdict
 
 
 def cases():
