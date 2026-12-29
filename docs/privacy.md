@@ -55,6 +55,8 @@ While enabled, the host checks at startup and periodically, expiring managed rep
 
 ## Future access and retention
 
+The [longer history proposal and rehearsal](../experiments/nightly-history.md) separate the current photo deadline from a proposed year of detail and space-dependent nightly numbers. The old writer and the report file limits need attention before conversion. This does not change the running policy.
+
 [Product goals PV-01–05 and IN-01–02](AmbientGuardian-Product-Handoff.md#7-privacy-and-incident-review) do not expand pilot permissions. Keep reporting useful without photographs. Use non-imaging sensing inside bathrooms. Treat room histories, derived estimates, caregiver notes and exports as sensitive. A future testing mode needs visible status and automatic expiry.
 
 - **Retention.** Set separate limits for observations, estimates, statistics, images, backups and exports. Decide how expiry, deletion, revocation and storage pressure affect derived data before adding incident holds. Start with manual selection of existing authorized evidence, including metadata alone. Never restore revoked material or grant image rights through synchronization.
