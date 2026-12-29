@@ -18,9 +18,11 @@ python -m unittest discover -s tests -v
 
 Expect no broken requirements and an `OK` test summary. [Host CI](.github/workflows/guardianhub.yml) uses Windows and Ubuntu, Python 3.12 and UTF-8 mode. The requirements file pins direct dependencies. Transitive versions can vary. If pip cannot find a wheel, check the interpreter version and architecture against CI before changing pins. The [NanoDet graph](hub/models/README.md) and [public images](tests/fixtures/README.md) are tracked. The core tests run locally after setup.
 
+Review the skip reasons in verbose output. For parity with the optional viewer tests and timezone data on Windows, use a **disposable test environment** and run `python -m pip install --only-binary=:all: -r hub/requirements.txt -r hub/requirements-notices.txt`, then repeat `python -m pip check` and the suite. Install Node.js for the parser checks. The [historical route integration](tests/fixtures/routes/README.md) is expected to skip on `main`. A Windows account without symbolic link privileges can skip a filesystem check. Report any other omissions. Never change permissions or install test dependencies on a running pilot for these checks.
+
 | Change | Additional check | Look for |
 | --- | --- | --- |
-| Rooms, timeline or viewer | [Isolated browser rehearsal](#isolated-dashboard) and [scenario table](docs/two-room-pilot.md#rehearse-without-cameras) | Last sighting survives ambiguity, current evidence expires, labels and older pages behave correctly. |
+| Rooms, timeline or viewer | [Browser checks](#browser-checks), [isolated dashboard](#isolated-dashboard) and [scenario table](docs/two-room-pilot.md#rehearse-without-cameras) | Last sighting survives ambiguity, current evidence expires, labels and older pages behave correctly. |
 | Detector or image processing | `python tools/compare-scenes.py --markdown` | Compare with [known errors](docs/semantic-tests.md). A person score can be positive for a TV image or background. |
 | Optional posture experiment | `python -m experiments.pose.models` then `python -m experiments.pose.regression --tiles` | The first command fetches two digest-checked [public models](experiments/pose/README.md#model-and-wrapper-provenance) into ignored `.private/pose-models`. Expect the regression to pass, including abstentions. |
 | Protocol or camera logic | Host suite plus [Android checks](#android-without-a-device) | Exercise stale, duplicate, dark, missing and restarted inputs. Keep source IDs, session boundaries and age basis explicit. |
@@ -40,6 +42,17 @@ python -m hub.dashboard --demo --port 8876 --settings "DEMO_DIR/settings.json" -
 ```
 
 Open [the demo](http://localhost:8876/) in a separate browser profile, choose that viewer file, and follow the [rehearsal](docs/two-room-pilot.md#rehearse-without-cameras). Stop with Ctrl+C. Test persistence only with a new disposable `--history` file in that same directory. Never supply a real archive, even briefly. [Archive safety](hub/README.md#archive-safety)
+
+## Browser checks
+
+Start with the [host baseline](#host-baseline). For the optional browser tests use Node.js, Playwright for Node and an installed Chrome browser. From a clean checkout, use a separate package directory outside Git. For example run `npm install --prefix "BROWSER_DIR" --no-save --ignore-scripts --package-lock=false playwright@1.66.1` with an absolute scratch path in place of `BROWSER_DIR`. Set `NODE_PATH` in the same shell to its `node_modules` subdirectory (`$env:NODE_PATH = 'BROWSER_DIR\node_modules'` in PowerShell or `export NODE_PATH='BROWSER_DIR/node_modules'` on POSIX). Verify with `node -p "require('playwright/package.json').version"`. Newer package or browser versions can differ from the [tested combination](docs/experiments.md#december-29-2026--project-continuity).
+
+For the default Chrome runs, start with `AG_GALLERY_WEBKIT` and `AG_BROWSER` unset. In particular, the morning rehearsal can interpret a nonempty `0` as a request for WebKit.
+
+- `python tests/browser/timeline.py` runs Chrome on a new local dashboard with two tabs, a temporary key and archive. Expect 203 events and one still unchanged after reopening. The [fixture](tests/browser/timeline.py) never starts pollers. The first data request must succeed after unlocking. A 401 in WebKit on HTTP loopback is a known limitation. Preserve the secure cookie settings.
+- `python tests/browser/morning.py` exercises [briefings, edits and downloads](hub/README.md#last-7-nights) on invented data. Leave `AG_QA_DIR` unset for ordinary runs. The optional WebKit subset uses Playwright's matching WebKit build with `AG_GALLERY_WEBKIT=1` set in that shell. Install the matching browser with `node "BROWSER_DIR/node_modules/playwright/cli.js" install webkit` if needed. It simulates the viewer and has different access requirements from the local settings editor.
+
+These checks use fresh browser profiles. Run them separately from manual sessions. Neither needs a sign-in or a production key.
 
 ## Android without a device
 
@@ -78,4 +91,10 @@ Record the date, source SHA or tested base plus local differences, build or mode
 
 ## Periodic review
 
-At major milestones or after drift, compare the handoff with Git history, active branches, issues, reviews, releases, CI and dated device records. Trace the critical claims to implementation. Try setup from a clean checkout without private files. Verify relative links, anchors, external references and commands, flagging untested steps. Ask a fresh reader to choose and reproduce one task using only these links. Fix discrepancies at the source and keep historical evidence intact. Routine edits need only the affected checks and pages.
+At milestones, use this short version of the [documentation and handoff standard](https://gist.github.com/qayshp/0238dd40b2e951c3fa985c6e8af80c61/93c3e27cf8ace05f9883520d63aca439ef65f54a). Routine edits need only the affected checks and pages.
+
+1. Establish the [actual checkout](docs/handoff.md#establish-the-current-state), every remote's advertised heads and tags, other worktrees, local changes, stashes and relevant adjacent project copies. Use `git status --short --untracked-files=all --ignored=matching` per worktree in private. Compare each tip against the default branch with `git rev-list --left-right --count`, `git cherry` and a tree diff. [An ancestor can contain excluded code](docs/handoff.md#history-only-integrations). Preserve concurrent work and get authorization for destructive actions.
+2. Trace current claims to code, issues, review threads, releases, CI and dated field evidence. Separate what shipped, what ran, what was simulated and what remains open. Check each component's installed revision, configuration differences, update path, triggers, last successful run and limits with the operator. If inaccessible, name what could not be verified and how to check it.
+3. Check [experiment coverage](experiments/README.md), provenance and exposure. Review commit attribution and email, public artifacts, sampled build logs, runtime output and data sent to integrations. Keep intentional attribution. Flag unexpected exposure privately without repeating it. Never rewrite history or change access without approval.
+4. In a clean clone run `python tools/check_docs.py` plus the relevant task checks. The [checker](tools/check_docs.py) reads tracked Markdown, checks relative inline links against Git's case-sensitive paths and approximates heading anchors. Stage new documentation paths before checking. Verify external resources, example commands and generated pages separately. Report what was inspected versus executed.
+5. Ask a fresh reader to start at the README, select a task, find the evidence and reproduce a check without private artifacts or conversation context. Have them identify the pass condition, prior failed approaches and approval boundaries. Correct substantive gaps in the owning pages. Record the tested revision, uncertainty and next action.
