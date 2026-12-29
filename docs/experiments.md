@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Combined briefing rehearsal
+
+The [integrated source](https://github.com/qayshp/AmbientGuardian/commit/ce7795dfc6cd22a8bbc9469c0a2fa05f5e38d8c3) passed [main CI](https://github.com/qayshp/AmbientGuardian/actions/runs/52464286285). The Windows development machine passed 400 of 402 tests with two skips for a link privilege and an optional combined experiment. The [annual-to-compact rehearsal](../experiments/numbers_roundtrip.py) resumed from five imported nights, retained the expected events, reports and in-date stills, and reproduced the reference and recent medians on reopen.
+
+The [browser exercise](../tests/browser/morning.cjs) used synthetic history. Two intermittent failures occurred around navigation. Chrome could read the previous panel immediately after a fragment click. WebKit once timed out opening the controls while the dated report was loading. Wait for the requested section to be visible before checking the panel, and for the report to be visible before reopening the controls. All nine subsequent runs passed across the two engines. The test still checks that leaving the report hides, closes and empties the panel.
+
+A separate Windows check ran the exported hub against a public still in a disposable archive. With both pinned models provisioned, the isolated process returned both boxes, refused a concurrent review and left the source image intact. The state and numbers endpoints responded during inference. This exercise used no household records or notification service. For repeatable controls see the [review tests](../tests/test_still_review.py) and [nightly numbers guide](../hub/README.md#nightly-numbers-and-fixed-reference).
+
 ## December 28, 2026 · Fixed movement reference
 
 The [first integrated version](https://github.com/qayshp/AmbientGuardian/commit/36e2fb91235df66a5cfe85999034e20f0b962daa) of [#85](https://github.com/qayshp/AmbientGuardian/issues/85) passed 397 Windows tests locally with two skips for a link privilege and an optional combined experiment. [Linux, Windows and candidate checks](https://github.com/qayshp/AmbientGuardian/actions/runs/52462381466) passed. The [synthetic browser exercise](../hub/README.md#nightly-numbers-and-fixed-reference) used Chrome and WebKit with a simulated gateway. Both showed a fixed median of five while the recent median rose to eight, preserved an interrupted date, navigated earlier pages, removed data on withdrawal, cancelled a clear, restarted, cleared, reopened and resumed. A stale dashboard poll initially replaced a confirmation. The view now tracks the acknowledged write separately.
