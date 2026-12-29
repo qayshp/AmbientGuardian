@@ -230,5 +230,6 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=()):
                 time, suffix = clock(t).split(" ", 1)
                 stamp = f"{time}:{t//1000%60:02} {suffix}"
                 stills.setdefault(key, []).append(dict(id=event["id"], time=stamp,
-                    room=labels[event["room_id"]], type=event["type"]))
+                    room=labels[event["room_id"]], type=event["type"],
+                    otherPerson=event["room_id"] == other and event["type"] == PERSON))
     return detail, stills

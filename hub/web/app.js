@@ -623,7 +623,7 @@ let morningRequest = 0, linkedMorning = null, closeGallery = null, photoRevision
 
 // Fetch only the requested photo, through the same grant as the timeline.
 // Closing, backgrounding or stepping through the gallery invalidates late replies.
-function openGallery(photos, current) {
+function openGallery(photos, current, initial = 0) {
   if (!current() || document.hidden || !photos.length) return;
   closeGallery?.();
   const box = element("dialog", "", "review-gallery");
@@ -693,7 +693,7 @@ function openGallery(photos, current) {
   next.onclick = () => display(index + 1);
   document.body.append(box);
   box.showModal();
-  display(0);
+  display(initial);
 }
 
 function closeMorning() {
@@ -827,7 +827,7 @@ async function openMorning(preview) {
       // Keep the exact text usable even with older exports or an unavailable script.
       try {
         const review = photoGrant === photoRevision ?
-          photos => openGallery(photos, () => photoGrant === photoRevision && current()) : null;
+          (photos, initial) => openGallery(photos, () => photoGrant === photoRevision && current(), initial) : null;
         if (saved) brief.replaceChildren(morningBriefing(saved, editRoutine && saved.digest ? saveCorrection : null, review));
       } catch {
         brief.replaceChildren();

@@ -98,6 +98,11 @@ def check():
             # rapid changes in the other camera. Public JPEGs only.
             timed += [(11160, "B", "person_detected"), (11165, "B", "motion_in_view"),
                       (11520, "B", "motion_in_view")]
+            # A separate evening return with an intervening person detection.
+            timed += [(5810, "B", "view_brighter"), (5820, "B", "person_detected"),
+                      (5825, "B", "motion_in_view"), (6010, "C", "person_detected"),
+                      (6120, "B", "person_detected"), (6125, "B", "motion_in_view"),
+                      (6130, "B", "view_darker")]
             for offset in (8100, 8400, 8700):
                 timed += [(offset, "C", "view_darker"), (offset+6, "C", "view_brighter")]
             fixtures = Path(__file__).resolve().parents[1] / "fixtures"

@@ -387,7 +387,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(await page.locator(".brief-track").count(), 3);
   assert.equal(await page.locator(".brief-track .brief-bin.check-gap").count(), 6);
   assert.match(await page.locator(".brief-caution").innerText(), /dashboard restart/);
-  assert.equal(await page.locator(".brief-period-row").count(), 3);
+  assert.equal(await page.locator(".brief-period-row").count(), 4);
   assert.equal(await page.locator(".brief-bin.selected").count(), 3);
   await page.locator(".brief-track").nth(1).press("Enter");
   assert.match(await page.locator(".brief-inspector").innerText(), /11:00 PM/);
@@ -412,6 +412,17 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.notEqual(blob, await dialog.locator("img").getAttribute("src"));
   await page.keyboard.press("Escape");
   await dialog.waitFor({state: "detached"});
+  const excluded = page.locator('.brief-trip[data-status="Excluded"]');
+  await excluded.locator("summary").click();
+  await excluded.getByText("Check Front room first").click();
+  await dialog.locator("img").waitFor();
+  assert.match(await dialog.innerText(), /Photo 2 of 3/);
+  assert.match(await dialog.innerText(), /Front room/);
+  await dialog.getByText("Previous").click();
+  await dialog.locator("img").waitFor();
+  assert.match(await dialog.innerText(), /Main passage/);
+  await dialog.getByText("Close").click();
+  console.log("PASS alternate room evidence opens first for an excluded pair");
   await page.locator(".review-jump").click();
   const evidence = page.locator(".passage-evidence-row").first();
   await evidence.locator("summary").click();

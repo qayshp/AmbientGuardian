@@ -161,7 +161,7 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .passage-lead > strong { display: block; font-size: 1.5rem; line-height: 1.25; margin: .15rem 0 .45rem; }
 .passage-evidence { scroll-margin-top: 1rem; }
 .passage-evidence summary, .review-gallery { font-variant-numeric: tabular-nums; }
-.review-photos, .review-jump { margin-top: .7rem; line-height: 1.3; padding: .6rem .8rem; }
+.review-photos, .review-jump { margin-top: .7rem; line-height: 1.3; padding: .6rem .8rem; max-width: 100%; overflow-wrap: anywhere; }
 .review-jump { width: 100%; font-size: .96rem; }
 .review-gallery { color: #173a32; width: min(46rem, 96vw); max-height: 94dvh; padding: 1rem;
   border: 0; border-radius: .85rem; overflow-wrap: anywhere; }

@@ -54,6 +54,7 @@ class OutingsTests(unittest.TestCase):
         detail, photos = review(rows, group(rows), KEYS, checks, clock, available=lambda ids: ids,
                                 trips=[("12:02 AM", "12:09 AM")])
         self.assertEqual([x["room"] for x in photos["trip0"]], ["Hall", "Other", "Hall"])
+        self.assertEqual([x["otherPerson"] for x in photos["trip0"]], [False, True, False])
         self.assertTrue(detail["items"][0]["between"])
         self.assertEqual(photos["passage0"][1]["time"], "12:04:00 AM")
         self.assertEqual(len(photos["lighting"]), 4)

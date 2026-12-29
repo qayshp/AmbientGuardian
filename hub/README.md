@@ -115,7 +115,9 @@ On a matching measured night, **Review passage & room evidence** opens the suppo
 
 Expand a period for its burst times, nearby activity in the other room and any interruption. A pair can remain worth inspecting even if there is no bathroom estimate. When the other room has repeated detections or several rapid brightness reversals during the longest movement gap, the review offers examples. A change in camera exposure can resemble a lighting change. Repeated detections can reflect a stationary person or a recurring false positive.
 
-**View photos** opens selected retained stills in order, including an available conflicting sighting. Use **Previous**, **Next** and **Close**. There is no automatic image download. Buttons require access and retained examples. The exact positive that excluded a pair may exist only in the original check buffer and have no event image. The timeline remains the full event list. [Access and retention](../docs/privacy.md#morning-snapshots)
+**View photos** opens selected retained stills in time order. When an alternative room caused an exclusion and a relevant still is available, **Check [room] first** opens that room’s example. Use **Previous** for the preceding passage photo or **Next** for the return when available. The timestamp, room and event appear with each image. A selected example may show a nearby check. Some detections exist only in the original check buffer and have no event image.
+
+Only the selected photo loads. **Close** dismisses it. Buttons require access and retained examples. The timeline remains the full event list. [Access and retention](../docs/privacy.md#morning-snapshots)
 
 #### Estimated routine
 

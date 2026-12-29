@@ -157,15 +157,22 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         Number.isSafeInteger(x.count) && valid(x.start) && valid(x.end));
   }
 
-  function photoButton(parent, key, label) {
+  function photoButton(parent, key, label, checkOther = false) {
     const images = report.stills?.[key];
     if (!showPhotos || !Array.isArray(images) || !images.length ||
         !images.every(e => /^[a-f0-9]{24}$/.test(e?.id) &&
           [e.time, e.room, e.type].every(s => typeof s === "string"))) return;
-    const button = node("button", images.length === 1 ? "View photo" : "View " + images.length + " photos", "review-photos");
+    const focus = checkOther ? images.findIndex(image => image.otherPerson === true) : -1;
+    let caption = images.length === 1 ? "View photo" : "View " + images.length + " photos";
+    if (focus >= 0) {
+      caption = "Check " + images[focus].room + (images.length > 1 ? " first · " + images.length + " photos" : " photo");
+    } else if (checkOther) {
+      parent.append(note("The selected photos do not show the other camera’s detection."));
+    }
+    const button = node("button", caption, "review-photos");
     button.type = "button";
     button.setAttribute("aria-label", button.textContent + " · " + label);
-    button.onclick = () => showPhotos(images);
+    button.onclick = () => showPhotos(images, Math.max(0, focus));
     parent.append(button);
   }
 
@@ -228,7 +235,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
       else if (item.otherMotion) detail.append(node("p", data.other + " also recorded movement."));
       if (match) detail.append(node("p", match.note));
       if (item.limited) detail.append(note("Camera checks were limited during this period. See coverage above."));
-      photoButton(detail, item.key, data.room + " " + times);
+      photoButton(detail, item.key, data.room + " " + times, item.between);
       block.append(detail);
     }
     for (const item of data.highlights) {
@@ -365,7 +372,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
       if (paired.length && supported < paired.length) {
         lead.append(note(supported ? supported + " of " + paired.length +
           " pairs had both motion and a person detection each time." :
-          "Only one side of each pair had both motion and a person detection."));
+          paired.length === 1 ? "Only one burst had both motion and a person detection." :
+          "Only one burst in each pair had both motion and a person detection."));
       }
       lead.append(note("Wake-ups and destinations are uncertain."));
       const jump = node("button", "Review passage & room evidence", "review-jump");
@@ -423,7 +431,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         const detail = fold(range(item), verdict[item.status], "brief-trip");
         detail.dataset.status = item.status;
         detail.append(node("p", item.note), note("These times show two observations. They cannot measure time away."));
-        if (activityReview) photoButton(detail, "trip" + i, range(item));
+        if (activityReview) photoButton(detail, "trip" + i, range(item), item.status === "Excluded");
         overview.append(detail);
       }
     }
