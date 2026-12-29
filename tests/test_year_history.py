@@ -216,6 +216,15 @@ class AnnualHistory(unittest.TestCase):
             self.assertEqual(timeline.archive.scalar("SELECT count(*) FROM images"), 0)
             self.assertEqual(timeline.archive.scalar("SELECT count(*) FROM events"), 9)
 
+    def test_indexed_room_list_omits_expired_rooms_and_keeps_aliases(self):
+        self.convert()
+        with clock(self.t + DAY_MS), History(self.path) as h:
+            for i, room in enumerate(("A", "Older", "A", "Z", "Z", "Étage"), 1):
+                self.assertTrue(h.import_event(dict(sample(i+10, self.t+i), room=room)))
+            self.assertEqual(h.rooms_since(self.t + 2), ["A", "Z", "Étage"])
+            self.assertEqual(h.rooms_since(self.t + 6), [])
+            self.assertEqual(h.rooms_since(self.t - 1), ["A", "Older", "Study", "Z", "Étage"])
+
     def test_year_of_reports_and_three_daily_corrections_survive_and_expire(self):
         first = date(2031, 3, 2)
         last = date(2032, 3, 1)

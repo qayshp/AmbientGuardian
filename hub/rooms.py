@@ -411,5 +411,4 @@ class RoomState:
                                        if self._settings[key]["enabled"]},
                         sample_checks={key: vars(value).copy() for key, value in self._checks.items()
                                        if self._settings[key]["enabled"]},
-                        events=self._timeline.snapshot(now),
-                        history={**self._timeline.health(), "as_of_ms": int(time.time()*1000)})
+                        events=self._timeline.snapshot(now), history=self._timeline.health())

@@ -614,7 +614,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == "/api/session":
             self.session_status()
         elif self.path == "/api/state":
-            self.json_reply(200, self.server.dashboard.snapshot())
+            state = self.server.dashboard.snapshot()
+            if state["history"]["persistent"]:
+                state["history"]["as_of_ms"] = int(time.time() * 1000)
+            self.json_reply(200, state)
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
             try:
                 # An older gateway cannot confirm the peer's image grant.

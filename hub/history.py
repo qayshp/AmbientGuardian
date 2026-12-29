@@ -367,7 +367,16 @@ class History:
         yield from self.db.execute(sql, args)
 
     def rooms_since(self, cutoff):
-        return [room for room, in self.db.execute("SELECT DISTINCT room FROM events WHERE ms>? ORDER BY room", (cutoff,))]
+        # Seek to the next room on the (room,ms,id) index. DISTINCT otherwise
+        # walks every event in the year on every page, under the camera lock.
+        sql = """WITH RECURSIVE names(room) AS (
+                     SELECT min(room) FROM events
+                     UNION ALL
+                     SELECT (SELECT min(room) FROM events WHERE room>names.room)
+                       FROM names WHERE room IS NOT NULL
+                 ) SELECT room FROM names WHERE room IS NOT NULL AND
+                   EXISTS(SELECT 1 FROM events WHERE room=names.room AND ms>?) ORDER BY room"""
+        return [room for room, in self.db.execute(sql, (cutoff,))]
 
     def has_event_between(self, older, newer):
         return self.scalar("SELECT EXISTS(SELECT 1 FROM events WHERE (ms,id)>(?,?) AND (ms,id)<(?,?))",
