@@ -64,6 +64,46 @@ class BundleTest(unittest.TestCase):
                         if module.startswith("hub."):
                             self.assertIn(module.replace(".", "/") + ".py", paths, name)
 
+    @unittest.skipUnless((pkg.ROOT / ".git").exists(), "requires a Git checkout")
+    def test_viewer_has_only_its_own_runtime_and_byte_identical_shared_web_files(self):
+        from hub.tailnet_viewer import STATIC
+        from tools.check_viewer_bundle import check
+
+        rev = self.git("rev-parse", "HEAD", repo=pkg.ROOT)
+        hub = pkg.build(rev)
+        viewer = pkg.build(rev, viewer=True)
+        with ZipFile(io.BytesIO(viewer)) as phone, ZipFile(io.BytesIO(hub)) as core:
+            expected = {"hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
+                        pkg.INVENTORY} | {"hub/web/" + filename for filename, _ in STATIC.values()}
+            self.assertEqual(set(phone.namelist()), expected)
+            inventory = json.loads(phone.read(pkg.INVENTORY))
+            self.assertEqual(inventory["component"], "viewer-rehearsal")
+            self.assertEqual(inventory["revision"], rev)
+            for name in pkg.VIEWER_FILES & pkg.FILES:
+                self.assertTrue(name.startswith("hub/web/"))
+                self.assertEqual(phone.read(name), core.read(name))
+        a, b = self.root / "base.zip", self.root / "phone.zip"
+        a.write_bytes(hub)
+        b.write_bytes(viewer + b"modified")
+        with patch("tools.check_viewer_bundle.subprocess.run", side_effect=AssertionError("no execution")), \
+                patch.object(pkg, "build", side_effect=[hub, viewer]), self.assertRaises(ValueError):
+            check(rev, a, b)
+
+    def test_viewer_needs_all_inputs_from_the_commit_and_no_local_settings(self):
+        with self.assertRaises(ValueError):
+            pkg.build(self.revision, repo=self.repo, viewer=True)
+        for name in pkg.VIEWER_ONLY:
+            (self.repo / name).write_bytes(name.encode())
+        self.git("add", "-f", "--", "hub")
+        rev = self.commit()
+        original = pkg.build(rev, repo=self.repo, viewer=True)
+        (self.repo / "hub/tailnet_viewer.py").write_bytes(b"edited")
+        (self.repo / "hub/policy.json").write_bytes(b"invented")
+        self.assertEqual(pkg.build(rev, repo=self.repo, viewer=True), original)
+        self.git("add", "-f", "--", "hub/policy.json")
+        with self.assertRaisesRegex(ValueError, "unexpected hub input"):
+            pkg.build(self.commit(), repo=self.repo, viewer=True)
+
     def test_byte_identical_with_different_local_edits_staging_and_directories(self):
         other = self.root / "another folder"
         self.git("clone", "-q", "--no-local", str(self.repo), str(other))

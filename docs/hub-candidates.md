@@ -11,18 +11,27 @@ python -m experiments.hub_bundle FULL_COMMIT ../hub-candidate.zip
 python -m tools.check_hub_bundle FULL_COMMIT ../hub-candidate.zip
 ```
 
-The [file inventory](../experiments/hub-bundle.md) excludes the separately managed phone viewer and notice service. No change to this workflow grants permission for an unattended update or changes a previously approved local maintenance window.
+The hub [file inventory](../experiments/hub-bundle.md) excludes the phone viewer and reminder service. To test their companion ZIP, use a separate, clean Python 3.12 environment with the [viewer dependencies](../hub/requirements-notices.txt) and the **same** commit. From the repository root, run the following with that environment active.
+
+```sh
+python -m pip install --only-binary=:all: -r hub/requirements-notices.txt
+python -m experiments.hub_bundle FULL_COMMIT ../viewer-candidate.zip --viewer
+python -m tools.check_viewer_bundle FULL_COMMIT ../hub-candidate.zip ../viewer-candidate.zip
+```
+
+The [local smoke check](../tools/check_viewer_bundle.py) requires exact local exports. It compares shared files, runs only the viewer payload and checkout test files in a temporary directory and fails on skipped checks. It exercises private routes and simulated reminders with loopback only. It never needs pilot settings or a real subscription. Use matching test sources. Never point this command at an untrusted checkout or downloaded code.
 
 ## What to expect from Actions
 
-Open a successful [GuardianHub run](https://github.com/qayshp/AmbientGuardian/actions/workflows/guardianhub.yml) for a push to main. The build creates two files named for the exact commit and run attempt. Both expire after seven days. Rerun the full workflow if a partial retry lacks checks from the same attempt.
+Open a successful [GuardianHub run](https://github.com/qayshp/AmbientGuardian/actions/workflows/guardianhub.yml) for a push to main. The build creates three files named for the exact commit and run attempt. They expire after seven days. Rerun the full workflow if a partial retry lacks checks from the same attempt.
 
 | Candidate | Test and use |
 | --- | --- |
 | `guardianhub-SHA-ATTEMPT.zip` | Deterministic Python hub payload, model, fixtures and assets. Requires an existing compatible Python environment. The action uploads this exact file with [archive disabled](https://github.com/actions/upload-artifact#upload-an-individual-file-unzipped). |
+| `guardianviewer-SHA-ATTEMPT.zip` | Optional Windows viewer and reminder source, six shared web files, four phone-only assets and the separate dependency list. No configuration, keys, model weights, subscriptions or history. |
 | `guardianhub-win-x64-SHA-ATTEMPT.zip` | [Windows executable and instructions](../tools/windows_candidate/README.md). CI extracts the ZIP and launches the frozen application to check the model, two simulated sources, pairing, temporary state and dashboard assets. This unsigned demo uses public photos only. Keep the whole folder together. |
 
-Neither file is a published release. The Windows demo cannot replace the private monitoring service. The prototype never installs Python dependencies on a running host.
+These are unsigned test packages. The Windows demo cannot replace the private monitoring service. The prototype never installs Python dependencies on a running host.
 
 ## Check and cache without a GitHub account
 
@@ -30,24 +39,24 @@ Neither file is a published release. The Windows demo cannot replace the private
 
 ```sh
 python -m tools.build_pull_client ../check-hub.pyz
-python -I -B ../check-hub.pyz
+python -I -B ../check-hub.pyz --with-viewer
 cd ..
 mkdir hub-cache
-python -I -B check-hub.pyz --cache hub-cache
+python -I -B check-hub.pyz --with-viewer --cache hub-cache
 ```
 
-The first check only requests public metadata. The second uses an existing, private, hard-link capable directory outside production. It writes a new ZIP only after checking the current offer twice. Nothing is executed from the download. No Git, login, webhook, private key, device connection, running supervisor, browser or camera is needed. Keep the filename and returned metadata with the test record. The client sends ordinary HTTPS requests for public repository resources to GitHub, which can see the caller's network address and request times.
+Use `--with-viewer` on a host that serves phones. Omit it on a dashboard-only host. The first check only requests public metadata. The second uses an existing private directory with hard-link support outside production. It publishes new files only after checking the current offer twice. Nothing is executed from the download. No Git, login, webhook, private key, device connection, running supervisor, browser or camera is needed. Keep the filename and returned metadata with the test record. The client sends ordinary HTTPS requests for public repository resources to GitHub, which can see the caller's network address and request times.
 
-1. Read the exact main tip. Require a matching merged PR and a single successful push run on the expected repository, branch and workflow. Require the Linux and Windows test jobs, packaging job, named test steps, both artifact records, matching commit and attempt, and unexpired metadata. Never fall back to a stale success after a failed or pending build.
-2. Reconstruct the deterministic ZIP from the exact public GitHub source archive with the **local** allowlist and model pin. Read bounded input in memory. Never extract the source archive. Reject unexpected hub inputs or archive layouts. Compare the resulting bytes to the source artifact size and SHA-256. Windows binaries are not reproduced this way.
-3. Recheck the offer, then publish the cached file without overwriting an existing file. A repeated call verifies a cache hit. The inventory hash covers paths, sizes and file digests, independent of commit ID. Compare it with the last healthy payload to avoid recycling the hub for a documentation-only change. It is not an approval or a replacement for the revision-specific package digest.
+1. Read the exact main tip. Require a matching merged PR and a single successful push run on the expected repository, branch and workflow. Require the Linux and Windows test jobs, packaging job, named test steps, both hub artifact records and, in paired mode, the viewer steps and companion record, matching commit and attempt, and unexpired metadata. Never fall back to a stale success after a failed or pending build.
+2. Reconstruct the deterministic ZIPs from a single public GitHub source archive with the **local** allowlists and model pin. Read bounded input in memory. Never extract the source archive. Reject unexpected hub inputs or archive layouts. Compare each result to its source artifact size and SHA-256. Windows binaries are not reproduced this way.
+3. Recheck the offer, then publish each cached file without overwriting an existing file. The pair is complete only on a successful paired check. Interruption can leave one complete ZIP. Repeat the same command to verify that file and supply its missing partner. Never infer readiness from filenames alone. The inventory hash covers paths, sizes and file digests, independent of commit ID. Compare both `inventory_sha256` and, where applicable, `viewer_inventory_sha256` with the last healthy pair to avoid recycling the hub for a documentation-only change. It is not an approval or a replacement for the revision-specific package digest.
 
-`available`, `cached` and `already-cached` exit successfully. A hold returns status 1 with a reason code. Network errors, rate limits and missing or expired metadata mean leave the current installation running. A single check makes five GitHub API calls on the normal path. A fresh cache fill makes ten plus the source download. Use infrequent checks with backoff, keep the cache bounded and retain the last healthy software separately. This command performs one check. It does not register a task or remove old files.
+`available`, `cached` and `already-cached` exit successfully. A hold returns status 1 with a reason code. Network errors, rate limits and missing or expired metadata mean leave the current installation running. A single check makes five GitHub API calls on the normal path. A fresh cache fill makes ten plus the source download. A paired cache hit repeats discovery and makes ten without that download. Use infrequent checks with backoff, keep the cache bounded and retain the last healthy software separately. This command performs one check. It does not register a task or remove old files.
 
 ## Before activation
 
 The client always reports `authorized: false`. The same GitHub account can change code and workflows. Job names, runner labels, PR association and matching bytes help identify a candidate but cannot establish independent approval, hosted provenance or safe changes. Require an independently authorized manifest, verified dependencies and compatibility, a durable sequence and quarantine, operator Stop and an approved local window. An expired or missing offer must never advance that state. Exercise the [managed host procedure](operator-trials.md#managed-computer) first. Preserve the existing morning rollout independently.
 
-An offline integration test connects a synthetic cached package to [disposable signature verification](../experiments/hub-stage.md), then switches and restores an inert CSS file. Missing approval, changed bytes and expired claims all stop before the handoff. No production signing key or installer is supplied.
+An offline integration test connects a synthetic cached package to [disposable signature verification](../experiments/hub-stage.md), then switches and restores an inert CSS file. Missing approval, changed bytes and expired claims all stop before the handoff. It covers the hub only. No production signing key or installer is supplied. The optional viewer needs its own verified runtime, current access checks, retained enrollment and reminder claim across rollback. Neither the shared asset match nor a successful pull proves those host properties.
 
 Run `python -m unittest discover -s tests -p "test_hub_pull.py" -v` and `python -m unittest discover -s tests -p "test_bundle_archive.py" -v` for offline fixtures. Use the full [contributor checks](../CONTRIBUTING.md#host-baseline) before merging.

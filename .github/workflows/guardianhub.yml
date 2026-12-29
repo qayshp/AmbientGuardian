@@ -56,6 +56,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       WINDOWS_ZIP: guardianhub-win-x64-${{ github.sha }}-${{ github.run_attempt }}.zip
+      VIEWER_ZIP: guardianviewer-${{ github.sha }}-${{ github.run_attempt }}.zip
       HUB_ZIP: guardianhub-${{ github.sha }}-${{ github.run_attempt }}.zip
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,6 +74,15 @@ jobs:
         run: python -m experiments.hub_bundle $env:GITHUB_SHA $env:HUB_ZIP
       - name: Check isolated hub package
         run: python -m tools.check_hub_bundle $env:GITHUB_SHA $env:HUB_ZIP
+      - name: Export optional viewer
+        run: python -m experiments.hub_bundle $env:GITHUB_SHA $env:VIEWER_ZIP --viewer
+      - name: Prepare viewer environment
+        run: |
+          python -m venv "$env:RUNNER_TEMP/viewer"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/viewer/Scripts/python.exe" -m pip install --only-binary=":all:" -r hub/requirements-notices.txt
+      - name: Check isolated viewer against hub
+        run: '& "$env:RUNNER_TEMP/viewer/Scripts/python.exe" -m tools.check_viewer_bundle $env:GITHUB_SHA $env:HUB_ZIP $env:VIEWER_ZIP'
       - name: Install pinned Windows builder
         run: python -m pip install --only-binary=":all:" --require-hashes -r tools/windows_candidate/requirements.txt
       - name: Build and exercise Windows dashboard
@@ -82,6 +92,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ env.HUB_ZIP }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload viewer candidate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'qayshp/AmbientGuardian'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ env.VIEWER_ZIP }}
           archive: false
           if-no-files-found: error
           retention-days: 7
