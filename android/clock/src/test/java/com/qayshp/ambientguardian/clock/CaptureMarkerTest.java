@@ -29,6 +29,11 @@ public class CaptureMarkerTest {
         assertTrue(install >= 0);
         assertTrue(prefs.edit().putBoolean("enabled", true).putBoolean("camera", true)
                 .putLong("live", install).commit());
+        try {
+            assertTrue(new java.io.File(app.getNoBackupFilesDir(), "camera-resume.once").createNewFile());
+        } catch (java.io.IOException e) {
+            throw new AssertionError(e);
+        }
         assertFalse(CaptureService.isActive());
         assertNull(CaptureService.previewFrame());
     }

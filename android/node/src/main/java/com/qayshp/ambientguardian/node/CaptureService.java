@@ -25,6 +25,10 @@ public final class CaptureService extends Service {
     public static final String EXTRA_SCENE_EVENTS="scene_events";
     public static final String ACTION_STOP="STOP";
     private static volatile CaptureService current;
+    private static final String CLOCK_REQUEST="clock_request";
+    // Activity callbacks and onStartCommand run on the same main thread.
+    // Never persist this request or accept a redelivery in a new process.
+    private static String pendingClockStart;
     private static volatile String stoppedState="Stopped";
     private volatile String state="Opening front camera";
     private volatile String framingState="";
@@ -67,6 +71,31 @@ public final class CaptureService extends Service {
         return age>=0 && age<=2000;
     }
     public static boolean isActive() { return current!=null; }
+
+    public static Intent clockStart(Context context) {
+        pendingClockStart=UUID.randomUUID().toString();
+        return new Intent(context,CaptureService.class).putExtra(CLOCK_REQUEST,pendingClockStart);
+    }
+
+    /** Revoke even a queued Start. Stop an active instance under its publication
+     * lock during the tap, without a second trip through the Android queue. */
+    public static boolean stopFromClock(Context context) {
+        pendingClockStart=null;
+        CaptureService service=current;
+        if(service==null) {
+            ResumeMarker.clear(context,null);
+            return false;
+        }
+        service.beginStop(null);
+        return true;
+    }
+
+    private static boolean takeClockRequest(Intent intent) {
+        String requested=intent.getStringExtra(CLOCK_REQUEST);
+        if(requested==null || !requested.equals(pendingClockStart)) return false;
+        pendingClockStart=null;
+        return true;
+    }
     private HandlerThread thread;
     private Handler work;
     private CameraDevice device;
@@ -99,12 +128,17 @@ public final class CaptureService extends Service {
         work=new Handler(thread.getLooper());
     }
     private Notification notification() {
+        return notification(false);
+    }
+    private Notification notification(boolean cancelled) {
         NotificationManager nm=(NotificationManager)getSystemService(NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT>=26) {
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"GuardianNode camera",NotificationManager.IMPORTANCE_LOW));
             b=new Notification.Builder(this,CHANNEL);
         } else b=new Notification.Builder(this);
+        if(cancelled) return b.setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("Camera request cancelled").build();
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
         Intent launcher=getPackageManager().getLaunchIntentForPackage(getPackageName());
         if(launcher!=null) launcher.putExtra("show_camera_controls", true);
@@ -115,7 +149,20 @@ public final class CaptureService extends Service {
                 .addAction(android.R.drawable.ic_delete,"Stop",stop).setOngoing(true).build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) { beginStop(null); return START_NOT_STICKY; }
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            pendingClockStart=null;
+            beginStop(null);
+            return START_NOT_STICKY;
+        }
+        if(intent!=null && intent.hasExtra(CLOCK_REQUEST) && !takeClockRequest(intent)) {
+            // Satisfy a foreground request without opening the camera. A delayed
+            // duplicate must not replace a newer request or stop a live session.
+            if(current!=this) {
+                startForeground(31,notification(true));
+                stopSelf(startId);
+            }
+            return START_NOT_STICKY;
+        }
         startForeground(31,notification());
         synchronized(CaptureService.class) {
             if(current!=null && current!=this) { stopSelf(); return START_NOT_STICKY; }
@@ -371,8 +418,7 @@ public final class CaptureService extends Service {
                 long stamp=enabled ? installation(this) : -1;
                 if(fresh(captured)) {
                     sawFreshFrame=true;
-                    if(stamp>=0 && !recovery.edit().putLong("live",stamp).commit())
-                        recovery.edit().remove("live").commit();
+                    if(stamp>=0) ResumeMarker.arm(this,recovery.edit(),stamp);
                 }
             }
             return true;
@@ -393,19 +439,22 @@ public final class CaptureService extends Service {
         CaptureService service = current;
         synchronized (service == null ? CaptureService.class : service) {
             SharedPreferences prefs = context.getSharedPreferences("clockRecovery", 0);
-            SharedPreferences.Editor e = prefs.edit().putBoolean("camera", on).remove("live");
+            SharedPreferences.Editor e = prefs.edit().putBoolean("camera", on);
             if (on && service != null && service == current && prefs.getBoolean("enabled", false)) {
                 long stamp = installation(context);
-                if (stamp >= 0 && previewFrame() != null) e.putLong("live", stamp);
+                if (stamp >= 0 && previewFrame() != null) {
+                    ResumeMarker.arm(context, e, stamp);
+                    return;
+                }
             }
-            if (!e.commit()) prefs.edit().remove("live").commit();
+            ResumeMarker.clear(context, e);
         }
     }
 
     private synchronized void beginStop(String reason) {
         if(stopping) return;
         stopping=true;
-        getSharedPreferences("clockRecovery", 0).edit().remove("live").commit();
+        ResumeMarker.clear(this, null);
         preview=null;
         lastFrame=0;
         failed=reason!=null;
