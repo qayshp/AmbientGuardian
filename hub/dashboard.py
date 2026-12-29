@@ -32,6 +32,7 @@ from .pairing import Binding, dashboard_sources
 from .passage import Route, analyze, describe
 from .morning import period, window
 from .night_checks import camera_checks
+from . import trip_history
 from .outing_reviews import validate as validate_outing
 from .still_review import StillReview
 from .story import build
@@ -301,8 +302,13 @@ class Dashboard:
             report["passage_review"] = describe(review, start_ms, end_ms, sampled="bathroom_review" in report)
         return report
 
-    def morning_context(self, key, change=None, *, include_stills=True, outing=None, direction_token=None):
+    def morning_context(self, key, change=None, *, include_stills=True, outing=None, direction_token=None,
+                        direction_change=None):
         """Bind the comparison and any correction to a verified, unexpired download."""
+        if direction_change is not None:
+            trip_history.validate(key, direction_change)
+            if change is not None or outing is not None or direction_token is not None or not include_stills:
+                raise CorrectionError(400)
         if change is not None:
             validate_correction(change)
         if outing is not None:
@@ -337,17 +343,25 @@ class Dashboard:
             return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
 
         photos = include_stills and change is None and outing is None
+        catalogs = {} if direction_token is None else None
         plans = [] if photos else None
         result = comparison(date.fromisoformat(key), read, saved, layout,
                             available=self.state.available_images if photos else None,
-                            plans=plans, selected_only=direction_token is not None)
+                            plans=plans, selected_only=direction_token is not None or direction_change is not None,
+                            catalogs=catalogs)
         if direction_token is not None:
             return next((p for p in plans or () if p.token == direction_token), None)
         if plans:
             result["directionChecks"] = [p.offer() for p in plans]
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
-        self.reports.corrections(result, int(time.time() * 1000), change)
-        self.reports.outings(result, int(time.time() * 1000), outing)
+        now = int(time.time() * 1000)
+        if direction_change is None:
+            self.reports.corrections(result, now, change)
+        self.reports.outings(result, now, outing)
+        if outing is None and change is None:
+            self.reports.trip_history(result, catalogs, now, images=photos, change=direction_change, plans=plans)
+        if direction_change is not None:
+            return {k: result[k] for k in ("date", "digest", "tripHistory")}
         return result
 
     def _placement(self):
@@ -751,6 +765,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if result is None:
                 self.json_reply(404, {"error": "Evidence unavailable."})
             else:
+                if result.get("status") == "ok":
+                    result = dict(result, receipt=trip_history.receipt(match[1], result, int(time.time() * 1000)))
                 self.json_reply(200, result)
         elif match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/context", self.path):
             try:
@@ -916,10 +932,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.path == "/api/nightly-numbers":
             self.number_reply()
             return
-        if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/(correction|outing)", self.path):
+        if match := re.fullmatch(r"/api/mornings/([0-9]{4}-[0-9]{2}-[0-9]{2})/(correction|outing|directions)", self.path):
             try:
                 body = self.read_document()
-                if match[2] == "outing":
+                if match[2] == "directions":
+                    if self.bearer and any(self.headers.get_all(h, []) != ["1"] for h in
+                                           ("X-Guardian-Outing-Editor", "X-Guardian-Still-Index")):
+                        raise CorrectionError(403)
+                    result = self.server.dashboard.morning_context(match[1], direction_change=body)
+                elif match[2] == "outing":
                     if self.bearer and self.headers.get_all("X-Guardian-Outing-Editor", []) != ["1"]:
                         raise CorrectionError(403)
                     result = self.server.dashboard.morning_context(match[1], outing=body)

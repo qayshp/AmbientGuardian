@@ -1,7 +1,8 @@
 "use strict";
 
 // Display verified snapshots and any dated review as text, never as markup.
-function morningBriefing(report, saveCorrection = null, showPhotos = null, saveOuting = null, direction = null) {
+function morningBriefing(report, saveCorrection = null, showPhotos = null, saveOuting = null, direction = null,
+                         saveDirections = null) {
   const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
   const fragment = document.createDocumentFragment();
   const node = (tag, content, css) => {
@@ -111,10 +112,11 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   const answers = {bathroom: "Likely bathroom", elsewhere: "Another destination",
     incorrect: "Incorrect detection", uncertain: "Uncertain"};
   const validTag = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  let tripView;
   const reviews = report.outingReviews;
   const assessments = activityReview && Array.isArray(reviews?.items) && reviews.items.every(x =>
     validTag(x?.id) && validTag(x.version) && (x.assessment === null || Object.hasOwn(answers, x.assessment)) &&
-    Array.isArray(x.refs) && x.refs.every(key => /^(trip|passage)\d+$/.test(key))) ? reviews.items : [];
+    Array.isArray(x.refs) && x.refs.every(key => /^(trip|passage|motion)\d+$/.test(key))) ? reviews.items : [];
   const controls = new Map();
   const assessmentSummary = node("div", "", "outing-tally");
   if (report.outingUnavailable || reviews?.unmatched) {
@@ -122,10 +124,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       "Earlier reviews no longer match the saved evidence. They are left out of these counts."));
   }
   function tally() {
+    tripView?.refresh();
     const done = assessments.filter(item => item.assessment);
     if (!done.length) {
       assessmentSummary.hidden = !saveOuting;
-      assessmentSummary.textContent = "Open a pair to add your own review. The original estimate stays visible.";
+      assessmentSummary.textContent = tripView ?
+        "Use Bathroom trip history to review individual trips. The original estimate stays visible." :
+        "Open a pair to add your own review. The original estimate stays visible.";
       return;
     }
     assessmentSummary.hidden = false;
@@ -234,6 +239,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     block.append(note(meaning + " Cameras cannot tell who moved or confirm sleep or waking."), evidence);
   }
 
+  tripView = tripHistory();
   const activity = document.createDocumentFragment();
   if (report.story) narrative(report.story);
   else {
@@ -307,6 +313,254 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     return n ? n + " possible outing" + (n === 1 ? "" : "s") : "Outings unknown";
   }
 
+  function tripHistory() {
+    if (!week || !activityReview || !Array.isArray(report.tripHistory)) return null;
+    const days = report.tripHistory;
+    let current = days.find(r => r?.date === date);
+    const valid = r => r && week.rows.some(w => w.saved && w.date === r.date) &&
+      [r.total, r.likely, r.unreviewed, r.uncertain, r.patterns].every(n => Number.isInteger(n) && n >= 0) &&
+      r.likely + r.unreviewed + r.uncertain <= r.total && [null, "left", "right"].includes(r.side) &&
+      (!r.side || r.stale || ([r.checked, r.clearer, r.limited, r.returns].every(n => Number.isInteger(n) && n >= 0) &&
+        r.returns <= r.clearer + r.limited && r.clearer + r.limited <= r.checked && r.checked <= r.patterns));
+    const items = new Map(assessments.map(x => [x.id, x]));
+    const labels = {both: "Toward and back", toward: "Toward · return unclear", limited: "Limited approach",
+      limited_return: "Limited approach · movement back", return: "Only movement back", conflict: "Conflicting directions",
+      unclear: "Direction unclear"};
+    const matches = row => valid(row) && row.date === date &&
+      (row.directionsAvailable ? validTag(row.version) : row.version == null && !row.side) &&
+      Array.isArray(row.entries) && row.total === row.entries.length && new Set(row.entries.map(e => e?.id)).size === row.total &&
+      row.entries.every(e => items.has(e?.id) && typeof e.start === "string" && typeof e.end === "string" &&
+        (e.index === null || (Number.isInteger(e.index) && activityReview.patterns?.[e.index])) &&
+        (e.direction == null || Object.hasOwn(labels, e.direction)));
+    if (!days.every(valid) || !current || !matches(current) || current.unavailable ||
+        current.total !== assessments.length) return null;
+
+    const canSave = !!saveDirections && current.directionsAvailable;
+    const block = section("Bathroom trip history");
+    block.classList.add("trip-history");
+    block.tabIndex = -1;
+    const selected = node("div", "", "trip-current");
+    const status = node("p", "", "trip-status");
+    status.setAttribute("role", "status");
+    const manage = node("div", "", "trip-manage");
+    const list = fold("Review individual trips", "", "trip-list");
+    const trend = fold("Compare nights", "", "trip-trend");
+    const controls = new Map(), editors = new Map();
+    const fullDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"});
+    const format = value => shortDate.format(new Date(value));
+    const likely = r => r.unavailable ? "Unavailable" : !r.total ? "No candidates" :
+      (r.likely ? r.likely + " likely" : "None marked likely");
+    const pending = r => !r.total || r.unavailable ? "" :
+      r.unreviewed + " unreviewed · " + r.uncertain + " uncertain";
+    const original = row => row.possible ? row.possible + " possible" : "Unknown";
+    const approach = r => !r.directionsAvailable ? "Unavailable" : !r.side ? "Not saved" :
+      r.stale ? "Evidence changed" : r.clearer + r.limited ? (r.clearer + r.limited) + " toward" : "Unclear";
+    const stamp = r => !r.side || r.stale ? "" : r.clearer + r.limited ?
+      [r.clearer && r.clearer + " clearer", r.limited && r.limited + " limited",
+        r.returns ? r.returns + " with return" : "No clear return"].filter(Boolean).join(" · ") :
+      "No approach was clear enough to count.";
+    function overlap(parent, r, original) {
+      if (!r.likely || r.unavailable) return;
+      const parts = [];
+      if (original.possible) parts.push(r.alsoOriginal + " of " + r.likely + " in the original estimate");
+      if (r.side && !r.stale) parts.push(r.likelyChecked ?
+        "Direction supported " + r.alsoToward + " of " + r.likelyChecked + " checked" :
+        "None in the saved photo check");
+      if (parts.length) parent.append(note("Trips you marked likely · " + parts.join(" · ")));
+    }
+    const line = (label, value, hint) => {
+      const row = node("div");
+      row.append(node("dt", label), node("dd", value));
+      if (hint) row.lastChild.append(node("small", hint));
+      return row;
+    };
+    const heading = node("strong", "", "trip-progress");
+    block.append(selected, status, manage, note("The original covers 10 PM to 7 AM. Photo direction covers midnight to 7 AM. " +
+      "Your review can include leads from either window. A trip shown twice counts once."));
+    if (current.total) {
+      list.append(note("Open a time to compare the evidence. Earlier reports and your review stay separate. " +
+        "A direction toward the bathroom cannot confirm a visit."));
+      block.append(list);
+    }
+    block.append(trend);
+    const originalLabels = {Possible: "Possible bathroom trip", Excluded: "Excluded", Review: "Worth reviewing",
+      Unresolved: "Unresolved", Pair: "Outside the original estimate"};
+    for (const entry of current.entries) {
+      const item = items.get(entry.id), pattern = activityReview.patterns?.[entry.index];
+      const time = pattern ? pattern.motion[0][0] + " – " + pattern.motion[1][1] : entry.start + " – " + entry.end;
+      const title = (entry.replay ? "Reconstructed · " : "") + originalLabels[item.original];
+      const detail = fold(time, title, "trip-entry");
+      const saved = node("p", "", "trip-verdict");
+      controls.set(item.id, saved);
+      if (pattern) editors.set(entry.index, detail);
+      detail.append(saved);
+      const notes = item.refs.find(ref => ref.startsWith("trip"));
+      const reason = notes && report.story?.trips[Number(notes.slice(4))]?.note;
+      if (notes && time !== entry.start + " – " + entry.end) {
+        detail.append(note("Paired sightings at " + entry.start + " and " + entry.end + "."));
+      }
+      if (reason) detail.append(note(reason));
+      if (pattern) {
+        if (!pattern.sightings?.every(Boolean)) detail.append(note("Only one burst had a person detection."));
+        if (pattern.elsewhere || pattern.atOrigin || pattern.inPassage) {
+          const other = [[pattern.elsewhere, activityReview.other], [pattern.atOrigin, bathroom.rooms[0].label],
+            [pattern.inPassage, activityReview.room]].filter(([t]) => t).map(([t, room]) => room + " at " + t);
+          detail.append(note("Also detected during the pause in " + other.join(" and ") + "."));
+        }
+      }
+      const photo = [...item.refs, pattern?.key].find(ref => report.stills?.[ref]?.length);
+      if (photo) photoButton(detail, photo, time, item.original === "Excluded" || pattern?.elsewhere);
+      outingForm(detail, item.refs[0]);
+      list.append(detail);
+    }
+    function link(key, text) {
+      const a = node("a", text);
+      a.href = "#morning=" + key + "&trips";
+      return a;
+    }
+    const grid = node("div", "", "trip-days");
+    const nav = node("div", "", "trip-nav");
+    trend.append(grid, nav, note("Choose a date to open that morning. A missing check or an unreviewed lead does not mean no trips."));
+    const dates = report.morningDates || [];
+    const older = dates.find(day => day < week.rows.at(-1).date);
+    const later = dates.filter(day => day > date);
+    const newer = later.find(day => Date.parse(day) <= Date.parse(date) + 7 * 86400000) || later.at(-1);
+    if (older) nav.append(link(older, "Earlier · " + format(older)));
+    if (newer) nav.append(link(newer, "Later · " + format(newer)));
+    const caption = node("small", "", "trip-caption");
+    list.querySelector("summary span").append(caption);
+    const summary = node("small");
+    trend.querySelector("summary span").append(summary);
+
+    function refresh() {
+      const marked = current.entries.filter(x => items.get(x.id).assessment === "bathroom");
+      current.likely = marked.length;
+      current.alsoOriginal = marked.filter(x => !x.replay && items.get(x.id).original === "Possible").length;
+      current.likelyChecked = marked.filter(x => x.direction).length;
+      current.alsoToward = marked.filter(x => ["both", "toward", "limited", "limited_return"].includes(x.direction)).length;
+      current.uncertain = assessments.filter(x => x.assessment === "uncertain").length;
+      current.unreviewed = assessments.filter(x => !x.assessment).length;
+      const head = week.rows[0];
+      const metrics = node("dl", "", "trip-metrics");
+      metrics.append(line("Original", original(head)), line("Photo direction", approach(current), stamp(current)),
+        line("Your review", likely(current), pending(current)));
+      heading.textContent = fullDate.format(new Date(date)) + (head.coverage === "limited" ? " · Coverage gaps" : "");
+      selected.replaceChildren(heading, metrics);
+      overlap(selected, current, head);
+      if (current.incomplete) selected.append(note("Some evidence could not be matched. Counts may be incomplete."));
+      if (current.side && !current.stale) {
+        selected.append(note("Bathroom on the " + current.side + " · " + current.checked + " of " +
+          current.patterns + (current.patterns === 1 ? " sequence checked." : " sequences checked.") +
+          (current.limited ? " Counts include limited approaches." : "")));
+      } else if (current.stale) selected.append(note("Saved directions no longer match these events and are left out."));
+      else if (!current.directionsAvailable) {
+        selected.append(note("Saved directions are unavailable. You can still review individual trips."));
+      } else if (canSave && report.directionChecks?.length) {
+        selected.append(note("To add the photo estimate, check direction above and tap Save to history."));
+      }
+      caption.textContent = (current.total - current.unreviewed) + " of " + current.total + " reviewed";
+      for (const entry of current.entries) {
+        controls.get(entry.id).textContent = entry.direction ? "Saved direction · " + labels[entry.direction] :
+          entry.index === null ? "Outside the direction check." :
+            current.directionsAvailable ? "No matching direction saved." : "Saved directions unavailable.";
+      }
+      grid.replaceChildren();
+      summary.textContent = format(week.rows.at(-1).date) + " – " + format(date) + " · " +
+        days.length + (days.length === 1 ? " matched night" : " matched nights");
+      for (const row of week.rows) {
+        const data = row.date === date ? current : days.find(r => r.date === row.date);
+        const card = node("div", "", "trip-day");
+        const label = format(row.date);
+        if (!row.saved) card.classList.add("trip-missing");
+        card.append(row.saved && row.date !== date ? link(row.date, label) :
+          node("strong", label + (row.date === date ? " · Open" : "")));
+        if (!data) card.append(node("small", row.saved ? "Comparison unavailable" : "No report"));
+        else {
+          if (row.coverage !== "sampled" || data.incomplete) card.append(node("small",
+            data.incomplete ? "Partial evidence" : row.coverage === "limited" ? "Coverage gaps" : "Coverage unknown", "trip-gap"));
+          const dl = node("dl", "", "trip-metrics");
+          dl.append(line("Original", original(row)), line("Photo direction", approach(data),
+            stamp(data) && (data.checked + " of " + data.patterns + " checked · " + data.side)),
+            line("Your review", likely(data), pending(data)));
+          card.append(dl);
+          overlap(card, data, row);
+        }
+        grid.append(card);
+      }
+    }
+    let busy = false;
+    const remove = node("button", "Clear saved directions", "trip-remove");
+    const confirm = node("button", "Yes, clear directions", "trip-confirm");
+    const cancel = node("button", "Cancel", "trip-cancel");
+    for (const button of [remove, confirm, cancel]) button.type = "button";
+    function manageState(ask = false) {
+      remove.hidden = ask || !current.side || !saveDirections;
+      confirm.hidden = cancel.hidden = !ask;
+      manage.hidden = !current.side || !saveDirections;
+    }
+    manage.append(remove, confirm, cancel);
+    remove.onclick = () => {
+      manageState(true);
+      status.textContent = "Clear only the saved directions for " + format(date) + "? Your reviews stay.";
+      cancel.focus();
+    };
+    cancel.onclick = () => { manageState(); status.textContent = ""; remove.focus(); };
+    confirm.onclick = () => commit(null, [], confirm, status);
+    let offerButton, offerMessage;
+    function updateOffer() {
+      if (!offerButton?.isConnected) return;
+      offerButton.disabled = busy || !!current.side;
+      offerButton.hidden = !!current.side;
+      offerMessage.textContent = current.side ? "Directions saved. To replace them, clear the saved directions in Bathroom trip history." :
+        "Only the side and findings are saved, until this report expires. No photos are copied.";
+    }
+    async function commit(side, receipts, button, feedback) {
+      if (busy || button.disabled || !canSave) return;
+      busy = true;
+      button.disabled = confirm.disabled = cancel.disabled = remove.disabled = true;
+      feedback.textContent = side ? "Saving…" : "Clearing…";
+      try {
+        const row = await saveDirections({date, side, receipts, version: current.version});
+        if (!matches(row) || !row.directionsAvailable || row.side !== side || row.stale || row.version === current.version ||
+            row.total !== current.total || (side && row.checked !== receipts.length)) throw new Error();
+        current = row;
+        refresh();
+        manageState();
+        status.textContent = side ? "Directions saved. Your reviews are separate." : "Saved directions cleared.";
+        updateOffer();
+      } catch (error) {
+        feedback.textContent = error.status === 409 ?
+          "This check expired or the saved history changed. Reopen the report and try again." :
+          "Could not verify the change. Reopen the report to check.";
+      } finally {
+        busy = false;
+        button.disabled = confirm.disabled = cancel.disabled = remove.disabled = false;
+      }
+    }
+    refresh();
+    manageState();
+    return {refresh, canSave,
+      discard() { offerButton = offerMessage = null; },
+      jump(index) {
+        const detail = editors.get(index);
+        if (detail) list.open = detail.open = true;
+        const target = detail?.querySelector("summary") || block;
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: "start"});
+      },
+      offer(parent, results, side, fresh) {
+        if (!canSave || !results.every(r => /^[btlmrcu]\d{10}\.[A-Za-z0-9_-]{43}$/.test(r.receipt) &&
+              editors.has(r.index))) return;
+        const button = offerButton = node("button", "Save to history", "direction-save primary");
+        const message = offerMessage = note("");
+        button.type = "button";
+        message.setAttribute("role", "status");
+        button.onclick = () => { if (fresh()) commit(side, results.map(r => r.receipt), button, message); };
+        parent.append(button, message);
+        updateOffer();
+      }};
+  }
+
   function directionPanel(lead) {
     const offers = report.directionChecks, patterns = activityReview.patterns;
     if (!direction || !showPhotos || !Array.isArray(offers) || !offers.length || offers.length > 12 ||
@@ -325,7 +579,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const progress = node("p", "", "direction-progress");
     progress.setAttribute("role", "status");
     const output = node("div", "", "direction-output");
-    const intro = note("Midnight to 7 AM. Checks existing photos on the hub. Results clear when you leave.");
+    const intro = note("Midnight to 7 AM. Checks existing photos on the hub. " +
+      (tripView?.canSave ? "Temporary unless you tap Save to history." : "Results clear when you leave."));
     panel.append(label, intro, run, progress, output, clear);
     lead.append(panel);
 
@@ -333,6 +588,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     function reset(message = "") {
       ++generation;
       clearTimeout(timer);
+      tripView?.discard();
       output.replaceChildren();
       progress.textContent = message;
       run.hidden = side.disabled = false;
@@ -392,6 +648,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         " outside this check. Only retained photos from up to 12 sequences can be checked."));
       output.append(note("Direction suggests a route. It cannot confirm a bathroom visit, identity or time away. " +
         "The saved bathroom estimate above stays unchanged."));
+      tripView?.offer(output, results, chosen, () => fresh() && direction.active());
       for (const r of results) {
         const p = patterns[r.index];
         const period = p.motion[0][0] + " – " + p.motion[1][1];
@@ -413,6 +670,12 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           button.setAttribute("aria-label", button.textContent + " · " + period);
           button.onclick = () => { if (fresh() && direction.active()) showPhotos(photos, 0); };
           row.append(button);
+        }
+        if (tripView && saveOuting) {
+          const edit = node("button", "Review this trip", "trip-jump");
+          edit.type = "button";
+          edit.onclick = () => tripView.jump(r.index);
+          row.append(edit);
         }
         output.append(row);
       }
@@ -495,6 +758,12 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       (data.partial === 1 ? "It stays" : "They stay") + " outside the count."));
     lead.append(note("Two bursts of passage motion can suggest an outing. They can’t confirm a wake-up or a destination."));
     if (data) directionPanel(lead);
+    if (tripView) {
+      const history = node("button", "Bathroom trip history", "trip-jump");
+      history.type = "button";
+      history.onclick = () => tripView.jump();
+      lead.append(history);
+    }
     if (activityReview.items.length) {
       const jump = node("button", "Review passage & room evidence", "review-jump");
       jump.type = "button";
@@ -591,8 +860,15 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       if (match) detail.append(node("p", match.note));
       if (item.limited) detail.append(note("Camera checks were limited during this period. See coverage above."));
       photoButton(detail, item.key, data.room + " " + times, item.between || matches.some(p => p.elsewhere));
-      if (counted && !item.paired && saveOuting) {
-        detail.append(note("This pattern is for viewing only. Caregiver reviews attach to the original pairs."));
+      if ((counted || (matches.length && tripView)) && !item.paired && saveOuting) {
+        if (tripView) {
+          for (const p of matches) {
+            const jump = node("button", "Review trip at " + p.motion[0][0], "trip-jump");
+            jump.type = "button";
+            jump.onclick = () => tripView.jump(data.patterns.indexOf(p));
+            detail.append(jump);
+          }
+        } else detail.append(note("This pattern is for viewing only. Caregiver reviews attach to the original pairs."));
       }
       outingForm(detail, item.key);
       block.append(detail);

@@ -37,7 +37,7 @@ IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
 DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
 REVIEW = re.compile(rf"/api/(?:events/[0-9a-f]{{24}}/review|mornings/{DAY}/direction/(?:left|right)/[0-9a-f]{{32}})")
 REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
-CORRECTION = re.compile(rf"/api/mornings/({DAY})/(correction|outing)")
+CORRECTION = re.compile(rf"/api/mornings/({DAY})/(correction|outing|directions)")
 NUMBERS = re.compile(rf"/api/nightly-numbers(?:/{DAY})?")
 NUMBERS_PATH = "/api/nightly-numbers"
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
@@ -149,7 +149,7 @@ def assets():
     return files
 
 
-def correction_body(day, body, *, outing=False):
+def correction_body(day, body, *, outing=False, directions=False):
     """Only the hub can check the report version and which rows belong to this week."""
     def unique(pairs):
         result = dict(pairs)
@@ -159,6 +159,16 @@ def correction_body(day, body, *, outing=False):
 
     date.fromisoformat(day)
     change = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    if directions:
+        if (not isinstance(change, dict) or set(change) != {"date", "version", "side", "receipts"}
+                or change["date"] != day or change["side"] not in ("left", "right", None)
+                or not isinstance(change["version"], str) or not re.fullmatch("[a-f0-9]{64}", change["version"])
+                or not isinstance(change["receipts"], list) or len(change["receipts"]) > 12
+                or bool(change["receipts"]) != bool(change["side"])
+                or any(not isinstance(r, str) or not re.fullmatch(r"[btlmrcu][0-9]{10}\.[A-Za-z0-9_-]{43}", r)
+                       for r in change["receipts"])):
+            raise ValueError("Invalid direction save")
+        return json.dumps(change, separators=(",", ":")).encode()
     if outing:
         if (not isinstance(change, dict) or set(change) != {"date", "outing", "version", "assessment"}
                 or change["date"] != day or change["assessment"] not in (
@@ -193,7 +203,7 @@ def number_control(body):
 
 
 def fetch(target, mime, images, key_file, worker_file, *, correction=None, numbers=False):
-    if REVIEW.fullmatch(target) and (not images or mime != JSON):
+    if (REVIEW.fullmatch(target) or target.endswith("/directions")) and (not images or mime != JSON):
         raise ValueError("Image grant required")
     if NUMBERS.fullmatch(target) and (not numbers or mime != JSON):
         raise ValueError("Nightly numbers grant required")
@@ -211,9 +221,9 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None, numbe
         headers = {"Authorization": "Bearer " + token}
         if numbers and NUMBERS.fullmatch(target):
             headers["X-Guardian-Numbers"] = "read" if correction is None else "manage"
-        if correction is not None and target.endswith("/outing"):
+        if correction is not None and target.endswith(("/outing", "/directions")):
             headers["X-Guardian-Outing-Editor"] = "1"
-        if images and correction is None and (target.endswith("/context") or REVIEW.fullmatch(target)):
+        if images and (target.endswith(("/context", "/directions")) or REVIEW.fullmatch(target)):
             headers["X-Guardian-Still-Index"] = "1"
         if correction is None:
             upstream.request("GET", target, headers=headers)
@@ -233,6 +243,7 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None, numbe
             document = json.loads(data)
             document.pop("stills", None)
             document.pop("directionChecks", None)
+            document.pop("tripHistory", None)
             for source in document.get("sources", []):
                 source["event_images"] = False
             for event in document.get("events", []):
@@ -301,14 +312,17 @@ class Viewer(BaseHTTPRequestHandler):
                 return self.respond(403)
             policy = read(self.server.policy)
             device = grant(self.headers, policy, whois, body_size=len(body))
-            grant_name = {"correction": "corrections", "outing": "outing_reviews", "numbers": "manage_numbers"}[action]
+            grant_name = {"correction": "corrections", "outing": "outing_reviews", "directions": "outing_reviews",
+                          "numbers": "manage_numbers"}[action]
             if not device or device.get(grant_name) is not True or not self.approved_request(policy, body):
+                return self.respond(403)
+            if action == "directions" and device.get("images") is not True:
                 return self.respond(403)
             if action == "numbers" and device.get("nightly_numbers") is not True:
                 return self.respond(403)
             try:
                 change = (number_control(body) if action == "numbers"
-                          else correction_body(day, body, outing=action == "outing"))
+                          else correction_body(day, body, outing=action == "outing", directions=action == "directions"))
             except (ValueError, RecursionError):
                 return self.respond(400)
             if action == "numbers":
@@ -317,8 +331,11 @@ class Viewer(BaseHTTPRequestHandler):
                 if grant(self.headers, read(self.server.policy), whois, body_size=len(body)) != device:
                     return self.respond(403)
             else:
-                status, data = fetch(f"/api/mornings/{day}/{action}", JSON, False,
+                status, data = fetch(f"/api/mornings/{day}/{action}", JSON, action == "directions",
                                      self.server.key, self.server.worker, correction=change)
+                if action == "directions" and grant(self.headers, read(self.server.policy), whois,
+                                                    body_size=len(body)) != device:
+                    return self.respond(403)
         except (ValueError, OSError, KeyError, TypeError, AttributeError, psutil.Error,
                 subprocess.SubprocessError, HTTPException):
             return self.respond(503)

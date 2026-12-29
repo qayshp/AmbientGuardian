@@ -1,11 +1,12 @@
 """On-demand comparison for a verified morning. No extra persistence or images."""
 from bisect import bisect_right
 from collections import Counter
+import hashlib
 import re
 import sqlite3
 from statistics import median
 
-from . import direction, outing_reviews, outings
+from . import direction, outing_reviews, outings, trip_history
 from .history import millis
 from .morning import DAY, matches_records, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
@@ -100,7 +101,8 @@ def _describe(rows):
     return message
 
 
-def comparison(day, read, saved, layout, *, zone=None, available=None, plans=None, selected_only=False):
+def comparison(day, read, saved, layout, *, zone=None, available=None, plans=None, selected_only=False,
+               catalogs=None):
     """One bounded metadata read at a time. Preserve the selected morning's supplements."""
     rows, result = [], {}
     for offset in range(1 if selected_only else 7):
@@ -205,14 +207,21 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                                       shared=len(periods) != len(set(periods)),
                                       continued=0 in periods)
                 row["passage"] = dict(count=len(groups), pairs=[clock(g.start) for g in groups if g.pair])
-                if not offset:
+                if not offset or catalogs is not None:
                     decisions = ([(x["start"], x["end"], x["status"]) for x in story["trips"]] if story else
                                  re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ([^|\n]+) \| ", copy, re.M))
                     trips = [(a, b) for a, b, _ in decisions]
                     detail, stills = outings.review(night, groups, keys, checks, clock,
-                                                     available=available, trips=trips, pairs=pairs)
+                                                     available=None if offset else available, trips=trips, pairs=pairs)
+                    if catalogs is not None:
+                        entry = trip_history.catalog(night, keys, detail, decisions, pairs, replay=bool(story))
+                        entry.update(date=str(date), digest=hashlib.sha256(copy.encode()).hexdigest())
+                        catalogs[str(date)] = entry
+                    if offset:
+                        continue
                     result["passageActivity"] = detail
-                    result["outingTargets"] = outing_reviews.targets(night, keys, detail, decisions)
+                    result["outingTargets"] = (entry["outingTargets"] if catalogs is not None else
+                                               outing_reviews.targets(night, keys, detail, decisions))
                     if stills:
                         result["stills"] = stills
                     if plans is not None and available and pairs:
