@@ -6,7 +6,7 @@ contemporaneous check evidence. A replay cannot recover missed negatives.
 from itertools import pairwise
 
 from .history import millis
-from .night_checks import LIMITED_PERSON, SCENE_ONLY, _long_break
+from .night_checks import LIMITED_PERSON, MIN_RESULTS, SCENE_ONLY, _long_break
 from .passage import (BRIGHT, BRIEF, DIM, EDGE_MOTION, LIGHT, MAX_GAP, MIN_GAP,
                       MINUTE, MOTION, NEARBY, PERSON, Index, Notice, _groups)
 
@@ -72,7 +72,25 @@ def _coverage(keys, labels, checks, series, b, c):
     return True, ("Limited person checks in " + " and ".join(weak) + "." if weak else "")
 
 
-def assess(rows, keys, labels, checks, series, clock):
+def _sampled_pause(points, b, c):
+    """Require a complete minute of usable passage negatives inside the gap.
+
+    A lack of recorded onsets is insufficient. Use the live samples only.
+    """
+    first = (b + EDGE_MOTION + MINUTE - 1) // MINUTE * MINUTE
+    last = c - EDGE_MOTION
+    buckets = {}
+    for p in points:
+        if first <= p.slot < last:
+            if p.positive is not None:
+                return False
+            if p.person and p.scene:
+                buckets.setdefault(p.slot // MINUTE * MINUTE, []).append(p.slot)
+    return any(at + MINUTE <= last and len(slots) >= MIN_RESULTS
+               and not _long_break(slots, at, at + MINUTE) for at, slots in buckets.items())
+
+
+def assess(rows, keys, labels, checks, series, clock, *, paired_edges=()):
     """Return at most one interpretation per pair. Only Possible enters the estimate."""
     if len(keys) != 3 or len(set(keys)) != 3 or len(labels) != 3:
         return []
@@ -107,8 +125,10 @@ def assess(rows, keys, labels, checks, series, clock):
         cycle = _lighting(surrounding, a, b, c, d)
         conflict, motion, opposite = _motion(surrounding, b, c)
         bracket = origin.previous(a-1, NEARBY-1) and origin.following(d+1, NEARBY-1)
-        # An incomplete light pattern needs independent support at both ends.
-        if not cycle and not (motion and (opposite or bracket)):
+        # Without a light cycle, a compact pair can qualify only with an
+        # independently sampled pause as well as all ordinary route checks.
+        extra = not cycle and not (opposite or bracket) and motion and (b, c) in paired_edges
+        if not cycle and not (motion and (opposite or bracket)) and not extra:
             continue
         corroborated = cycle != "single" or motion or bracket
         if cycle == "double":
@@ -121,6 +141,9 @@ def assess(rows, keys, labels, checks, series, clock):
                 cue += f" {labels[0]} detected a person before and after."
             else:
                 cue += " Someone could have stayed in the passage."
+        elif extra:
+            cue = (f"{labels[1]} recorded movement and a person both times. "
+                   "The lights and direction do not establish a return.")
         elif opposite:
             cue = f"{labels[1]} recorded movement in opposite directions."
         else:
@@ -147,9 +170,13 @@ def assess(rows, keys, labels, checks, series, clock):
             covered, reason = _coverage(keys, labels, checks, series, b, c)
             edge = any(x.room == other and x.kind in MOTION
                        for x in all_signals.between(a-EDGE_MOTION, d+EDGE_MOTION))
+            if extra:
+                corroborated = covered and _sampled_pause(series[hall], b, c)
+                cue += (" A full minute of sampled passage checks found no person between sightings."
+                        if corroborated else " A clear pause in passage sightings could not be verified.")
             if covered and not edge and corroborated:
                 status = "Possible"
-            elif cycle == "double" or covered or (opposite and bracket):
+            elif extra or cycle == "double" or covered or (opposite and bracket):
                 status = "Review"
             else:
                 status = "Unresolved"
