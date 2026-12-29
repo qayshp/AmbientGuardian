@@ -44,10 +44,10 @@ def model_files(directory=DEFAULT_DIR):
     return paths
 
 
-def install(directory=DEFAULT_DIR):
+def install(directory=DEFAULT_DIR, *, assets=ASSETS):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    for model, filename, size, digest in ASSETS:
+    for model, filename, size, digest in assets:
         path = directory / filename
         if not verified(path, size, digest):
             url = f"https://media.githubusercontent.com/media/opencv/opencv_zoo/{REVISION}/models/{model}/{filename}"
