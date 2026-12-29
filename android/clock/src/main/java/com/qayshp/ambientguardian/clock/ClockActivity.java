@@ -35,6 +35,8 @@ public final class ClockActivity extends Activity {
     private CameraPreview preview;
     private ClockFace face;
     private String zoneId;
+    // Wall time drives the face and its next tick. Capture uses elapsed time only.
+    java.util.function.LongSupplier wallMillis = System::currentTimeMillis;
     private long renderedMinute = Long.MIN_VALUE;
     private boolean controlsVisible, resumed, stopping;
     private long startingUntil;
@@ -54,7 +56,7 @@ public final class ClockActivity extends Activity {
             if (controlsVisible) {
                 if (active || pending) ui.postDelayed(this, 250);
             } else {
-                long toMinute = 60000 - System.currentTimeMillis() % 60000;
+                long toMinute = 60000 - wallMillis.getAsLong() % 60000;
                 ui.postDelayed(this, active || pending ? Math.min(2000, toMinute) : toMinute);
             }
         }
@@ -137,7 +139,7 @@ public final class ClockActivity extends Activity {
         if (active) startingUntil = 0;
         if (!controlsVisible) {
             setTextIfChanged(entry, getText(active ? R.string.camera_enabled : R.string.camera_controls));
-            long wallTime = System.currentTimeMillis();
+            long wallTime = wallMillis.getAsLong();
             String currentZone = TimeZone.getDefault().getID();
             if (!currentZone.equals(zoneId)) {
                 Locale locale = getResources().getConfiguration().getLocales().get(0);

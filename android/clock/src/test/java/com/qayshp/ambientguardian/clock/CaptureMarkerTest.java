@@ -24,7 +24,7 @@ public class CaptureMarkerTest {
     private final SharedPreferences prefs = Recovery.prefs(app);
 
     private void seedAfterWrite() {
-        // Model loss just after commit, before FrameSource.update or preview assignment.
+        // Simulate process loss with an existing marker, before the next resume.
         long install = CaptureService.installation(app);
         assertTrue(install >= 0);
         assertTrue(prefs.edit().putBoolean("enabled", true).putBoolean("camera", true)
@@ -41,7 +41,7 @@ public class CaptureMarkerTest {
         assertNull(shadowOf(app).getNextStartedService());
     }
 
-    @Test public void displayRetryExhaustionAloneDoesNotSpendAnUnpublishedMarker() {
+    @Test public void displayRetryExhaustionAloneDoesNotSpendTheMarker() {
         seedAfterWrite();
         Recovery receiver = new Recovery();
         for (int i = 0; i < 4; i++) {

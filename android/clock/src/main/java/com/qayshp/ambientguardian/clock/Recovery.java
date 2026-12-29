@@ -24,9 +24,9 @@ public final class Recovery extends BroadcastReceiver {
     static boolean consumeLive(Context c) {
         SharedPreferences p = prefs(c);
         if (!p.contains("live")) return false;
-        long saved = p.getLong("live", -1);
-        return p.edit().remove("live").commit() && saved >= 0
-                && saved == com.qayshp.ambientguardian.node.CaptureService.installation(c);
+        Object saved = p.getAll().get("live");
+        return p.edit().remove("live").commit() && saved instanceof Long && (Long) saved >= 0
+                && (Long) saved == com.qayshp.ambientguardian.node.CaptureService.installation(c);
     }
 
     static void configure(ClockActivity c, boolean on) {
