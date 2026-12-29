@@ -1,87 +1,11 @@
 """Offline contrast of passage-review rules on invented, labelled timelines."""
-from bisect import bisect_left, bisect_right
 from collections import Counter
-from dataclasses import dataclass
 from unittest.mock import patch
 
-from hub.history import iso, millis
-from hub.night_checks import INTERRUPTIONS, NEW_SESSION, UNMEASURED
-from hub.outings import COMPACT, periods
-from hub.passage import EDGE_MOTION, MINUTE, MOTION, PERSON
-
-
-@dataclass
-class MotionPair:
-    bursts: tuple
-    sightings: tuple
-    trail: int | None
-
-    @property
-    def start(self):
-        return self.bursts[0][0][0]
-
-    @property
-    def end(self):
-        return self.bursts[1][-1][0]
-
-
-def motion_pairs(rows, passage, midnight, end, checks, *, both=False):
-    """Review leads only. Build the rhythm from movement, never from person notices.
-
-    A sighting must be near an actual motion record, on the same source.
-    Burst gaps exceed twice the 45 s margin, so a vote cannot serve two sides.
-    """
-    if not checks:
-        return []
-    moves = (e for e in rows if e["type"] in MOTION)
-    seen = [(millis(e["at"]), e) for e in rows if e["room_id"] == passage and e["type"] == PERSON]
-    times = [t for t, _ in seen]
-    pairs = []
-    for group in periods(moves, passage, midnight, end, checks):
-        bursts = group.bursts
-        if group.interrupted or len(bursts) not in (2, 3):
-            continue
-        if len(bursts) == 3 and len(bursts[2]) != 1:
-            continue
-        if any(b[-1][0] - b[0][0] > COMPACT for b in bursts[:2]):
-            continue
-        directions = [{e.get("direction") for _, e in b if e.get("direction")} for b in bursts[:2]]
-        opposite = ({"left_to_right", "right_to_left"}, {"top_to_bottom", "bottom_to_top"})
-        if any(len(side) > 1 for side in directions) or (all(directions) and set.union(*directions) not in opposite):
-            continue
-        sources = {e["source_id"] for b in bursts for _, e in b}
-        if len(sources) != 1:
-            continue
-        lo = max(midnight, group.start - EDGE_MOTION)
-        hi = min(end - 1, group.end + EDGE_MOTION)
-        nearby = seen[bisect_left(times, lo):bisect_right(times, hi)]
-        if any(e["source_id"] not in sources for _, e in nearby):
-            continue
-
-        def supporting(burst):
-            stamps = [t for t, _ in burst]
-            return [(t, e) for t, e in nearby
-                    if bisect_left(stamps, t - EDGE_MOTION) < bisect_right(stamps, t + EDGE_MOTION)]
-
-        left, right = map(supporting, bursts[:2])
-        if not (left and right):
-            # A single background vote or stray motion cannot carry a side alone.
-            if both or len(left or right) < 2 or len(bursts[1 if left else 0]) < 2:
-                continue
-        trail = None
-        if len(bursts) == 3:
-            if not left or not right or supporting(bursts[2]):
-                continue
-            trail = group.end
-        # A supporting sighting just outside the motion window must not
-        # straddle a known camera interruption, either.
-        first = min(group.start, left[0][0]) if left else group.start
-        last = max(group.end, right[-1][0]) if right else group.end
-        if any(g["index"] == 2 and g["reason"] in INTERRUPTIONS and
-               g["start"] <= last and g["end"] > first for g in checks["gaps"]):
-            continue
-        pairs.append(MotionPair(tuple(bursts[:2]), (left, right), trail))
-    return pairs
+from hub.history import iso
+from hub.night_checks import NEW_SESSION, UNMEASURED
+from hub.outings import motion_pairs, periods
+from hub.passage import MINUTE, MOTION, PERSON
 
 
 # A script labels an out-and-back movement independently of the camera reports.
@@ -158,8 +82,8 @@ def compare(method, burst=2, separate=12):
             if method == "combined":
                 pairs = [group.pair for group in periods(rows, HALL, MID, END, checks) if group.pair]
             else:
-                pairs = [item.bursts for item in motion_pairs(rows, HALL, MID, END, checks,
-                                                              both=method == "both")]
+                pairs = [item.bursts for item in motion_pairs(rows, HALL, MID, END, checks)
+                         if method != "both" or all(item.sightings)]
 
             def first(side):
                 return next(((t-MID)//1000 for t, e in side if e["type"] in MOTION), (side[0][0]-MID)//1000)

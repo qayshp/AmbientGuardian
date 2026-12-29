@@ -4,12 +4,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import unittest
 
+from hub import outing_reviews, outings
 from hub.events import WindowTooLarge
 from hub.history import iso
 from hub.morning import DAY, render, window
 from hub.night_checks import camera_checks
 from hub.passage import MINUTE, Route
-from hub.story import build
+from hub.story import _clock, build
 from hub.week import comparison, EVENING, MORNING
 
 
@@ -262,6 +263,79 @@ class WeekTests(unittest.TestCase):
         self.assertNotIn("stills", changed)
         self.assertNotIn("passageActivity", changed)
         self.assertNotIn("passage", changed["week"]["rows"][0])
+        self.assertNotIn("outings", changed["week"]["rows"][0])
+
+    def test_outings_are_separate_from_movement_and_saved_route(self):
+        a, b = self.bounds[0]
+        midnight = a + 120*MINUTE
+        rooms = dict(a="Study", b="Hall", c="Loft")
+        checks = dict(rooms=[dict(label=name, total=300, person=300, scene=300)
+                             for name in rooms.values()], other="Loft", gaps=[], outcomes=[])
+        snapshot = dict(self.reports[a], bathroom_review=checks)
+        rows = snapshot["events"]
+
+        def add(seconds, room="b", kind="motion_in_view"):
+            event = dict(at=iso(midnight+seconds*1000), id=f"{len(rows):024x}", type=kind,
+                         room_id=room, room_label=rooms[room], source_id="source-"+room)
+            rows.append(event)
+            return event["id"]
+
+        # Two outings within one period. The first has conflicting evidence
+        # and a sighting in the motion pause. The second has a prolonged end.
+        for t in (60, 420, 1200, 1600):
+            add(t)
+            add(t+1, kind="person_detected")
+        pause = add(235, kind="person_detected")
+        home = add(266, "a", "person_detected")
+        elsewhere = add(280, "c", "person_detected")
+        for t in (1661, 1722):
+            add(t, kind="person_detected")
+        # A weaker two-burst pattern stays outside the possible outings.
+        add(2500)
+        add(2501, kind="person_detected")
+        add(2505, kind="person_detected")
+        add(2710)
+        add(2720)
+        rows.sort(key=lambda e: e["at"])
+        snapshot["story"] = build(snapshot, a, b, tuple(rooms), checks, {}, zone=timezone.utc)
+        saved = render(snapshot, a, b, timezone.utc)
+        self.copies[str(self.day)] = saved
+
+        def read(allowed=None):
+            return comparison(self.day, lambda start, _: self.reports[start+EVENING], self.copies.get,
+                              lambda *_: (tuple(rooms), checks), zone=timezone.utc, available=allowed)
+
+        current = read(lambda ids: ids)
+        row = current["week"]["rows"][0]
+        self.assertEqual(row["periods"], 2)
+        self.assertIsNone(row["possible"])
+        self.assertEqual(row["outings"], dict(starts=["12:01 AM", "12:20 AM"], partial=1,
+                                              shared=True, continued=False))
+        noisy, long, partial = current["passageActivity"]["patterns"]
+        self.assertEqual(noisy["inPassage"], "12:03 AM")
+        self.assertEqual((noisy["atOrigin"], noisy["elsewhere"]), ("12:04 AM", "12:04 AM"))
+        self.assertFalse(noisy["prolonged"])
+        self.assertTrue(long["prolonged"])
+        self.assertEqual(partial["sightings"], ["12:41 AM", None])
+        self.assertNotIn(home, json.dumps(current["week"]))
+        photo_ids = [p["id"] for p in current["stills"][noisy["key"]]]
+        self.assertTrue({pause, home, elsewhere}.issubset(photo_ids))
+        self.assertEqual(len(photo_ids), len(set(photo_ids)))
+        self.assertEqual(read(), read(lambda ids: set()))
+        self.assertNotIn("stills", read())
+        self.assertEqual(read()["outingTargets"], current["outingTargets"])
+        # Independently regenerate the old keys against the original review.
+        clock = _clock(a, b, timezone.utc)
+        groups = outings.periods(rows, "b", midnight, b, checks)
+        original, _ = outings.review(rows, groups, tuple(rooms), checks, clock)
+        self.assertEqual(original["items"], current["passageActivity"]["items"])
+        decisions = [(t["start"], t["end"], t["status"]) for t in snapshot["story"]["trips"]]
+        self.assertEqual(outing_reviews.targets(rows, tuple(rooms), original, decisions), current["outingTargets"])
+        self.assertEqual(render(snapshot, a, b, timezone.utc), saved)
+        self.copies.clear()
+        missing = read()
+        self.assertNotIn("outings", missing["week"]["rows"][0])
+        self.assertNotIn("passageActivity", missing)
 
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):

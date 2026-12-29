@@ -101,7 +101,13 @@ def check():
             # Two passage bursts, one with a missed person, and unrelated
             # rapid changes in the other camera. Public JPEGs only.
             timed += [(11160, "B", "person_detected"), (11165, "B", "motion_in_view"),
-                      (11520, "B", "motion_in_view")]
+                      (11180, "B", "person_detected"),
+                      (11520, "B", "motion_in_view"), (11526, "B", "motion_in_view")]
+            # Another visit within the same whole-house movement period.
+            # The middle notice must not split the two bursts of motion.
+            timed += [(12300, "B", "motion_in_view"), (12305, "B", "person_detected"),
+                      (12480, "B", "person_detected"), (12660, "B", "motion_in_view"),
+                      (12665, "B", "person_detected")]
             # A separate evening return with an intervening person detection.
             timed += [(5810, "B", "view_brighter"), (5820, "B", "person_detected"),
                       (5825, "B", "motion_in_view"), (6010, "C", "person_detected"),
