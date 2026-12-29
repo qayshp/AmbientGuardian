@@ -6,7 +6,34 @@ camera requests, client credentials or event processing belong in this helper.
 from collections import Counter
 from math import floor, ceil, isfinite
 
-from hub.rooms import MAX_AGE_S
+from hub.rooms import MAX_AGE_S, TIME_BASES, TIMED_OUTCOMES
+
+
+def _stages(totals):
+    """Freeze just the bounded operator counters. Discard any unrelated fields."""
+    keys = ("count", "source_age", "request", "after_receipt", "publication")
+    values = {}
+    for basis in TIME_BASES:
+        for kind in TIMED_OUTCOMES:
+            bucket = totals.get(basis, {}).get(kind)
+            if bucket is not None:
+                counters = {name: bucket[name] for name in keys}
+                if any(type(c) is not int or c < 0 for c in counters.values()):
+                    raise ValueError("Invalid timing totals")
+                values[basis, kind] = counters
+    return values
+
+
+def _averages(first, last):
+    result = {}
+    for (basis, kind), totals in last.items():
+        baseline = first.get((basis, kind), {})
+        delta = {k: v - baseline.get(k, 0) for k, v in totals.items()}
+        count = delta.pop("count")
+        if count:
+            means = {k: round(v / (count * 1000), 2) for k, v in delta.items()}
+            result.setdefault(basis, {})[kind] = dict(count=count, **means)
+    return result
 
 
 def _percentile(histogram, fraction):
@@ -28,6 +55,7 @@ def _percentile(histogram, fraction):
 class _Source:
     def __init__(self):
         self.first = self.previous = None
+        self.initial_stages = self.stages = None
         self.reads = Counter(current=0, expired=0, low_contrast=0, other=0)
         self.ages = Counter()  # One bin per possible millisecond, no sequence of observations.
 
@@ -38,6 +66,19 @@ class _Source:
         delta = [a - b for a, b in zip(counts, self.previous or (0, 0, 0))]
         if min(delta) < 0 or max(delta) > delta[0]:
             raise ValueError("Invalid or reset check counters")
+        stages = _stages(health["stage_us"]) if "stage_us" in health else None
+        if self.previous is None:
+            self.initial_stages = stages
+        elif (stages is None) != (self.stages is None):
+            raise ValueError("Timing availability changed")
+        elif stages is not None:
+            if any(key not in stages or any(stages[key][k] < v for k, v in bucket.items())
+                   for key, bucket in self.stages.items()):
+                raise ValueError("Timing counters reset")
+            measured = sum(v["count"] - self.stages.get(k, {}).get("count", 0) for k, v in stages.items())
+            if measured > delta[0]:
+                raise ValueError("More timings than checks")
+        self.stages = stages
         advanced = self.previous is not None and delta[0] > 0
         self.first = self.first or counts
         self.previous = counts
@@ -70,10 +111,13 @@ class _Source:
 
     def summary(self):
         slots, person, scene = [a - b for a, b in zip(self.previous, self.first)]
-        return dict(slots=slots, person_usable=person, scene_received=scene,
-                    reads=dict(self.reads), timed=sum(self.ages.values()),
-                    age_median_ms=_percentile(self.ages, .5),
-                    age_p90_ms=_percentile(self.ages, .9))
+        result = dict(slots=slots, person_usable=person, scene_received=scene,
+                      reads=dict(self.reads), timed=sum(self.ages.values()),
+                      age_median_ms=_percentile(self.ages, .5),
+                      age_p90_ms=_percentile(self.ages, .9))
+        if self.stages is not None:
+            result["stage_mean_ms"] = _averages(self.initial_stages, self.stages)
+        return result
 
 
 class FreshnessWindow:
