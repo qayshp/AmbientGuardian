@@ -11,6 +11,7 @@ import time
 import cv2
 import numpy as np
 
+from experiments.feed_freshness import FreshnessWindow
 from hub.dashboard import Dashboard, DashboardServer
 from hub.fixture import fixture_node
 
@@ -77,14 +78,17 @@ def check():
         start = time.monotonic()
         poll.start()
         interrupted = False
+        window = FreshnessWindow()
         try:
             while time.monotonic() - start < 89:
                 view = read("/api/state")
                 assert view["history"]["status"] == "ok"
+                window.observe(view)
                 interrupted |= view["source_health"]["b"]["gap"]
                 timeline = read("/api/events")["events"]
                 time.sleep(.5)
             view = read("/api/state")
+            window.observe(view)
         finally:
             stop.set()
             poll.join(5)
@@ -94,6 +98,7 @@ def check():
         print("seconds", round(time.monotonic()-start, 2), "reads", len(timings),
               "read-p95-ms", sorted(timings)[int(.95*len(timings))], "bytes", db.stat().st_size,
               "events", len(timeline), "images", sum(bool(e["has_image"]) for e in timeline))
+        print("By enabled source, first read as baseline", window.summary(), flush=True)
         for name in "abc":
             print(name, totals[name], status[name]["recoveries"], status[name].get("losses"),
                   status[name].get("low_contrast_scene"), flush=True)

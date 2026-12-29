@@ -31,9 +31,25 @@ Keep retry waits and deadline misses separate. Discard late results. At timeout,
 
 **Session breakdown.** Each source's `source_health.losses` has one fixed category per settled check with neither usable signal. Missing keys mean zero when this map exists. Older hubs omit the map. The `deadline` and `busy` counts split `sample_checks.missed`. A late round followed by a busy worker counts once in each. The `retry` count matches `backoff`. Do not add these legacy counts again. A settings cancellation is separate. `low_contrast_scene` is a subset of scene replies and never a loss. No raw errors, captures or diagnostic timeseries are saved.
 
-The first rejection point distinguishes a repeated frame, an age bound already exceeded on arrival, expiry during processing and expiry before publication. Age includes rechecking the route and waiting to enter the room state lock. A synthetic regression against `ce7795d` on 2026-12-29 accepted a 1,950 ms frame after a further 100 ms delay before publication. With the revised check, 2,000 ms still qualifies and 2,001 ms contributes neither signal, a sighting, an evidence request nor an overnight success. This test establishes a possible failure mode. It cannot diagnose previous household gaps. In the next approved trial compare the counters for the same worker before and after a gap, keeping the age limit and two-second cadence fixed.
+The first rejection point distinguishes a repeated frame, an age bound already exceeded on arrival, expiry during processing and expiry before publication. Age includes rechecking the route and waiting to enter the room state lock. A synthetic regression against `ce7795d` on 2026-12-29 accepted a 1,950 ms frame after a further 100 ms delay before publication. With the revised check, 2,000 ms still qualifies and 2,001 ms contributes neither signal, a sighting, an evidence request nor an overnight success. This test establishes a possible failure mode. It cannot diagnose previous household gaps. The [pilot comparison](experiments.md#december-29-2026--viewer-rollout-and-feed-checks) used the same worker at both ends. Keep the age limit and two-second cadence fixed for the next comparison.
 
 Run `python -m unittest discover -s tests -p test_offline_dashboard.py -v` for the three-source mid-session loss, peer progress, recovery, identity and still-preservation checks. Repeat for `test_source_retry.py` and `test_rooms.py` for controlled clocks, overlap and stale evidence.
+
+### Usable checks and current readings
+
+A usable result can expire before its replacement arrives. Keep these measurements separate in the [three-source rehearsal](#three-local-feeds-under-load).
+
+| Question | Denominator | Interpretation |
+| --- | --- | --- |
+| How often did a scheduled check yield a usable person result or scene reply? | Settled slots since the first read | `person_usable` includes positive and negative results. A scene can remain useful in low light. |
+| At a given read, was there still a current person result? | Successful status reads, including the first | `current` combines positive and negative. `expired` means a previously accepted result aged out. Low contrast and other unavailable results stay separate. |
+| How much of the two-second allowance was already used at publication? | Distinct accepted person results seen advancing during the window | Median and 90th percentile of the upper age bound in milliseconds. Browser delivery adds further delay. |
+
+[FreshnessWindow](../experiments/feed_freshness.py) consumes the existing state responses in memory. For a current or subsequently expired result, `age_s - last_reply_s` removes the time since publication on the same monotonic clock. A loss at publication also says “Observation expired” but has a nonzero consecutive loss count. Classify that as unavailable. Count a result's age once even if read repeatedly. A skipped result contributes no inferred timing.
+
+For an approved comparison, feed snapshots to `window.observe(state)` from one verified worker and call `window.summary()` in enabled-source order. Keep raw responses private. Discard the window on worker replacement, changed settings, roster changes or a counter reset. Record failed reads separately. Vary the observation point relative to the two-second poll, since a synchronized reader can consistently catch the same part of each interval. Neither percentage measures time covered, accuracy, occupancy or visits.
+
+Run `python -m unittest discover -s tests -p test_feed_freshness.py -v`. On December 29, 2026, with the application at `11a0aa5` on Windows ARM64, the public rehearsal returned 45 usable results on A. Of 172 state reads, 163 were current, eight had expired and one preceded a result. The median upper age at publication was 91 ms. Use the same readings and cadence when comparing candidates. The [pilot](experiments.md#december-29-2026--viewer-rollout-and-feed-checks) has different source and transport costs. The next [timing comparison #112](https://github.com/qayshp/AmbientGuardian/issues/112) must separate source age, request, processing and publication before tuning.
 
 ### Three local feeds under load
 
