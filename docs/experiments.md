@@ -2,6 +2,16 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Direction from ordered stills
+
+**[Experiment #123](https://github.com/qayshp/AmbientGuardian/issues/123).** Use the [two timed motion bursts](coverage.md#possible-outings-in-a-morning-briefing) as the starting point. Test the order of replayed person boxes within each burst independently. An approach, a later return, and a conflicting sequence are different observations. None establishes identity or a destination. An intervening sighting in another room remains visible.
+
+Run `python -m experiments.direction_cases` and `python -m unittest discover -s tests -p "test_direction_review.py"`. The [15 invented sequences](../experiments/direction_cases.py) returned four pairs in the expected directions, four conflicts, four unclear, two toward only and one return only. One of the four pairs intentionally uses two different people. Box positions alone cannot distinguish this case from one person returning. These checks test decisions with invented coordinates. They do not measure detector performance.
+
+**Rule for comparison.** Take up to eight distinct times per burst, including two from each end and samples between. Use the existing person threshold above 0.35. Reject tiny boxes, and thin side fragments covering almost the full height. Require box centers in opposite outer 35% bands, at least one score of 0.50 or higher, and a separation of 1–90 seconds. A change back across the bands makes the burst ambiguous. Swapping the selected destination side reverses the interpretation. A sparse sample may miss a turn.
+
+**Limits and next check.** A private development replay exposed false reversals from clipped boxes. Rejecting narrow edge slivers removed those errors but also missed a plausible approach. Excluding all close-ups lost additional evidence. Keep the narrower rule fixed for a further comparison. Independently observed negative cases are still needed before using a count as a reliable estimate. Keep derived positions ephemeral. Any pilot needs per-source and viewer permission checks, bounded work outside live inference, and an explicit distinction between photo evidence and the original assessment.
+
 ## December 29, 2026 · Morning briefing verification
 
 **On-demand comparison.** [#121](https://github.com/qayshp/AmbientGuardian/pull/121) applied the [passage experiment](#december-29-2026--passage-motion-comparison) to [three separate measures](coverage.md#possible-outings-in-a-morning-briefing). The original report still supplies the bathroom estimate. Replaying identical retained rows with the earlier and current movement rule gave identical period starts. A change in alerts can reflect visibility, repeated detections or a longer pause. Private review found examples of missed detections on returns and stationary objects mistaken for people. A picture can support a route without establishing who moved, why, or whether they were asleep. Compare the same rule across nights and check the camera view independently of frame freshness.
