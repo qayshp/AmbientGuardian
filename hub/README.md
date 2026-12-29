@@ -185,7 +185,7 @@ In **Overnight activity → Nightly numbers & fixed reference**, choose **Throug
 
 The paired local dashboard can manage this history. The [private viewer](#read-only-tailscale-viewer) needs `"nightly_numbers":true` to read, plus `"manage_numbers":true` to reset or clear. Apply only approved grants across the device's address entries. Existing photo, time and outing grants confer neither right. Verify withdrawal and [retention](../docs/privacy.md#compact-nightly-history) before relying on a new installation.
 
-For a disposable check run `python -m unittest discover -s tests -p test_nightly_numbers.py -v`. With the [browser prerequisites](#last-7-nights), set `AG_NUMBERS=1` for `python tests/browser/morning.py`. Add `AG_GALLERY_WEBKIT=1` for WebKit. The reference fixture, buttons and date picker use a temporary archive. Unset these switches to run the normal briefing checks.
+For a disposable check run `python -m unittest discover -s tests -p test_nightly_numbers.py -v`. Follow the [upgrade rehearsal](../docs/experiments.md#december-28-2026--fixed-movement-reference) to test the packaged candidate across restarts. With the [browser prerequisites](#last-7-nights), set `AG_NUMBERS=1` for `python tests/browser/morning.py`. Add `AG_GALLERY_WEBKIT=1` for WebKit. The reference fixture, buttons and date picker use a temporary archive. Unset these switches to run the normal briefing checks.
 
 ### Offline sources
 
