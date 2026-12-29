@@ -1,7 +1,7 @@
 "use strict";
 
 // Display verified snapshots and any dated review as text, never as markup.
-function morningBriefing(report, saveCorrection = null, showPhotos = null, saveOuting = null) {
+function morningBriefing(report, saveCorrection = null, showPhotos = null, saveOuting = null, direction = null) {
   const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
   const fragment = document.createDocumentFragment();
   const node = (tag, content, css) => {
@@ -307,6 +307,158 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     return n ? n + " possible outing" + (n === 1 ? "" : "s") : "Outings unknown";
   }
 
+  function directionPanel(lead) {
+    const offers = report.directionChecks, patterns = activityReview.patterns;
+    if (!direction || !showPhotos || !Array.isArray(offers) || !offers.length || offers.length > 12 ||
+        !offers.every((o, n) => Number.isInteger(o?.index) && o.index >= 0 && patterns[o.index] &&
+          (!n || o.index > offers[n-1].index) && /^[0-9a-f]{32}$/.test(o.token) &&
+          Number.isSafeInteger(o.expiresAt))) return;
+    const panel = node("div", "", "direction-check");
+    const label = node("label", "Bathroom side in " + activityReview.room + " photos");
+    const side = node("select");
+    for (const name of ["Left", "Right"]) side.add(new Option(name, name.toLowerCase()));
+    label.append(side);
+    const run = node("button", "Check direction in photos", "direction-run");
+    const clear = node("button", "Clear photo results", "direction-clear");
+    clear.type = run.type = "button";
+    clear.hidden = true;
+    const progress = node("p", "", "direction-progress");
+    progress.setAttribute("role", "status");
+    const output = node("div", "", "direction-output");
+    const intro = note("Midnight to 7 AM. Checks existing photos on the hub. Results clear when you leave.");
+    panel.append(label, intro, run, progress, output, clear);
+    lead.append(panel);
+
+    let generation = 0, timer;
+    function reset(message = "") {
+      ++generation;
+      clearTimeout(timer);
+      output.replaceChildren();
+      progress.textContent = message;
+      run.hidden = side.disabled = false;
+      clear.hidden = true;
+      intro.hidden = false;
+    }
+    direction.onClear(reset);
+    side.onchange = () => reset();
+    clear.onclick = () => { reset(); run.focus(); };
+    const expires = Math.min(...offers.map(o => o.expiresAt));
+    function fresh() {
+      const now = direction.now();
+      return Number.isFinite(now) && now < expires;
+    }
+    function expired() {
+      reset("Photos may have expired. Reopen this report to check what remains.");
+      run.hidden = true;
+    }
+
+    function valid(r, plan, chosen) {
+      const legs = ["left", "right", "mixed", "unclear"];
+      return r?.status === "ok" && r.token === plan.token && r.side === chosen && r.index === plan.index &&
+        ["both", "toward", "return", "limited", "unclear", "conflict"].includes(r.outcome) &&
+        legs.includes(r.first) && legs.includes(r.last) && Array.isArray(r.photos) &&
+        Number.isInteger(r.split) && r.split >= 2 && r.split <= 8 &&
+        r.photos.length-r.split >= 2 && r.photos.length-r.split <= 8 &&
+        r.photos.every(p => /^[0-9a-f]{24}$/.test(p?.id) && typeof p.time === "string" &&
+          p.room === activityReview.room && typeof p.type === "string" &&
+          Number.isSafeInteger(p.expiresAt) && p.expiresAt >= plan.expiresAt);
+    }
+
+    function render(results, chosen) {
+      const toward = r => ["both", "toward", "limited"].includes(r.outcome);
+      const back = r => r.last === (chosen === "left" ? "right" : "left");
+      const counted = results.filter(toward);
+      const strong = counted.filter(r => r.outcome !== "limited").length;
+      const limited = counted.length - strong;
+      const returns = counted.filter(back).length;
+      const other = counted.filter(r => patterns[r.index].elsewhere || patterns[r.index].atOrigin).length;
+      progress.textContent = counted.length ?
+        counted.length + " possible bathroom " + (counted.length === 1 ? "approach" : "approaches") :
+        "Bathroom direction unclear";
+      if (counted.length) {
+        output.append(node("p", strong + " clearer · " + limited + " with limited evidence",
+          "direction-split"));
+        output.append(node("p", returns ?
+          "Movement back across the view was visible for " + returns + " of " + counted.length + "." :
+          "The photos did not show a clear crossing back."));
+      }
+      if (other) output.append(node("p", "Check " + other + (other === 1 ? " sequence" : " sequences") +
+        " with another room reporting a person during the pause.", "direction-warning"));
+      const unknown = results.length-counted.length;
+      const missing = patterns.length-results.length;
+      if (unknown) output.append(note(unknown + (unknown === 1 ? " other sequence was" : " other sequences were") +
+        " inconclusive or conflicting."));
+      if (missing) output.append(note(missing + (missing === 1 ? " sequence was" : " sequences were") +
+        " outside this check. Only retained photos from up to 12 sequences can be checked."));
+      output.append(note("Direction suggests a route. It cannot confirm a bathroom visit, identity or time away. " +
+        "The saved bathroom estimate above stays unchanged."));
+      for (const r of results) {
+        const p = patterns[r.index];
+        const period = p.motion[0][0] + " – " + p.motion[1][1];
+        const title = {both: "Toward and back", toward: "Toward · return unclear",
+          limited: back(r) ? "Limited approach · movement back" : "Limited approach · return unclear",
+          return: "Only movement back", conflict: "Conflicting directions", unclear: "Direction unclear"}[r.outcome];
+        const check = [p.elsewhere && activityReview.other + " at " + p.elsewhere,
+          p.atOrigin && bathroom.rooms[0].label + " at " + p.atOrigin].filter(Boolean);
+        const row = fold(period, title + (check.length ? " · Check other room" : ""), "direction-row");
+        if (check.length) row.append(node("p", "A person was also detected during the pause in " + check.join(" and ") + "."));
+        if (p.inPassage) row.append(note("The passage also registered a person at " + p.inPassage + " during the pause."));
+        if (r.outcome === "limited") row.append(note("Several positions suggest movement toward the " +
+          chosen + ", but cropping, timing or weaker detections limit the evidence."));
+        if (r.outcome === "conflict") row.append(note("The sequence may run the other way or include a turn."));
+        if (!p.sightings.every(Boolean)) row.append(note("Only one burst had a person alert during live monitoring."));
+        for (const [caption, photos] of [["First", r.photos.slice(0, r.split)], ["Later", r.photos.slice(r.split)]]) {
+          const button = node("button", caption + " photos (" + photos.length + ")", "review-photos");
+          button.type = "button";
+          button.setAttribute("aria-label", button.textContent + " · " + period);
+          button.onclick = () => { if (fresh() && direction.active()) showPhotos(photos, 0); };
+          row.append(button);
+        }
+        output.append(row);
+      }
+    }
+
+    run.onclick = async () => {
+      if (!direction.active() || run.hidden) return;
+      if (!fresh()) { expired(); return; }
+      const id = ++generation, chosen = side.value, results = [];
+      timer = setTimeout(expired, Math.max(0, expires-direction.now()));
+      run.hidden = side.disabled = intro.hidden = true;
+      clear.hidden = false;
+      clear.textContent = "Stop checking";
+      const active = () => id === generation && direction.active() && panel.isConnected;
+      try {
+        for (const plan of offers) {
+          if (!active()) return;
+          if (!fresh()) { expired(); return; }
+          progress.textContent = "Checking sequence " + (results.length+1) + " of " + offers.length + "…";
+          let result = await direction.check(chosen, plan.token);
+          // The single-photo viewer shares this slot. Respect its cooldown
+          // without retrying a failed analysis or queueing a stale request.
+          for (const delay of [550, 1550]) {
+            if (result?.status !== "busy") break;
+            await new Promise(resolve => setTimeout(resolve, delay));
+            if (!active()) return;
+            if (!fresh()) { expired(); return; }
+            result = await direction.check(chosen, plan.token);
+          }
+          if (!active()) return;
+          if (!fresh()) { expired(); return; }
+          if (!valid(result, plan, chosen)) throw new Error("Review incomplete");
+          results.push(result);
+        }
+        clear.textContent = "Clear photo results";
+        side.disabled = false;
+        render(results, chosen);
+      } catch (error) {
+        if (!active()) return;
+        reset([401, 403, 404].includes(error.status) ?
+          "Photos or permissions changed. Reopen the report to try again." :
+          "The check could not finish. Try again when the hub is available.");
+      }
+    };
+  }
+
   function measures(row, possible) {
     const data = outingCounts(row);
     const lead = node("div", "", "passage-lead");
@@ -342,6 +494,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       " other pattern had" : " other patterns had") + " person detections at only one end. " +
       (data.partial === 1 ? "It stays" : "They stay") + " outside the count."));
     lead.append(note("Two bursts of passage motion can suggest an outing. They can’t confirm a wake-up or a destination."));
+    if (data) directionPanel(lead);
     if (activityReview.items.length) {
       const jump = node("button", "Review passage & room evidence", "review-jump");
       jump.type = "button";

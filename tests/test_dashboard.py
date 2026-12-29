@@ -157,6 +157,37 @@ class DashboardTests(unittest.TestCase):
         self.assertFalse(self.dashboard.snapshot()["events"][0]["has_image"])
         self.assertEqual(self.request("GET", path, token=self.token)[0], 404)
 
+    def test_direction_requires_current_stills_and_rechecks_before_responding(self):
+        from hub.direction import Plan
+        from hub.retention import PHOTO_MS
+        token = "a"*32
+        path = f"/api/mornings/2030-02-03/direction/left/{token}"
+        plan = Plan(token, 0, tuple(dict(id=f"{i:024x}", expiresAt=PHOTO_MS+i*2000)
+                                    for i in range(4)), 2)
+        headers = {"X-Guardian-Still-Index": "1"}
+        with patch.object(self.dashboard, "morning_context", return_value=plan) as lookup, \
+                patch.object(self.dashboard.state, "event_image", return_value=b"mock") as read, \
+                patch("hub.still_review.positions", return_value=[None]*4) as check:
+            self.assertEqual(self.request("GET", path)[0], 401)
+            self.assertEqual(self.request("GET", path, token=self.token)[0], 403)
+            for invalid in (path+"?id=1", path+"/", path[:-1], path.replace("/left/", "/up/")):
+                self.assertEqual(self.request("GET", invalid, token=self.token, headers=headers)[0], 404)
+            lookup.assert_not_called()
+            read.assert_not_called()
+            status, reply, body = self.request("GET", path, token=self.token, headers=headers)
+            self.assertEqual((status, reply["Cache-Control"]), (200, "no-store"))
+            self.assertEqual(json.loads(body)["outcome"], "unclear")
+            self.assertEqual(lookup.call_count, 2)
+            lookup.assert_called_with("2030-02-03", direction_token=token)
+            check.assert_called_once_with([b"mock"]*4)
+            self.assertEqual([c.args for c in read.call_args_list], [(p["id"],) for p in plan.photos]*2)
+            for changes in ([None], [plan, None]):
+                self.server.stills._next = 0
+                lookup.side_effect = changes
+                code, _, body = self.request("GET", path, token=self.token, headers=headers)
+                self.assertEqual(code, 404)
+                self.assertNotIn(token.encode(), body)
+
     def test_review_requires_pairing_and_still_grant_and_reads_twice(self):
         key = "b"*24
         path = f"/api/events/{key}/review"

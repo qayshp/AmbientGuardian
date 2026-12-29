@@ -23,6 +23,7 @@ IDENTITY = {"Node": {"StableID": "test-device", "User": 123},
             "UserProfile": {"ID": 123, "LoginName": LOGIN}}
 IMAGE = "/api/events/" + "a"*24 + "/image"
 REVIEW = IMAGE.replace("/image", "/review")
+DIRECTION = "/api/mornings/2030-02-01/direction/left/" + "a"*32
 CORRECTION = "/api/mornings/2030-02-01/correction"
 CHANGE = {"date": "2030-01-31", "version": "a"*64, "bedtime": "23:37", "start": None}
 
@@ -81,6 +82,13 @@ class TailnetViewerTest(unittest.TestCase):
         check.assert_not_called()
 
     def test_limit_data_and_paths(self):
+        for path in (DIRECTION, DIRECTION.replace("/left/", "/right/")):
+            self.assertIsNone(viewer.route(path, False))
+            self.assertEqual(viewer.route(path, True), viewer.JSON)
+            with self.assertRaises(ValueError):
+                viewer.fetch(path, viewer.JSON, False, None, None)
+        for bad in (DIRECTION+"?id=test", DIRECTION[:-1], DIRECTION.replace("/left/", "/up/")):
+            self.assertIsNone(viewer.route(bad, True))
         self.assertIsNone(viewer.route(REVIEW, False))
         self.assertIsNone(viewer.route(REVIEW + "?a=b", True))
         self.assertEqual(viewer.route(REVIEW, True), viewer.JSON)
@@ -124,12 +132,16 @@ class TailnetViewerTest(unittest.TestCase):
             self.assertEqual(viewer.fetch("/api/state", viewer.JSON, True, key, None), (200, body))
 
             path = "/api/mornings/2030-02-01/context"
-            payload = json.dumps({"digest": "test", "stills": {"trip0": [{"id": "private"}]}}).encode()
+            payload = json.dumps({"digest": "test", "directionChecks": [{"token": "test"}],
+                                  "stills": {"trip0": [{"id": "private"}]}}).encode()
             response.headers.replace_header("Content-Length", str(len(payload)))
             response.read.return_value = payload
             self.assertEqual(json.loads(viewer.fetch(path, viewer.JSON, False, key, None)[1]), {"digest": "test"})
             self.assertNotIn("X-Guardian-Still-Index", client.request.call_args.kwargs["headers"])
             self.assertEqual(viewer.fetch(path, viewer.JSON, True, key, None), (200, payload))
+            self.assertEqual(client.request.call_args.kwargs["headers"]["X-Guardian-Still-Index"], "1")
+
+            self.assertEqual(viewer.fetch(DIRECTION, viewer.JSON, True, key, None), (200, payload))
             self.assertEqual(client.request.call_args.kwargs["headers"]["X-Guardian-Still-Index"], "1")
 
     def test_correction_worker_identity_and_private_errors(self):

@@ -5,7 +5,7 @@ import re
 import sqlite3
 from statistics import median
 
-from . import outing_reviews, outings
+from . import direction, outing_reviews, outings
 from .history import millis
 from .morning import DAY, matches_records, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
@@ -100,10 +100,10 @@ def _describe(rows):
     return message
 
 
-def comparison(day, read, saved, layout, *, zone=None, available=None):
+def comparison(day, read, saved, layout, *, zone=None, available=None, plans=None, selected_only=False):
     """One bounded metadata read at a time. Preserve the selected morning's supplements."""
     rows, result = [], {}
-    for offset in range(7):
+    for offset in range(1 if selected_only else 7):
         date = day - offset * DAY
         row = _blank(date)
         rows.append(row)
@@ -215,6 +215,8 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                     result["outingTargets"] = outing_reviews.targets(night, keys, detail, decisions)
                     if stills:
                         result["stills"] = stills
+                    if plans is not None and available and pairs:
+                        plans.extend(direction.plans(pairs, copy, detail["room"], clock, available))
         except UNAVAILABLE:
             # A single expired or oversized day must not hide the other six.
             rows[-1] = dict(_blank(date), saved=row["saved"])

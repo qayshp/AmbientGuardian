@@ -16,6 +16,7 @@ import numpy as np
 
 from .detector import MAX_FRAME, jpeg_dimensions
 from .nanodet import NanoDetDetector
+from . import direction
 
 YOLOX = ("object_detection_yolox", "object_detection_yolox_2022nov.onnx", 35858002,
          "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063")
@@ -185,26 +186,76 @@ def _stdin():
                      allow_nan=False, separators=(",", ":")))
 
 
-def isolated(jpeg):
-    """One process and one image in a pipe. No image paths, writes or worker reuse."""
-    jpeg_dimensions(jpeg)
+def _child(data, entry):
     command = ("import sys; sys.path.insert(0,sys.argv[1]);"
-               "from hub.still_review import _stdin; _stdin()")
+               f"from hub.still_review import {entry}; {entry}()")
     env = {k: v for k, v in os.environ.items() if k.upper() in {
         "PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "AMBIENTGUARDIAN_REVIEW_MODELS"}}
     env.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
     flags = (subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
+    return subprocess.run([sys.executable, "-I", "-B", "-c", command, str(Path(__file__).resolve().parents[1])],
+                          input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                          check=True, timeout=7, creationflags=flags).stdout
+
+
+def isolated(jpeg):
+    """One process and one image in a pipe. No image paths, writes or worker reuse."""
+    jpeg_dimensions(jpeg)
     try:
-        result = subprocess.run([sys.executable, "-I", "-B", "-c", command, str(Path(__file__).resolve().parents[1])],
-                                input=jpeg, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-                                check=True, timeout=7, creationflags=flags)
+        output = _child(jpeg, "_stdin")
     except subprocess.TimeoutExpired as error:
         primary = _primary(error.stdout)
         if primary is None:
             raise
         return primary
     # A complete worker response supersedes any earlier NanoDet-only line.
-    return json.loads(result.stdout.rstrip(b"\r\n").rpartition(b"\n")[2])
+    return json.loads(output.rstrip(b"\r\n").rpartition(b"\n")[2])
+
+
+MAX_BATCH = 8 * 1024 * 1024
+
+
+def _positions():
+    """One low priority child per pair. Reuse only this child's detector."""
+    if hasattr(os, "nice"):
+        os.nice(10)
+    pipe = sys.stdin.buffer
+    count = int.from_bytes(pipe.read(1), "big")
+    if not 1 <= count <= 2 * direction.SAMPLES:
+        raise ValueError("Frame count")
+    model = NanoDetDetector()
+    votes, seen, total = [], set(), 0
+    for _ in range(count):
+        size = int.from_bytes(pipe.read(4), "big")
+        total += size
+        if not 0 < size <= MAX_FRAME or total > MAX_BATCH:
+            raise ValueError("Frame limit")
+        data = pipe.read(size)
+        if len(data) != size:
+            raise ValueError("Short frame")
+        key = sha256(data).digest()
+        if key in seen:
+            votes.append(None)
+            continue
+        seen.add(key)
+        try:
+            candidate, _frame = replay(model, data)
+        except ValueError as error:
+            if str(error) != "low_contrast":
+                raise
+            votes.append(None)
+        else:
+            votes.append(_vote(candidate, .35))
+    print(json.dumps(votes, allow_nan=False, separators=(",", ":")))
+
+
+def positions(jpegs):
+    if not 1 <= len(jpegs) <= 2 * direction.SAMPLES or sum(map(len, jpegs)) > MAX_BATCH:
+        raise ValueError("Batch size")
+    for jpeg in jpegs:
+        jpeg_dimensions(jpeg)
+    data = bytes([len(jpegs)]) + b"".join(len(j).to_bytes(4, "big") + j for j in jpegs)
+    return json.loads(_child(data, "_positions"))
 
 
 class StillReview:
@@ -215,6 +266,39 @@ class StillReview:
         self._next = 0.
         # The frozen rehearsal app accepts only bundled fixture modes.
         self.enabled = not getattr(sys, "frozen", False)
+
+    def directions(self, lookup, read, side):
+        """Share the still-review slot. No work queues or long-held archive locks."""
+        if not self.enabled:
+            return {"status": "unavailable"}
+        if not self._lock.acquire(blocking=False):
+            return {"status": "busy"}
+        try:
+            if time.monotonic() < self._next:
+                return {"status": "busy"}
+            plan = lookup()
+            if plan is None:
+                return None
+            images, total = [], 0
+            for ref in plan.photos:
+                data = read(ref["id"])
+                if not data:
+                    return None
+                total += len(data)
+                if total > MAX_BATCH:
+                    return {"status": "unavailable"}
+                images.append(data)
+            self._next = time.monotonic() + .5
+            try:
+                result = direction.result(plan, positions(images), side)
+            except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+                return {"status": "unavailable"}
+            if lookup() != plan or any(read(ref["id"]) != old
+                                       for ref, old in zip(plan.photos, images, strict=True)):
+                return None
+            return result
+        finally:
+            self._lock.release()
 
     def inspect(self, read, key):
         if not self.enabled:

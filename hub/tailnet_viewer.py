@@ -34,8 +34,8 @@ PHONE_HEAD = (b'<link rel="manifest" href="/app.webmanifest">'
               b'<link rel="apple-touch-icon" href="/icon.png">'
               b'<script src="/notices.js" defer></script>')
 IMAGE = re.compile(r"/api/events/[0-9a-f]{24}/image")
-REVIEW = re.compile(r"/api/events/[0-9a-f]{24}/review")
 DAY = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+REVIEW = re.compile(rf"/api/(?:events/[0-9a-f]{{24}}/review|mornings/{DAY}/direction/(?:left|right)/[0-9a-f]{{32}})")
 REPORT = re.compile(rf"/api/mornings/{DAY}\.txt")
 CORRECTION = re.compile(rf"/api/mornings/({DAY})/(correction|outing)")
 NUMBERS = re.compile(rf"/api/nightly-numbers(?:/{DAY})?")
@@ -232,6 +232,7 @@ def fetch(target, mime, images, key_file, worker_file, *, correction=None, numbe
                            or target.endswith("/context") or correction is not None):
             document = json.loads(data)
             document.pop("stills", None)
+            document.pop("directionChecks", None)
             for source in document.get("sources", []):
                 source["event_images"] = False
             for event in document.get("events", []):
