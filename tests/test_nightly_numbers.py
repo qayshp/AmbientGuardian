@@ -270,6 +270,29 @@ class Archive(unittest.TestCase):
         self.assertEqual(h.scalar("SELECT count(*) FROM events"), 0)
         self.assertEqual(n.read(h)["count"], 16)
 
+    def test_full_allowance_rotates_oldest_unpinned_and_clears_without_touching_events(self):
+        h = self.archive()
+        for i in range(n.REFERENCE):
+            self.add(h, i)
+        pinned = n.read(h)["comparison"]["referenceDates"]
+        # Bulk load the intervening dates. The boundary itself uses the real
+        # production transaction and capacity rather than a smaller test cap.
+        with h.db:
+            h.db.executemany("INSERT INTO nightly_numbers VALUES (?,?,?,?,?,?,?)", (
+                (str(FIRST+i*DAY), 1, n.METHOD, "ok", 8, 51, 95) for i in range(n.REFERENCE, n.MAX_NIGHTS)))
+            state = n._metadata(h.db)
+            state["last"] = str(FIRST+(n.MAX_NIGHTS-1)*DAY)
+            n._store(h.db, state)
+            self.version = state["revision"]
+        self.add(h, n.MAX_NIGHTS, 8)
+        full = n.read(h)
+        self.assertTrue(full["shortened"])
+        self.assertEqual(full["count"], n.MAX_NIGHTS)
+        self.assertEqual(full["comparison"]["referenceDates"], pinned)
+        self.assertIsNone(n.read(h, FIRST+n.REFERENCE*DAY)["comparison"]["selected"])
+        self.assertEqual(n.manage(h, "clear", full["revision"], LAYOUT, self.now)["count"], 0)
+        self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
+
     def test_restart_preserves_old_numbers_and_never_mixes_placements(self):
         h = self.archive()
         for i in range(3):
@@ -360,6 +383,54 @@ class Archive(unittest.TestCase):
         self.assertFalse(d.collect_numbers())
         self.assertEqual(d.reports.download("2031-03-01"), original)
         self.assertEqual(d.movement_history()["count"], 0)
+
+    def test_days_added_before_opt_in_backfill_in_order_and_reopen_from_the_same_point(self):
+        d = self.dashboard(enabled=False)
+        def take(a, b):
+            return dict(d.overnight(a, b), bathroom_review=synthetic()[0]["bathroom_review"])
+        self.assertEqual(d.reports.check(take, self.now), "ready")
+        self.assertFalse(d.collect_numbers())
+        self.assertIsNone(d.state.with_history(lambda h: n._metadata(h.db)))
+        second = self.now + 86_400_000
+        with patch("time.time", return_value=second/1000):
+            self.assertEqual(d.reports.check(take, second), "ready")
+            first_copy = d.reports.download("2031-03-01")
+            d.state.close()
+            d = self.dashboard()
+            self.assertEqual(d.reports.check(take, second), "ready")
+            self.assertTrue(d.collect_numbers())
+            first = d.movement_history()
+            self.assertEqual(first["last"], "2031-03-01")
+            d.state.close()
+            d = self.dashboard()
+            self.assertEqual(d.reports.check(take, second), "ready")
+            self.assertFalse(d.collect_numbers())
+            result = d.movement_history()
+            self.assertEqual(result["last"], "2031-03-02")
+            self.assertEqual(result["count"], 2)
+            self.assertEqual(result["comparison"]["referenceDates"], ["2031-03-01"])
+            self.assertEqual(result["comparison"]["selected"]["quality"], "motion")
+            self.assertEqual(d.reports.download("2031-03-01"), first_copy)
+
+    def test_settings_rename_pause_and_disable_even_when_compact_metadata_fails(self):
+        d = self.dashboard()
+        doc = dict(sources=[dict(v, id=k) for k, v in CONFIG.items()], rooms={"Study": "Renamed"})
+        before = d.movement_history()
+        d.set_settings(doc)
+        self.assertEqual(before, d.movement_history())
+        # A comparison failure must not block a device being disabled.
+        doc["sources"][0]["enabled"] = False
+        with patch.object(n, "observe_placement", side_effect=sqlite3.OperationalError):
+            d.set_settings(doc)
+        self.assertFalse(d.settings["0"]["enabled"])
+        with self.assertRaises(ValueError):
+            d.movement_history()
+        self.assertEqual(d.reports.check(d.overnight, self.now), "ready")
+        self.assertFalse(d.collect_numbers())
+        self.assertEqual(d.movement_history()["status"], "paused")
+        doc["sources"][0]["enabled"] = True
+        d.set_settings(doc)
+        self.assertEqual(d.movement_history()["status"], "paused")
 
     def test_worker_request_needs_explicit_gateway_header_and_fresh_revision(self):
         d = self.dashboard()

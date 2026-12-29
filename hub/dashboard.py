@@ -724,7 +724,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             state["still_review"] = self.server.stills.enabled
             state["nightly_numbers"] = self.server.dashboard.numbers_enabled
             if state["nightly_numbers"]:
-                state["numbers_version"] = self.server.dashboard.numbers_revision
+                # A delay can begin without a successful write to advance the
+                # revision. Refresh the open comparison on failure and recovery.
+                state["numbers_version"] = (None if self.server.dashboard.numbers_problem
+                                            else self.server.dashboard.numbers_revision)
             if state["history"]["persistent"]:
                 state["history"]["as_of_ms"] = int(time.time() * 1000)
             self.json_reply(200, state)

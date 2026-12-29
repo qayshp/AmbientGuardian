@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 28, 2026 · Fixed movement reference
+
+The [first integrated version](https://github.com/qayshp/AmbientGuardian/commit/36e2fb91235df66a5cfe85999034e20f0b962daa) of [#85](https://github.com/qayshp/AmbientGuardian/issues/85) passed 397 Windows tests locally with two skips for a link privilege and an optional combined experiment. [Linux, Windows and candidate checks](https://github.com/qayshp/AmbientGuardian/actions/runs/52462381466) passed. The [synthetic browser exercise](../hub/README.md#nightly-numbers-and-fixed-reference) used Chrome and WebKit with a simulated gateway. Both showed a fixed median of five while the recent median rose to eight, preserved an interrupted date, navigated earlier pages, removed data on withdrawal, cancelled a clear, restarted, cleared, reopened and resumed. A stale dashboard poll initially replaced a confirmation. The view now tracks the acknowledged write separately.
+
+An additional disposable SQLite run filled the 32,768-night limit with synthetic values. The increase was about 1.5 MiB for that file. The boundary insert removed the oldest unprotected row, preserved all 14 reference dates and flagged shortening. Clearing compact numbers left the event table intact. [Regression tests](../tests/test_nightly_numbers.py) also cover resuming an interrupted import and disabling a device when the comparison store fails.
+
+A separate read-only trial against existing reports exercised eligibility and rejection of missing or interrupted checks. A detector replay on a disputed, previously retained still produced different votes. Keep the original vote available. These observations do not measure field accuracy. No private data is part of the fixtures. Browser tests, local analysis and [source review](https://github.com/qayshp/AmbientGuardian/pull/93) do not establish pilot rollout, a real 14-night sample or physical phone behavior.
+
 ## December 28, 2026 · Individual outing reviews
 
 The [initial implementation](https://github.com/qayshp/AmbientGuardian/commit/a6ec851) for [#89](https://github.com/qayshp/AmbientGuardian/issues/89) passed 380 Windows tests locally. Two unrelated tests skipped for a link privilege and an optional combined experiment. On disposable data, WebKit and Chrome each edited an excluded pair, rejected a stale second tab, recovered the original and the correction after reload, and cleared only the assessment. The text download was unchanged. Separate tests covered changed evidence, failed writes, repeated clock hours, annotation expiry, independent grants and revocation. These checks grant no editing authority to real devices.

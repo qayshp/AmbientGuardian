@@ -1,7 +1,7 @@
 "use strict";
 
 const el = id => document.getElementById(id);
-// The gateway authenticates each request. Only explicitly enabled viewers can correct times.
+// The gateway authenticates each request. Each editing capability needs a separate grant.
 const tailnetViewer = document.documentElement.hasAttribute("data-tailnet-viewer");
 const editRoutine = !tailnetViewer || document.documentElement.hasAttribute("data-routine-editor");
 const editOutings = !tailnetViewer || document.documentElement.hasAttribute("data-outing-editor");
@@ -10,6 +10,7 @@ const numbersView = typeof movementHistory === "function" ? movementHistory(el, 
 el("viewer-mode").hidden = !tailnetViewer;
 if (tailnetViewer && editRoutine) el("viewer-mode").textContent = "Edit times";
 if (tailnetViewer && editOutings) el("viewer-mode").textContent = editRoutine ? "Edit times & outings" : "Edit outings";
+if (tailnetViewer && editNumbers) el("viewer-mode").textContent = editRoutine || editOutings ? "Editing enabled" : "Manage numbers";
 el("settings-open").hidden = tailnetViewer;
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric",

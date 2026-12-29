@@ -61,13 +61,13 @@ function movementHistory(el, node, request, editor) {
     } else if (fixed && !c.referenceDates.includes(c.date)) {
       const base = c.reference.periods, count = row.periods;
       const recent = c.recent.periods.median;
-      const direction = count > base.high ? "above" : count < base.low ? "below" : "near";
-      const comparison = count === base.median ? "matching" : direction;
-      let words = count + (count === 1 ? " period" : " periods") + " after midnight, " + comparison +
-        " the fixed median of " + base.median + ".";
+      let words = count + (count === 1 ? " movement period" : " movement periods") + " after midnight. ";
       if (recent > base.high || recent < base.low) {
-        words += " The recent median is " + recent + ", " + (recent > base.high ? "above" : "below") +
-          " the middle half of the reference nights.";
+        const span = c.recentN === 7 ? "the last 7 nights" : c.recentN + " of the last 7 nights";
+        words += "Across " + span + ", the median was " + recent +
+          (recent > base.high ? ", up from " : ", down from ") + base.median + " in the fixed reference.";
+      } else {
+        words += "The fixed median is " + base.median + ".";
       }
       view.append(node("p", words, "numbers-lead"));
     }

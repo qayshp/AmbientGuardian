@@ -867,7 +867,7 @@ async function checkNumbers(browser, base, token, date) {
     await panel.locator(".numbers-comparison").waitFor();
   }
   await through(1);
-  assert.match(await panel.innerText(), /8 periods after midnight, above/);
+  assert.match(await panel.innerText(), /8 movement periods after midnight.*median was 8, up from 5/s);
   if (process.env.AG_QA_DIR) await panel.screenshot({path: path.join(process.env.AG_QA_DIR, "numbers-example.png")});
   await through(34);
   assert.match(await panel.innerText(), /2 of 14 nights/);
