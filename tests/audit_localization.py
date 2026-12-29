@@ -14,6 +14,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from experiments.detector_replay import nano_candidate
 from hub.nanodet import NanoDetDetector
 from hub.detector import HogDetector
 
@@ -29,36 +30,15 @@ class AuditNetwork:
     def forward(self, names):
         pairs = ("795", "817", "839")
         heads = self.net.forward(tuple(names) + pairs)
-        self.classes = heads[:3]
-        self.regressions = heads[3:]
-        return self.classes
+        self.outputs = dict(zip(tuple(names) + pairs, heads, strict=True))
+        return heads[:3]
 
 
 def strongest_box(net, width, height):
-    best_score = 0.
-    selected = None
-    for stride, scores, regression in zip((8,16,32), net.classes, net.regressions):
-        classes = scores.reshape(-1,80)
-        candidates = np.flatnonzero(classes.argmax(axis=1) == 0)
-        if not candidates.size:
-            continue
-        idx = candidates[np.argmax(classes[candidates,0])]
-        score = float(classes[idx,0])
-        if score <= best_score:
-            continue
-        best_score = score
-        logits = regression.reshape(-1,4,8)[idx]
-        weights = np.exp(logits-logits.max(axis=1,keepdims=True))
-        dist = (weights/weights.sum(axis=1,keepdims=True)) @ np.arange(8) * stride
-        r,c = divmod(int(idx),416//stride)
-        cx,cy = c*stride+(stride-1)/2, r*stride+(stride-1)/2
-        scale = 416/max(width,height)
-        w,h = max(1,int(width*scale)),max(1,int(height*scale))
-        pad_x,pad_y = (416-w)//2,(416-h)//2
-        selected = tuple(round(np.clip((v-p)/factor,0,limit)) for v,p,factor,limit in (
-            (cx-dist[0],pad_x,w/width,width),(cy-dist[1],pad_y,h/height,height),
-            (cx+dist[2],pad_x,w/width,width),(cy+dist[3],pad_y,h/height,height)))
-    return best_score, selected
+    best = nano_candidate(net.outputs, width, height)
+    pixels = None if best.box is None else tuple(
+        round(value * length) for value, length in zip(best.box, (width, height) * 2))
+    return best.score, pixels
 
 
 def audit_cases():
