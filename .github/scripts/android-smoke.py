@@ -28,14 +28,29 @@ def check_m0_upgrade(adb):
     print("M0 emulator ADB upgrade preserved private data. Device installer UI remains untested.", flush=True)
 
 
+def ready_entry(entry, rotation):
+    if entry is None or entry.get("enabled") != "true" or entry.get("clickable") != "true":
+        return None
+    bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", entry.get("bounds", ""))
+    if bounds:
+        left, top, right, bottom = map(int, bounds.groups())
+        if left < right and top < bottom:
+            return left, top, right, bottom, rotation
+    return None
+
+
 def check_clock(adb):
+    if len(adb) != 3 or adb[:2] != ["adb", "-s"] or not re.fullmatch(r"emulator-\d+", adb[2]):
+        raise RuntimeError("Clock process checks require an explicit CI emulator")
     package = "com.qayshp.ambientguardian.clock"
+
     def command(*args):
         return subprocess.run([*adb, *args], check=True, capture_output=True,
                               text=True, timeout=30).stdout
 
     def screen_with(view):
         deadline = time.monotonic() + 25
+        last_target, seen = None, set()
         while time.monotonic() < deadline:
             path = "/data/local/tmp/guardian-clock-ui.xml"
             result = command("shell", "uiautomator", "dump", path)
@@ -44,21 +59,29 @@ def check_clock(adb):
                 nodes = {node.get("resource-id").split("/")[-1]: node
                          for node in tree.iter("node")
                          if node.get("resource-id", "").startswith(package + ":id/")}
-                if view in nodes:
+                seen.update(nodes)
+                if view != "camera_entry" and view in nodes:
                     return nodes
+                # Require two consistent layouts before the single tap. Repeating
+                # the tap on a changed screen might hit the Start control.
+                target = ready_entry(nodes.get(view), tree.get("rotation")) if view == "camera_entry" else None
+                if target and target == last_target:
+                    return nodes, target
+                last_target = target
+            else:
+                last_target = None
             time.sleep(0.3)
-        raise RuntimeError(f"GuardianClock did not show {view}")
+        raise RuntimeError(f"GuardianClock did not show a ready {view}. Clock view IDs seen {sorted(seen)}")
 
     command("install", "android/clock/build/outputs/apk/debug/clock-debug.apk")
     command("shell", "am", "start", "-W", "-n", package + "/.ClockActivity")
-    clock = screen_with("camera_entry")
+    clock, (left, top, right, bottom, _) = screen_with("camera_entry")
     for field in ("clock_time", "clock_date", "clock_weekday", "clock_daypart"):
         if not clock[field].get("text", "").strip():
             raise RuntimeError(f"GuardianClock field is blank: {field}")
     current_year = command("shell", "date", "+%Y").strip()
     if current_year not in clock["clock_date"].get("text"):
         raise RuntimeError("Clock date does not contain the emulator's current year")
-    left, top, right, bottom = map(int, re.findall(r"\d+", clock["camera_entry"].get("bounds")))
     command("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
     screen_with("camera_start")
     command("shell", "input", "keyevent", "BACK")
@@ -74,6 +97,20 @@ def check_clock(adb):
     if ("INSTRUMENTATION_RESULT: preview_rotations=0,90,180,270" not in preview_result.splitlines()
             or "INSTRUMENTATION_CODE: -1" not in preview_result.splitlines()):
         raise RuntimeError("Full-frame preview did not pass the synthetic rotation checks")
+    processes = set()
+    for phase in ("seed", "stop", "verify"):
+        command("shell", "am", "force-stop", package)
+        lines = command("shell", "am", "instrument", "-w", "-r", "-e", "recovery", phase,
+                        package + ".test/" + package + ".PreviewRotationRunner").splitlines()
+        pids = [match[1] for line in lines
+                if (match := re.fullmatch(r"INSTRUMENTATION_RESULT: clock_pid=([1-9][0-9]*)", line))]
+        if (f"INSTRUMENTATION_RESULT: recovery={phase}" not in lines
+                or "INSTRUMENTATION_CODE: -1" not in lines or len(pids) != 1 or pids[0] in processes):
+            print(lines, flush=True)
+            raise RuntimeError(f"Fresh process recovery check failed in {phase}")
+        processes.add(pids[0])
+    print("The control survived process replacement. A handled Stop stayed cleared "
+          "across three distinct emulator processes with camera permission denied.", flush=True)
     print("GuardianClock showed the current year, time, weekday and daypart, "
           "and returned from camera controls with camera permission ungranted.", flush=True)
 
