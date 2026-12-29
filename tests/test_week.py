@@ -180,6 +180,30 @@ class WeekTests(unittest.TestCase):
         self.assertNotIn("interruptions", result["rows"][1])
         self.assertIn("median", result["summary"])
 
+    def test_matching_hour_totals_cannot_attach_photos_to_changed_room_tables(self):
+        a, b = self.bounds[0]
+        self.add(0, 130, "person_detected")
+        self.add(0, 131)
+        self.add(0, 137)
+        rooms = dict(a="Study", b="Public test room", c="Loft")
+        checks = dict(rooms=[dict(label=k, person=100, total=100, scene=100) for k in rooms.values()],
+                      other="Loft", gaps=[], outcomes=[])
+        snapshot = dict(self.reports[a], bathroom_review=checks)
+        snapshot["story"] = build(snapshot, a, b, tuple(rooms), checks, {}, zone=timezone.utc)
+        self.copies[str(self.day)] = render(snapshot, a, b, timezone.utc)
+        def layout(start, end):
+            return camera_checks(Route("a", "b", 0, "c"), rooms, {}, {}, start, end)
+        def result():
+            return comparison(self.day, lambda start, _: self.reports[start+EVENING], self.copies.get,
+                              layout, zone=timezone.utc, available=lambda ids: ids)
+        self.assertIn("stills", result())
+        for e in self.reports[a]["events"]:
+            e["room_label"] = "Different room"
+        changed = result()
+        self.assertNotIn("stills", changed)
+        self.assertNotIn("passageActivity", changed)
+        self.assertNotIn("passage", changed["week"]["rows"][0])
+
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):
             self.add(i, 120)

@@ -346,6 +346,14 @@ class History:
         rooms = self.rooms_since(cutoff) if include_rooms else []
         return dict(events=events, next_cursor=token, rooms=rooms)
 
+    def available_images(self, keys, allowed):
+        """Bounded metadata lookup for selected morning examples, no image reads."""
+        if not keys or not allowed:
+            return set()
+        sql = ("SELECT e.id, e.source_id FROM events e WHERE e.ms>? AND e.id IN ("
+               + ",".join("?" for _ in keys) + ") AND EXISTS(SELECT 1 FROM images WHERE id=e.id)")
+        return {key for key, source in self.db.execute(sql, (self.cutoff(), *keys)) if source in allowed}
+
     def image(self, key, allowed=None):
         sql = "SELECT i.jpeg FROM images i JOIN events e ON i.id=e.id WHERE i.id=? AND e.ms>?"
         args = [key, self.cutoff()]

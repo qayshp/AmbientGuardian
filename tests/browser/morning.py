@@ -43,7 +43,7 @@ def check():
             first, last = window(example)
             dashboard.set_settings(dict(
                 sources=[dict(id=str(i), room="Room " + letter, label="Test " + letter,
-                              enabled=True, event_images=False) for i, letter in enumerate("ABC")],
+                              enabled=True, event_images=letter != "A") for i, letter in enumerate("ABC")],
                 rooms={"Room A": "Study", "Room B": "Main passage", "Room C": "Front room"}))
             sample = [(15, "A", "person_detected"), (1200, "B", "view_brighter"),
                       (1210, "B", "person_detected"), (1230, "B", "person_detected"),
@@ -94,10 +94,23 @@ def check():
                      (3980, "B", "view_brighter"), (3990, "B", "person_detected"),
                      (4000, "B", "motion_in_view"), (4020, "B", "view_darker"),
                      (10800, "C", "motion_in_view"), ((hi-lo)//1000+300, "A", "motion_in_view")]
+            # Two passage bursts, one with a missed person, and unrelated
+            # rapid changes in the other camera. Public JPEGs only.
+            timed += [(11160, "B", "person_detected"), (11165, "B", "motion_in_view"),
+                      (11520, "B", "motion_in_view")]
+            # A separate evening return with an intervening person detection.
+            timed += [(5810, "B", "view_brighter"), (5820, "B", "person_detected"),
+                      (5825, "B", "motion_in_view"), (6010, "C", "person_detected"),
+                      (6120, "B", "person_detected"), (6125, "B", "motion_in_view"),
+                      (6130, "B", "view_darker")]
+            for offset in (8100, 8400, 8700):
+                timed += [(offset, "C", "view_darker"), (offset+6, "C", "view_brighter")]
+            fixtures = Path(__file__).resolve().parents[1] / "fixtures"
             for i, (sec, room, kind) in enumerate(timed):
+                photo = (fixtures / ("camera.jpg" if i % 2 else "chelsea.jpg")).read_bytes()
                 dashboard.state._timeline.archive.import_event(dict(
                     at=iso(lo + sec * 1000), id=f"{i+400:024x}", type=kind, source_id=str("ABC".index(room)),
-                    room="Room " + room, label="Test", direction=None))
+                    room="Room " + room, label="Test", direction=None), photo if room != "A" else None)
             # Simulate two gaps, including one that overlaps recorded motion.
             # Keep actual events visible, even in an unmeasured quarter-hour.
             baseline = time.monotonic()

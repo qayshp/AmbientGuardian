@@ -5,6 +5,7 @@ import re
 import sqlite3
 from statistics import median
 
+from . import outings
 from .history import millis
 from .morning import DAY, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
@@ -92,7 +93,7 @@ def _describe(rows):
     return message
 
 
-def comparison(day, read, saved, layout, *, zone=None):
+def comparison(day, read, saved, layout, *, zone=None, available=None):
     """One bounded metadata read at a time. Preserve the selected morning's supplements."""
     rows, result = [], {}
     for offset in range(7):
@@ -177,6 +178,24 @@ def comparison(day, read, saved, layout, *, zone=None):
                     if story and not offset:
                         result["story"] = story
             _decisions(row, copy, story)
+            # Preserve the saved room attribution. Matching hourly totals
+            # alone cannot justify attaching new route details or photos.
+            table = "\nRooms with records\n"
+            if (checks and route and table in copy and
+                    original.partition(table)[2] == copy.partition(table)[2] and
+                    checks["rooms"] == [dict(label=r["label"]) for r in route[1]["rooms"]]):
+                keys = route[0]
+                clock = _clock(start, end, zone)
+                groups = outings.periods(night, keys[1], start + 120*MINUTE, end, checks)
+                row["passage"] = dict(count=len(groups), pairs=[clock(g.start) for g in groups if g.pair])
+                if not offset:
+                    trips = ([(x["start"], x["end"]) for x in story["trips"]] if story else
+                             re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ", copy, re.M))
+                    detail, stills = outings.review(night, groups, keys, checks, clock,
+                                                     available=available, trips=trips)
+                    result["passageActivity"] = detail
+                    if stills:
+                        result["stills"] = stills
         except UNAVAILABLE:
             # A single expired or oversized day must not hide the other six.
             rows[-1] = dict(_blank(date), saved=row["saved"])
