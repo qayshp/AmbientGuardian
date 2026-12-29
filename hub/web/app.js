@@ -1143,21 +1143,29 @@ function render() {
   else el("last-time").removeAttribute("datetime");
   text("elapsed", seen ? ago(seen.age_s + elapsed) : "Since this hub session started");
   const rows = [];
-  let freshRoom = false;
+  const freshRooms = new Set();
+  let agedOut = false, incomplete = false;
   for (const source of latest.sources) {
     let status = source.status, detail = source.reason;
+    const health = latest.source_health?.[source.id];
     const expired = source.age_s === null || source.age_s + elapsed >= 2;
+    // The hub also says "Observation expired" when a late reply never
+    // qualified. Only a successful check resets consecutive losses.
+    const expiredAtHub = status === "unknown" && detail === "Observation expired" &&
+      health?.consecutive === 0 && health.last_reply_s != null;
     if (source.enabled && lost) {
       status = "unknown"; detail = "Waiting for the hub";
-    } else if (["positive", "negative"].includes(status) && expired) {
-      status = "unknown"; detail = "Waiting for fresh evidence";
+    } else if (source.enabled && expired && (expiredAtHub || ["positive", "negative"].includes(status))) {
+      agedOut = true;
+      status = "unknown"; detail = "Waiting for the next check";
+    } else if (source.enabled && status === "unknown") {
+      incomplete = true;
     }
-    if (status === "positive" && roomId(source.room) === roomId(latest.current.room)) freshRoom = true;
+    if (status === "positive") freshRooms.add(roomId(source.room));
     let scene = "Waiting for a fresh reading";
     if (!source.enabled) scene = "Excluded";
     else if (!lost && !expired && source.scene_supported === true) scene = "Reporting";
     else if (!lost && !expired && source.scene_supported === false) scene = "Unsupported by source";
-    const health = latest.source_health?.[source.id];
     const gap = source.enabled && !lost ? gapMessage(health, elapsed) : "";
     rows.push([roomLabel(source.room), source.label, status, status === "unknown" ? detail : "", scene,
                gap, Boolean(health?.gap)]);
@@ -1175,10 +1183,15 @@ function render() {
       return tr;
     }));
   }
-  const known = !lost && latest.current.room && freshRoom;
+  // Expiring one side of a conflict cannot confirm the other room.
+  const known = !lost && latest.current.room && freshRooms.has(roomId(latest.current.room));
   text("location", known ? roomLabel(latest.current.room) : "Current location unknown");
-  text("explanation", lost ? "Dashboard connection interrupted." :
-    latest.current.room && !known ? "Waiting for fresh evidence." : latest.current.reason);
+  let explanation = latest.current.reason;
+  if (lost) explanation = "Dashboard connection interrupted.";
+  else if (!known && (latest.current.room || (agedOut && freshRooms.size < 2))) {
+    explanation = incomplete ? "Coverage incomplete. Waiting for fresh evidence." : "Waiting for the next camera check.";
+  }
+  text("explanation", explanation);
   text("mode", latest.demo ? "Public fixture demo" : "Paired devices");
 }
 async function request(path, method = "GET", body, asBlob = false, pairingKey) {

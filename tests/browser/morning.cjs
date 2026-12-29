@@ -417,6 +417,77 @@ async function checkReconnect(page, base, date) {
   console.log("PASS temporary viewer outage, bounded retries, date recovery, denial and hide");
 }
 
+async function checkOverviewExpiry(page, base, token) {
+  // checkReconnect left the browser clock paused. Keep the initial response
+  // on screen across a render tick, before the next 450 ms status poll.
+  const response = await page.request.get(base + "api/state", {headers: {authorization: "Bearer " + token}});
+  const state = await response.json();
+  const [a, b, c] = state.sources;
+  state.last_seen = {room: a.room, age_s: 30, at: new Date().toISOString()};
+  state.source_health = {};
+  for (const source of state.sources) {
+    Object.assign(source, {status: "negative", reason: "No person detected in this frame", age_s: .2});
+    state.source_health[source.id] = {gap: false, last_reply_s: .1, consecutive: 0, last_recovery_s: null};
+  }
+  const none = "No person detected in the current views";
+  const conflict = "Fresh detections in multiple rooms";
+  const waiting = "Waiting for the next camera check.";
+  const why = page.locator("#explanation");
+  const location = page.locator("#location");
+  await page.route(base + "api/state", route => route.fulfill({json: state}));
+  async function display(room, reason) {
+    await page.goto("about:blank");
+    state.current = {room, reason};
+    await page.goto(base + "#overview");
+    await page.locator("#sources tr").first().waitFor();
+  }
+  a.age_s = 1.85;
+  await display(null, none);
+  assert.equal(await why.textContent(), none);
+  await page.clock.fastForward(300);
+  assert.equal(await page.locator("#sources .unknown").count(), 1);
+  assert.equal(await why.textContent(), waiting);
+  assert.equal(await location.textContent(), "Current location unknown");
+  assert.equal(await page.locator("#last-room").textContent(), "Study");
+
+  // An expired conflict must never promote the remaining detection.
+  a.status = b.status = "positive";
+  await display(null, conflict);
+  assert.equal(await why.textContent(), conflict);
+  await page.clock.fastForward(300);
+  assert.equal(await why.textContent(), waiting);
+  assert.equal(await location.textContent(), "Current location unknown");
+  c.status = "positive";
+  await display(null, conflict);
+  await page.clock.fastForward(300);
+  assert.equal(await why.textContent(), conflict);
+  a.status = c.status = "negative";
+  await display(b.room, "Fresh detection in one room");
+  await page.clock.fastForward(300);
+  assert.equal(await location.textContent(), "Main passage");
+  assert.equal(await why.textContent(), "Fresh detection in one room");
+  b.age_s = 1.85;
+  await display(b.room, "Fresh detection in one room");
+  await page.clock.fastForward(300);
+  assert.equal(await location.textContent(), "Current location unknown");
+  assert.equal(await why.textContent(), waiting);
+
+  // The hub can expire an accepted result or reject a late publication.
+  Object.assign(b, {status: "negative", age_s: .2});
+  Object.assign(a, {age_s: 2.1, status: "unknown", reason: "Observation expired"});
+  const incomplete = "Coverage incomplete. No fresh person detection.";
+  await display(null, incomplete);
+  assert.equal(await why.textContent(), waiting);
+  state.source_health[a.id].consecutive = 1;
+  await display(null, incomplete);
+  assert.equal(await why.textContent(), incomplete);
+  b.age_s = 1.85;
+  await display(null, incomplete);
+  await page.clock.fastForward(300);
+  assert.equal(await why.textContent(), "Coverage incomplete. Waiting for fresh evidence.");
+  console.log("PASS current explanation expires with readings, conflict, prior sighting and late reply");
+}
+
 async function checkReadOnly(browser, base, token, ending, digest, earlier, measured, narrative) {
   const page = await browser.newPage({ viewport: {width: 390, height: 844} });
   page.setDefaultTimeout(9000);
@@ -682,6 +753,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await checkCleared(page);
   assert.equal(await page.locator("#settings:visible, #settings-open:visible").count(), 0);
   await checkReconnect(page, base, ending);
+  await checkOverviewExpiry(page, base, token);
   assert.equal(unexpected, 0);
   await page.close();
   console.log("PASS dated read-only links, missing and invalid mornings, access withdrawal, retry and settings suppression");
