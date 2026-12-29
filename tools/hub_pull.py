@@ -16,7 +16,7 @@ import re
 import sys
 from tempfile import NamedTemporaryFile
 import time
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
 from experiments import hub_bundle
 
@@ -269,7 +269,17 @@ def cache(offer, folder):
 def inventory_digest(offer, folder, *, viewer=False):
     """Compare runtime content across CI revisions, independent of commit metadata."""
     data = cached_bytes(offer, folder, viewer)
+    wanted = sorted(hub_bundle.VIEWER_FILES if viewer else hub_bundle.FILES)
     with ZipFile(io.BytesIO(data)) as z:
+        # A prior cache hit need not have been built by this version of the
+        # checker. Derive the inventory from the bytes using today's allowlist.
+        require(z.namelist() == wanted + [hub_bundle.INVENTORY]
+                and all(i.compress_type == ZIP_STORED and i.flag_bits == 0
+                        and i.file_size == i.compress_size > 0 for i in z.infolist())
+                and sum(z.getinfo(k).file_size for k in wanted) <= hub_bundle.MAX_BYTES
+                and z.getinfo(hub_bundle.INVENTORY).file_size <= 65536, "inventory-format")
+        rebuilt = hub_bundle._bundle(offer.revision, ((k, z.read(k)) for k in wanted), viewer=viewer)
+        require(rebuilt == data, "inventory-mismatch")
         rows = json.loads(z.read(hub_bundle.INVENTORY))["files"]
     return sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

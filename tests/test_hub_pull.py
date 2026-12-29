@@ -77,6 +77,8 @@ class Discovery(unittest.TestCase):
         self.read.assert_not_called()
         self.assertEqual(list(self.cache.iterdir()), [])
 
+    @patch.object(client.hub_bundle, "FILES", {"hub/component.py"})
+    @patch.object(client.hub_bundle, "VIEWER_FILES", {"hub/component.py"})
     def test_compare_after_cache_verification_reports_exact_changed_components(self):
         self.paired_fixture()
         listing = self.data["actions/runs/5/artifacts?per_page=100"]["artifacts"]
@@ -352,6 +354,23 @@ class Portable(unittest.TestCase):
             self.assertIn(b"--compare-viewer", result.stdout)
             self.assertIn(b"--compare-hub", result.stdout)
 
+    @patch.object(client.hub_bundle, "FILES", {"hub/test.py"})
+    def test_consistent_cache_digest_cannot_hide_a_mismatched_inventory(self):
+        from dataclasses import replace
+        with TemporaryDirectory() as tmp, patch.object(client, "api", side_effect=sample().__getitem__):
+            folder = Path(tmp)
+            candidate = client.discover()
+            for members, rev, reason in [
+                ([("hub/test.py", b"one"), ("hub/extra.py", b"two")], SHA, "inventory-format"),
+                ([("hub/test.py", b"one")], "c"*40, "inventory-mismatch"),
+            ]:
+                data = client.hub_bundle._bundle(rev, members)
+                offer = replace(candidate, size=len(data), sha256=sha256(data).hexdigest())
+                (folder / client.filename(offer)).write_bytes(data)
+                with self.assertRaisesRegex(client.Hold, reason):
+                    client.inventory_digest(offer, folder)
+
+    @patch.object(client.hub_bundle, "FILES", {"hub/test.py"})
     def test_content_digest_excludes_revision_but_includes_payload(self):
         from dataclasses import replace
         from experiments import hub_bundle
