@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 28, 2026 · Individual outing reviews
+
+The [initial implementation](https://github.com/qayshp/AmbientGuardian/commit/a6ec851) for [#89](https://github.com/qayshp/AmbientGuardian/issues/89) passed 380 Windows tests locally. Two unrelated tests skipped for a link privilege and an optional combined experiment. On disposable data, WebKit and Chrome each edited an excluded pair, rejected a stale second tab, recovered the original and the correction after reload, and cleared only the assessment. The text download was unchanged. Separate tests covered changed evidence, failed writes, repeated clock hours, annotation expiry, independent grants and revocation. These checks grant no editing authority to real devices.
+
+The [assessment guide](../hub/README.md#reviewing-an-outing) explains why a pair can appear in two sections but count once. The saved decision and any caregiver interpretation remain separate. Both browsers used the real disposable hub behind an emulated gateway. The Python gateway tests used invented devices.
+
 ## December 28, 2026 · On-demand still review
 
 The [first implementation](https://github.com/qayshp/AmbientGuardian/commit/f73699a) for [#88](https://github.com/qayshp/AmbientGuardian/issues/88) passed 374 local tests with two environment-dependent skips. The isolated CPU process loaded the pinned optional YOLOX model from outside the repository. Five public controls produced the expected votes from both models, including an empty mobility aid and a person using it. Locally a cold two-model request took approximately 2.3–2.5 seconds. This measures the development machine. A small selected set cannot estimate accuracy on real nights.
