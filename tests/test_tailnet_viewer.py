@@ -117,6 +117,13 @@ class TailnetViewerTest(unittest.TestCase):
             client.request.assert_called_once_with("GET", "/api/state", headers={"Authorization": "Bearer " + "X"*43})
             self.assertEqual(viewer.fetch("/api/state", viewer.JSON, True, key, None), (200, body))
 
+            path = "/api/mornings/2030-02-01/context"
+            payload = json.dumps({"digest": "test", "stills": {"trip0": [{"id": "private"}]}}).encode()
+            response.headers.replace_header("Content-Length", str(len(payload)))
+            response.read.return_value = payload
+            self.assertEqual(json.loads(viewer.fetch(path, viewer.JSON, False, key, None)[1]), {"digest": "test"})
+            self.assertEqual(viewer.fetch(path, viewer.JSON, True, key, None), (200, payload))
+
     def test_correction_worker_identity_and_private_errors(self):
         key = Mock()
         key.read_text.return_value = "X"*43

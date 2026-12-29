@@ -311,7 +311,8 @@ class Dashboard:
         def layout(a, b):
             return camera_checks(self.morning_route, rooms, aliases, {}, a, b)
 
-        result = comparison(date.fromisoformat(key), read, saved, layout)
+        result = comparison(date.fromisoformat(key), read, saved, layout,
+                            available=self.state.available_images if change is None else None)
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
         self.reports.corrections(result, int(time.time() * 1000), change)
         return result

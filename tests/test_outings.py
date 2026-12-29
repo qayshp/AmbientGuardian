@@ -5,7 +5,7 @@ import unittest
 from hub.history import iso
 from hub.morning import window
 from hub.night_checks import NEW_SESSION, Point
-from hub.outings import periods
+from hub.outings import periods, review
 from hub.passage import MINUTE, PERSON
 from hub.story import build
 
@@ -29,6 +29,25 @@ def group(rows, gaps=()):
 
 
 class OutingsTests(unittest.TestCase):
+    def test_direct_review_includes_conflicting_sighting_and_rapid_reversals(self):
+        rows = burst(120) + burst(540) + [event(240, PERSON, "other"), event(1500, MOVE, "other")]
+        for sec in (600, 702, 980):
+            rows += [event(sec, "view_darker", "other"), event(sec+5, "view_brighter", "other")]
+        rows += [event(599, PERSON, "other"), event(605, PERSON, "other")]
+        rows.sort(key=lambda e: e["at"])
+        def clock(at):
+            return f"12:{(at-MID)//MINUTE:02} AM"
+        checks = dict(rooms=[dict(label=k.title()) for k in KEYS], gaps=[])
+        detail, photos = review(rows, group(rows), KEYS, checks, clock, available=lambda ids: ids,
+                                trips=[("12:02 AM", "12:09 AM")])
+        self.assertEqual([x["room"] for x in photos["trip0"]], ["Hall", "Other", "Hall"])
+        self.assertTrue(detail["items"][0]["between"])
+        self.assertEqual(photos["passage0"][1]["time"], "12:04:00 AM")
+        self.assertEqual(len(photos["lighting"]), 4)
+        self.assertEqual(len(photos["sightings"]), 3)
+        self.assertEqual([x["count"] for x in detail["highlights"]], [3, 3])
+        self.assertEqual(review(rows, group(rows), KEYS, checks, clock), (detail, {}))
+
     def test_ignores_other_rooms_and_light_and_keeps_boundary_events(self):
         rows = burst(10) + burst(311) + burst(1032) + burst(1190)
         rows += [event(800, "view_brighter"), event(850, PERSON, "other"), event(900, MOVE, "home")]

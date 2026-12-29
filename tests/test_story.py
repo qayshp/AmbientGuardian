@@ -60,6 +60,37 @@ class StoryTests(unittest.TestCase):
         self.assertIsNone(self.dash.morning_context(str(self.day+timedelta(days=1))))
         self.assertNotIn("Private name", json.dumps(api))
         self.assertEqual(saved, self.dash.reports.download(str(self.day)))
+
+    def test_context_gates_examples_and_keeps_download_free_of_references(self):
+        def allow(value):
+            self.dash.set_settings(dict(rooms=dict(a="Study", b="Hall", c="Loft"), sources=[
+                dict(id=k, room=k, label="Private name", event_images=value and k=="b", enabled=True)
+                for k in "abc"]))
+        allow(True)
+        midnight = self.start + 7_200_000
+        for offset in (70, 480):
+            self.add(midnight + offset*1000)
+            self.add(midnight + (offset+1)*1000, "b", "person_detected")
+            self.dash.state._timeline.archive.attach(f"{self.n:024x}", b"synthetic")
+        self.add(midnight + 200000, "c", "person_detected")
+        saved = self.write()
+        def read():
+            return self.dash.morning_context(str(self.day))
+        with patch.object(self.dash.state, "event_image", side_effect=AssertionError):
+            result = read()
+        item, = result["passageActivity"]["items"]
+        photos = result["stills"][item["key"]]
+        self.assertEqual([p["id"] for p in photos], [f"{i:024x}" for i in (2, 4)])
+        self.assertTrue(item["interrupted"])  # This fixture has no scheduled checks.
+        self.assertEqual(result["week"]["rows"][0]["passage"], {"count": 1, "pairs": []})
+        self.assertNotIn(photos[0]["id"].encode(), saved)
+        self.assertNotIn("Private name", json.dumps(result))
+        self.assertNotIn(photos[0]["id"], json.dumps(result["week"]))
+        allow(False)
+        self.assertNotIn("stills", read())
+        self.assertEqual(self.dash.reports.download(str(self.day)), saved)
+        self.add(midnight+300000)
+        self.assertNotIn("passageActivity", read())
         self.dash.reports._file(str(self.day)).write_bytes(saved+b"changed")
         self.assertIsNone(self.dash.morning_context(str(self.day)))
 

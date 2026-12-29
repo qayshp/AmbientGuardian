@@ -389,6 +389,15 @@ class Timeline:
                 first = (*first[:7], True, first[8])
             yield first
 
+    def available_images(self, keys):
+        # Saved reports only link to retained evidence, never a transient preview.
+        if self.archive and len(keys) <= 512:
+            try:
+                return self.archive.available_images(keys, self.allowed - self.pending_purge)
+            except (sqlite3.Error, OSError):
+                pass  # Optional metadata. The report must remain readable.
+        return set()
+
     def image(self, key, now):
         self.expire(now)
         event = self.events.get(key)
