@@ -2,6 +2,18 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Project continuity
+
+**Repository reconciliation.** At the start of the audit the advertised heads and local branches differed from `main` by three tips and 11 commits. [#134](https://github.com/qayshp/AmbientGuardian/pull/134) preserved their ancestry. The [held work](handoff.md#history-only-integrations) stays excluded. Immediately after that merge all local branches, fetched branches and tags were reachable from `ad83cdb`. An older rehearsal checkout contained staged copies of files already in the tree or earlier history. It was left intact. The [experiment guide](../experiments/README.md) connects the portable work to its evidence. Private operating scripts, raw traces, third-party clones, environment files and generated outputs remain outside the source tree.
+
+**What actually runs.** A read-only check found two running Windows tasks with boot and one-minute repeat triggers. The old one-off briefing task had a bounded 40-minute window and no next run. Trigger state does not demonstrate crash recovery. See the [last pilot switch](#december-29-2026--caregiver-trip-history) for the installed revisions and the [handoff](handoff.md#current-implementation-and-chosen-direction) for the separate report and reminder schedules. No reboot, device experiment or deployment was part of this audit.
+
+**Portable checks on `ad83cdb` plus this change.** On Windows ARM64 with Python 3.12.10, Node 24.18, Chrome 159 and Playwright 1.66.1, the [timeline rehearsal](../tests/browser/timeline.py) preserved all 203 records and the public JPEG after the room and device edits. The WebKit 27.2 probe with Playwright 1.66.0-alpha-2026-11-18 accepted the local unlock request, then the first data request returned 401 on both HTTP loopback names. This is consistent with the secure cookie requirement. The precise WebKit cause remains unconfirmed. Keep cookie security unchanged. The separate [synthetic briefing checks](../CONTRIBUTING.md#browser-checks) passed in Chrome and WebKit, including saves, clears, stale edits and reloads. Neither browser test validates a physical phone.
+
+**Clock and detector evidence.** `python -m experiments.clock_summary` reproduced all three published freshness fractions and clock counts from [03a6c57](https://github.com/qayshp/AmbientGuardian/commit/03a6c57). It cannot recreate the gap distribution. The [public detector comparison](../tools/compare-scenes.py), [box audit](../tests/audit_localization.py), [direction cases](../experiments/direction_cases.py) and [passage comparison](../experiments/passage_motion.py) ran locally. The box audit already includes both newspaper masks. OpenCV warned that the new graph engine did not support the requested target. These runs establish reproducibility on fixture inputs only.
+
+**Scope of the public review.** Compared commit attribution, both debug APK digests from the [lab prerelease](https://github.com/qayshp/AmbientGuardian/releases/tag/v0.1.0-lab), and sampled the [hub](https://github.com/qayshp/AmbientGuardian/actions/runs/52632151651) and [Android](https://github.com/qayshp/AmbientGuardian/actions/runs/52636245265) build logs for private host traces. Local APK copies matched the published digests. This was a sample. Runtime records, paired-device details and the contents of personal reports stay private. The [privacy guide](privacy.md) describes the network boundaries. Follow the [milestone procedure](../CONTRIBUTING.md#periodic-review) when new integrations or outputs are added.
+
 ## December 29, 2026 · Caregiver trip history
 
 **[Trip history #130](https://github.com/qayshp/AmbientGuardian/pull/130) at [7bbea6a](https://github.com/qayshp/AmbientGuardian/commit/7bbea6a4762969c1f59bce51ca10031512e841e0).** A saved decision, an approach in ordered photos and a caregiver’s assessment answer different questions. Identical totals can refer to different trips. Compare shared candidates, count a repeated item once and show how many likely trips had a saved photo check. Include motion leads with incomplete person evidence in the review queue. A lone movement is insufficient. See the [comparison rules](coverage.md#possible-outings-in-a-morning-briefing).
@@ -514,7 +526,7 @@ Five scheduled polls on the first Fire were skipped by the sampler. Seven reques
 
 ![New camera frames per minute during the 30-minute clock test](guardianclock-30min.png)
 
-[Download the per-minute clock and frame counts](guardianclock-30min.csv)
+[Download the per-minute clock and frame counts](guardianclock-30min.csv) or [recount the published totals](../experiments/README.md) with `python -m experiments.clock_summary`.
 
 **Resource and shutdown checks.** GuardianClock's sampled process memory across four common checkpoints was 31–35 MiB PSS on the first Fire, 25–37 MiB on the second and 60–61 MiB on the Portal. The Fire battery sensors ranged from 33–35°C and 32–34°C respectively. Normal Stop released GuardianClock's camera on each device. The Fires returned to Day Clock. The Portal returned to its GuardianClock face, restored the original automatic framing mode, and retained its separate stock camera client. Day Clock and GuardianClock remained installed on all three devices with their camera permissions restored to baseline.
 
