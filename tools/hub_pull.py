@@ -234,8 +234,7 @@ def cache(offer, folder):
         else:
             missing[component] = target
     if not missing:
-        if paired:
-            require(discover(with_viewer=True) == offer, "superseded")
+        require(discover(with_viewer=paired) == offer, "superseded")
         return "already-cached"
     if paired:
         # Rebuild both from one public snapshot, even for a partially populated cache.
@@ -275,19 +274,40 @@ def inventory_digest(offer, folder, *, viewer=False):
     return sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def comparison_inputs(args):
+    """Require a complete baseline for the selected host before going online."""
+    if args.compare_hub is None and args.compare_viewer is None:
+        return {}
+    expected = {"hub": args.compare_hub}
+    if args.with_viewer:
+        expected["viewer"] = args.compare_viewer
+    require(args.cache is not None and (args.with_viewer or args.compare_viewer is None)
+            and all(value and re.fullmatch(r"[0-9a-f]{64}", value) for value in expected.values()),
+            "comparison-inputs")
+    return expected
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--cache", type=Path, help="Existing private directory on a hard-link capable filesystem")
     parser.add_argument("--with-viewer", action="store_true", help="Require the matching optional viewer")
+    parser.add_argument("--compare-hub", metavar="SHA256", help="Last healthy hub inventory_sha256")
+    parser.add_argument("--compare-viewer", metavar="SHA256", help="Last healthy viewer_inventory_sha256")
     args = parser.parse_args()
     try:
+        baseline = comparison_inputs(args)
         offer = discover(with_viewer=args.with_viewer)
         result = cache(offer, args.cache) if args.cache else "available"
         info = dict(state=result, candidate=asdict(offer), authorized=False)
         if args.cache:
-            info["inventory_sha256"] = inventory_digest(offer, args.cache)
+            current = {"hub": inventory_digest(offer, args.cache)}
+            info["inventory_sha256"] = current["hub"]
             if args.with_viewer:
-                info["viewer_inventory_sha256"] = inventory_digest(offer, args.cache, viewer=True)
+                current["viewer"] = inventory_digest(offer, args.cache, viewer=True)
+                info["viewer_inventory_sha256"] = current["viewer"]
+            if baseline:
+                changed = [name for name in current if current[name] != baseline[name]]
+                info["payload_comparison"] = {"unchanged": not changed, "changed_components": changed}
         print(json.dumps(info))
     except (Hold, ValueError, TypeError, KeyError, IndexError, OSError, HTTPException, BadZipFile, RecursionError, OverflowError) as exc:
         print(json.dumps(dict(state="held", reason=str(exc) if isinstance(exc, Hold)
