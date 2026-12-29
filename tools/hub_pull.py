@@ -16,7 +16,7 @@ import re
 import sys
 from tempfile import NamedTemporaryFile
 import time
-from zipfile import BadZipFile, ZipFile
+from zipfile import BadZipFile, ZipFile, ZIP_STORED
 
 from experiments import hub_bundle
 
@@ -234,8 +234,7 @@ def cache(offer, folder):
         else:
             missing[component] = target
     if not missing:
-        if paired:
-            require(discover(with_viewer=True) == offer, "superseded")
+        require(discover(with_viewer=paired) == offer, "superseded")
         return "already-cached"
     if paired:
         # Rebuild both from one public snapshot, even for a partially populated cache.
@@ -270,24 +269,55 @@ def cache(offer, folder):
 def inventory_digest(offer, folder, *, viewer=False):
     """Compare runtime content across CI revisions, independent of commit metadata."""
     data = cached_bytes(offer, folder, viewer)
+    wanted = sorted(hub_bundle.VIEWER_FILES if viewer else hub_bundle.FILES)
     with ZipFile(io.BytesIO(data)) as z:
+        # A prior cache hit need not have been built by this version of the
+        # checker. Derive the inventory from the bytes using today's allowlist.
+        require(z.namelist() == wanted + [hub_bundle.INVENTORY]
+                and all(i.compress_type == ZIP_STORED and i.flag_bits == 0
+                        and i.file_size == i.compress_size > 0 for i in z.infolist())
+                and sum(z.getinfo(k).file_size for k in wanted) <= hub_bundle.MAX_BYTES
+                and z.getinfo(hub_bundle.INVENTORY).file_size <= 65536, "inventory-format")
+        rebuilt = hub_bundle._bundle(offer.revision, ((k, z.read(k)) for k in wanted), viewer=viewer)
+        require(rebuilt == data, "inventory-mismatch")
         rows = json.loads(z.read(hub_bundle.INVENTORY))["files"]
     return sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def comparison_inputs(args):
+    """Require a complete baseline for the selected host before going online."""
+    if args.compare_hub is None and args.compare_viewer is None:
+        return {}
+    expected = {"hub": args.compare_hub}
+    if args.with_viewer:
+        expected["viewer"] = args.compare_viewer
+    require(args.cache is not None and (args.with_viewer or args.compare_viewer is None)
+            and all(value and re.fullmatch(r"[0-9a-f]{64}", value) for value in expected.values()),
+            "comparison-inputs")
+    return expected
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--cache", type=Path, help="Existing private directory on a hard-link capable filesystem")
     parser.add_argument("--with-viewer", action="store_true", help="Require the matching optional viewer")
+    parser.add_argument("--compare-hub", metavar="SHA256", help="Last healthy hub inventory_sha256")
+    parser.add_argument("--compare-viewer", metavar="SHA256", help="Last healthy viewer_inventory_sha256")
     args = parser.parse_args()
     try:
+        baseline = comparison_inputs(args)
         offer = discover(with_viewer=args.with_viewer)
         result = cache(offer, args.cache) if args.cache else "available"
         info = dict(state=result, candidate=asdict(offer), authorized=False)
         if args.cache:
-            info["inventory_sha256"] = inventory_digest(offer, args.cache)
+            current = {"hub": inventory_digest(offer, args.cache)}
+            info["inventory_sha256"] = current["hub"]
             if args.with_viewer:
-                info["viewer_inventory_sha256"] = inventory_digest(offer, args.cache, viewer=True)
+                current["viewer"] = inventory_digest(offer, args.cache, viewer=True)
+                info["viewer_inventory_sha256"] = current["viewer"]
+            if baseline:
+                changed = [name for name in current if current[name] != baseline[name]]
+                info["payload_comparison"] = {"unchanged": not changed, "changed_components": changed}
         print(json.dumps(info))
     except (Hold, ValueError, TypeError, KeyError, IndexError, OSError, HTTPException, BadZipFile, RecursionError, OverflowError) as exc:
         print(json.dumps(dict(state="held", reason=str(exc) if isinstance(exc, Hold)

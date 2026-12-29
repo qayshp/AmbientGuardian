@@ -1,5 +1,9 @@
 """Invented metadata. No live requests or changes to the pilot."""
+from contextlib import redirect_stdout
 from hashlib import sha256
+import io
+import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -50,6 +54,70 @@ class Discovery(unittest.TestCase):
         self.read = self.enterContext(patch.object(client, "read", return_value=b"public snapshot"))
         self.rebuild = self.enterContext(patch.object(client.hub_bundle, "from_source_archive", return_value=DATA))
         self.cache = Path(self.enterContext(TemporaryDirectory())).resolve()
+
+    def command(self, *args, status=0):
+        out = io.StringIO()
+        with patch.object(sys, "argv", ["check-hub", *args]), redirect_stdout(out):
+            self.assertEqual(client.main(), status, out.getvalue())
+        value = json.loads(out.getvalue())
+        self.assertIs(value["authorized"], False)
+        return value
+
+    def test_compare_requires_exact_baseline_for_every_selected_component(self):
+        hub, viewer = ["--compare-hub", "b" * 64], ["--compare-viewer", "c" * 64]
+        cache = ["--cache", str(self.cache)]
+        for argv in (hub, [*hub, "--with-viewer", *viewer], [*cache, *viewer],
+                     [*cache, *hub, *viewer], [*cache, "--with-viewer", *hub],
+                     [*cache, "--with-viewer", *viewer], [*cache, "--compare-hub", "b" * 40],
+                     [*cache, "--compare-hub", "X" * 64], [*cache, "--compare-hub", ""]):
+            with self.subTest(argv=argv), patch.object(client, "discover") as discover:
+                self.assertEqual(self.command(*argv, status=1),
+                                 dict(state="held", reason="comparison-inputs", authorized=False))
+                discover.assert_not_called()
+        self.read.assert_not_called()
+        self.assertEqual(list(self.cache.iterdir()), [])
+
+    @patch.object(client.hub_bundle, "FILES", {"hub/component.py"})
+    @patch.object(client.hub_bundle, "VIEWER_FILES", {"hub/component.py"})
+    def test_compare_after_cache_verification_reports_exact_changed_components(self):
+        self.paired_fixture()
+        listing = self.data["actions/runs/5/artifacts?per_page=100"]["artifacts"]
+        payloads = {}
+        for viewer, index in ((False, 0), (True, 2)):
+            data = client.hub_bundle._bundle(SHA, [("hub/component.py", bytes([index]))], viewer=viewer)
+            payloads[viewer] = data
+            listing[index].update(size_in_bytes=len(data), digest="sha256:" + sha256(data).hexdigest())
+        self.rebuild.side_effect = lambda rev, raw, viewer=False: payloads[viewer]
+        cache = ["--cache", str(self.cache)]
+        args = [*cache, "--with-viewer"]
+        first = self.command(*args)
+        self.assertEqual(first["state"], "cached")
+        self.assertNotIn("payload_comparison", first)
+        h, v = first["inventory_sha256"], first["viewer_inventory_sha256"]
+        self.assertNotEqual(h, v)
+        for old_h, old_v, changed in ((h, v, []), ("b"*64, v, ["hub"]), (h, "c"*64, ["viewer"]),
+                                      ("b"*64, "c"*64, ["hub", "viewer"])):
+            result = self.command(*args, "--compare-hub", old_h, "--compare-viewer", old_v)
+            self.assertEqual(result["state"], "already-cached")
+            self.assertEqual(result["payload_comparison"],
+                             dict(unchanged=not changed, changed_components=changed))
+        single = self.command(*cache, "--compare-hub", h)
+        self.assertEqual(single["payload_comparison"], dict(unchanged=True, changed_components=[]))
+        self.assertNotIn("viewer_inventory_sha256", single)
+        self.read.assert_called_once()
+        offer = client.discover(with_viewer=True)
+        (self.cache / client.filename(offer, viewer=True)).write_bytes(b"changed")
+        self.assertEqual(self.command(*args, "--compare-hub", h, "--compare-viewer", v, status=1),
+                         dict(state="held", reason="cache-conflict", authorized=False))
+
+    def test_single_component_cache_hit_rechecks_current_offer_before_comparison(self):
+        from dataclasses import replace
+        offer = client.discover()
+        client.cache(offer, self.cache)
+        with patch.object(client, "discover", side_effect=[offer, replace(offer, run=6)]):
+            result = self.command("--cache", str(self.cache), "--compare-hub", "b"*64, status=1)
+        self.assertEqual(result, dict(state="held", reason="superseded", authorized=False))
+        self.read.assert_called_once()
 
     def test_only_one_verified_zip_and_no_second_download(self):
         offer = client.discover()
@@ -283,7 +351,26 @@ class Portable(unittest.TestCase):
                                     cwd=tmp, check=True, timeout=30, capture_output=True)
             self.assertIn(b"--cache", result.stdout)
             self.assertIn(b"--with-viewer", result.stdout)
+            self.assertIn(b"--compare-viewer", result.stdout)
+            self.assertIn(b"--compare-hub", result.stdout)
 
+    @patch.object(client.hub_bundle, "FILES", {"hub/test.py"})
+    def test_consistent_cache_digest_cannot_hide_a_mismatched_inventory(self):
+        from dataclasses import replace
+        with TemporaryDirectory() as tmp, patch.object(client, "api", side_effect=sample().__getitem__):
+            folder = Path(tmp)
+            candidate = client.discover()
+            for members, rev, reason in [
+                ([("hub/test.py", b"one"), ("hub/extra.py", b"two")], SHA, "inventory-format"),
+                ([("hub/test.py", b"one")], "c"*40, "inventory-mismatch"),
+            ]:
+                data = client.hub_bundle._bundle(rev, members)
+                offer = replace(candidate, size=len(data), sha256=sha256(data).hexdigest())
+                (folder / client.filename(offer)).write_bytes(data)
+                with self.assertRaisesRegex(client.Hold, reason):
+                    client.inventory_digest(offer, folder)
+
+    @patch.object(client.hub_bundle, "FILES", {"hub/test.py"})
     def test_content_digest_excludes_revision_but_includes_payload(self):
         from dataclasses import replace
         from experiments import hub_bundle

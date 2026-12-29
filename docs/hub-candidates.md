@@ -51,7 +51,22 @@ Use `--with-viewer` on a host that serves phones. Omit it on a dashboard-only ho
 2. Reconstruct the deterministic ZIPs from a single public GitHub source archive with the **local** allowlists and model pin. Read bounded input in memory. Never extract the source archive. Reject unexpected hub inputs or archive layouts. Compare each result to its source artifact size and SHA-256. Windows binaries are not reproduced this way.
 3. Recheck the offer, then publish each cached file without overwriting an existing file. The pair is complete only on a successful paired check. Interruption can leave one complete ZIP. Repeat the same command to verify that file and supply its missing partner. Never infer readiness from filenames alone. The inventory hash covers paths, sizes and file digests, independent of commit ID. Compare both `inventory_sha256` and, where applicable, `viewer_inventory_sha256` with the last healthy pair to avoid recycling the hub for a documentation-only change. It is not an approval or a replacement for the revision-specific package digest.
 
-`available`, `cached` and `already-cached` exit successfully. A hold returns status 1 with a reason code. Network errors, rate limits and missing or expired metadata mean leave the current installation running. A single check makes five GitHub API calls on the normal path. A fresh cache fill makes ten plus the source download. A paired cache hit repeats discovery and makes ten without that download. Use infrequent checks with backoff, keep the cache bounded and retain the last healthy software separately. This command performs one check. It does not register a task or remove old files.
+`available`, `cached` and `already-cached` exit successfully. A hold returns status 1 with a reason code. Network errors, rate limits and missing or expired metadata mean leave the current installation running. A single check makes five GitHub API calls on the normal path. A fresh cache fill makes ten plus the source download. A cache hit also repeats discovery and makes ten without that download. Use infrequent checks with backoff, keep the cache bounded and retain the last healthy software separately. This command performs one check. It does not register a task or remove old files.
+
+### Avoid an unnecessary restart
+
+If the last healthy installation has verified inventory hashes for its exact source packages, supply them as lower-case SHA-256 values. Use the matching pair from one healthy installation. Never take the latest available offer as evidence of installation. Use the same trusted checker and cache as above.
+
+```sh
+python -I -B check-hub.pyz --cache hub-cache --with-viewer --compare-hub HUB_INVENTORY --compare-viewer VIEWER_INVENTORY
+```
+
+On a dashboard-only computer omit `--with-viewer` and `--compare-viewer VIEWER_INVENTORY`. A partial pair, a missing cache argument or a malformed hash gives `held` before a request. Without comparison arguments the existing result format is unchanged. On a cache hit the client checks the current offer again for either mode. Before comparing it verifies the cached bytes against the reviewed file list and the reproducible package including its inventory.
+
+- If `payload_comparison.unchanged` is true, no selected package needs replacing on account of this merge. Leave the services running. Keep the actual installed version and last healthy receipt. No release or installation state advances.
+- Otherwise `changed_components` lists `hub`, `viewer` or both. Review the matched set together. The comparison cannot detect changes to a private adapter, installed environment, host settings or the compiled Windows executable. A missing, held or failed comparison establishes no match. The checker never authorizes a restart.
+
+On December 29, 2026, the Windows checker compared [`cb413de`](https://github.com/qayshp/AmbientGuardian/actions/runs/52504698353) with [`c03ba88`](https://github.com/qayshp/AmbientGuardian/actions/runs/52507945608). Both revision-specific ZIP digests changed. Both inventories matched. `e1b6602` checked the public offer and `1168d6c` repeated the comparison with the cached packages and recorded metadata offline. All 20 pull-client tests passed locally, including a viewer-only change, a superseded offer and inconsistent cached contents. These two builds were test inputs. A real host still needs an independent record of its installed components.
 
 ## Before activation
 
