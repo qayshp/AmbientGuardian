@@ -42,6 +42,28 @@ class StillReviewTests(unittest.TestCase):
                 review.isolated(b"bad")
             spawn.assert_not_called()
 
+    def test_batch_matches_diagnostic_boxes_with_one_forward_per_photo(self):
+        files = sorted((Path(__file__).parent / "fixtures").glob("*.jpg"))
+        files.extend(sorted((Path(__file__).parent / "scenarios").glob("*.jpg")))
+        self.assertTrue(files)
+        diagnostics = review.NanoDetDetector()
+        candidate = review.NanoDetDetector()
+        candidate.net = Mock(wraps=candidate.net)
+        for f in files:
+            with self.subTest(name=f.name):
+                jpeg = f.read_bytes()
+                expected, _ = review.replay(diagnostics, jpeg)
+                candidate.net.forward.reset_mock()
+                actual = review.position(candidate, jpeg)
+                candidate.net.forward.assert_called_once()
+                self.assertEqual(actual, expected)
+        flat = cv2.imencode(".jpg", np.zeros((160, 140), np.uint8))[1].tobytes()
+        candidate.net.forward.reset_mock()
+        for invalid, why in ((flat, "low_contrast"), (b"broken", "invalid_jpeg")):
+            with self.assertRaisesRegex(ValueError, why):
+                review.position(candidate, invalid)
+        candidate.net.forward.assert_not_called()
+
     def test_optional_worker_timeout_keeps_only_a_complete_first_vote(self):
         frame = (Path(__file__).parent / "fixtures" / "upright.jpg").read_bytes()
         for score, box in ((.358, (.1, .2, .3, .4)), (.35, None)):

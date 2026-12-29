@@ -26,8 +26,8 @@ class NanoDetDetector:
         self.net.setPreferableBackend(cv2.dnn.DNN_BACKEND_OPENCV)
         self.net.setPreferableTarget(cv2.dnn.DNN_TARGET_CPU)
 
-    def analyze(self, jpeg):
-        start = perf_counter()
+    def prepare(self, jpeg):
+        """Set the validated network input shared by live and still inference."""
         jpeg_dimensions(jpeg)
         frame = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
         if frame is None:
@@ -48,7 +48,11 @@ class NanoDetDetector:
         blob -= self.mean[:, None, None]
         blob /= self.std[:, None, None]
         self.net.setInput(blob)
-        prepared = perf_counter()
+        return frame, decoded, perf_counter()
+
+    def analyze(self, jpeg):
+        start = perf_counter()
+        _, decoded, prepared = self.prepare(jpeg)
 
         # Visibility only. Omit box regression, tracking, identities and person counting.
         # Require person to win its anchor's class vote before considering its score.

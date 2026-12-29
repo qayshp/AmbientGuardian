@@ -215,6 +215,14 @@ def isolated(jpeg):
 MAX_BATCH = 8 * 1024 * 1024
 
 
+def position(nano, jpeg):
+    """Replay one frame, requesting classification and box heads together."""
+    frame, _, _ = nano.prepare(jpeg)
+    names = nano.net.getUnconnectedOutLayersNames()
+    outputs = dict(zip(names, nano.net.forward(names), strict=True))
+    return nano_candidate(outputs, *frame.shape[1::-1])
+
+
 def _positions():
     """One low priority child per pair. Reuse only this child's detector."""
     if hasattr(os, "nice"):
@@ -239,7 +247,7 @@ def _positions():
             continue
         seen.add(key)
         try:
-            candidate, _frame = replay(model, data)
+            candidate = position(model, data)
         except ValueError as error:
             if str(error) != "low_contrast":
                 raise
