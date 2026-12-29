@@ -10,6 +10,12 @@
 
 A failed marker write prompts immediate best-effort removal. A failed removal on resume disallows that attempt. Storage loss across a reboot is unproven. Stop still wins once the service handles the request. The tests do not cover loss between a tap and delivery. See the [new simulation](experiments.md#december-29-2026--camera-publication-and-early-launch). Local acceptance cannot establish downstream receipt.
 
+## Stop across processes
+
+The [camera-free CI probe](../android/clock/src/androidTest/java/com/qayshp/ambientguardian/clock/RecoveryProbe.java) runs in a fresh API 35 emulator. Both recovery choices stay unset. Camera permission must be denied. The first process commits a synthetic marker plus a separate witness. A second confirms the marker survived, opens a disarmed clock and delivers the real Stop action to the service. A third must find the witness and an absent, non-consumable marker. Each phase must report a different PID. The driver targets only an explicitly selected emulator and never taps Start.
+
+This checks retention across process replacement after successful writes. Force-stop in a disposable emulator cannot establish handling of a tap that never reached the service, disk failure, graceful reboot, physical display return or camera delivery. The [journal](experiments.md#december-29-2026--stop-across-processes) distinguishes the control and result.
+
 ## Historical source review
 
 Reviewed [`3eac2d6`](https://github.com/qayshp/AmbientGuardian/commit/3eac2d6). A file comparison with the [December 18 source](https://github.com/qayshp/AmbientGuardian/commit/d60963b) showed no changes to these paths. Line numbers below refer to this revision.
@@ -44,8 +50,8 @@ On Windows 11 ARM64 with JDK 17 and Android SDK 35, the six original recovery te
 
 The [December 18 trial](experiments.md#december-18-2026--portal-recovery-trial) found that manually reopening after a process crash restored capture. After reboot the marker was absent before the boot launch attempt, and Start was needed. A teardown clear, a prior failure, an earlier consume or a write that never persisted require different evidence. The blocked launch itself cannot explain an earlier absence. The [later provider interruption](experiments.md#december-25-2026--passage-review-and-portal-interruption) illustrates the error path. It does not identify a reboot cause.
 
-1. [PublicationTest](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/PublicationTest.java) covers a real closed local publisher and frames arriving after the service handles both kinds of Stop. RecoveryTest also models early resume before boot and a malformed marker. Each case stays in one test process.
-2. Next, interrupt a disposable process around the Stop dispatch and preference writes. Compare a failed write, a failed removal and a normal removal on reopen. Confirm zero automatic starts after a handled Stop or missing authorization. Keep the explicit fresh Start path separate.
+1. [PublicationTest](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/PublicationTest.java) covers a real closed local publisher and frames arriving after the service handles both kinds of Stop. RecoveryTest also models early resume before boot and a malformed marker. Each of those JVM cases stays in one test process. The [separate emulator probe](#stop-across-processes) covers a successful removal across processes.
+2. Next, compare a failed write and a failed removal with the successful emulator control. Keep an undelivered Stop distinct from one the service handled. Confirm zero automatic starts after a handled Stop or missing authorization. Keep the explicit fresh Start path separate.
 3. If these cases still leave device behavior unexplained, propose a separately approved debug-only trace. Record a bounded sequence of reason codes, marker-present flags, write outcomes and activity or service callbacks across processes. Inspect on the next boot **before** opening the clock. No frames, names, identifiers, tokens or unbounded logs. A missing final record after abrupt loss is inconclusive.
 
 A later repair needs a reviewed definition of eligible interruption, durable cancellation and bounded retries. Test that only a previously live, permitted, unchanged and still authorized session resumes once in the foreground. Require a new fresh frame before re-arming and independent advancing host samples before claiming coverage. Keep the clock usable on every failure. No policy to resume after an ambiguous Stop or camera error is approved by this investigation.

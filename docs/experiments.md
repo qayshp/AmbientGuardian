@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Stop across processes
+
+[Android run](https://github.com/qayshp/AmbientGuardian/actions/runs/52504549394) at [65ff1d8](https://github.com/qayshp/AmbientGuardian/commit/65ff1d845e60f9750f6b1f1896ec28f2c0706379) passed the [three-process check](camera-recovery.md#stop-across-processes) and all four synthetic preview rotations. The synthetic marker survived the first process change and stayed absent after a handled Stop and the second process change. An independent witness survived. No physical trial, failure injection or camera grant.
+
+The earlier [PR check](https://github.com/qayshp/AmbientGuardian/actions/runs/52502462948/attempts/1) once timed out waiting for the camera controls. The [unchanged retry](https://github.com/qayshp/AmbientGuardian/actions/runs/52502462948/attempts/2) and [main](https://github.com/qayshp/AmbientGuardian/actions/runs/52503878048) both passed. Cause unknown. The [emulator script](../.github/scripts/android-smoke.py) now requires consecutive matching button bounds and rotation before its sole tap. A timeout lists the clock view IDs observed. Run `python -m unittest discover -s tests -p test_clock_emulator.py -v` for three mocked harness checks. Use the [Android workflow](../.github/workflows/android.yml) for the actual emulator.
+
 ## December 29, 2026 · Camera publication and early launch
 
 **Simulated Android on Windows ARM64 with JDK 17 and SDK 35.** At [bc2ddb8](https://github.com/qayshp/AmbientGuardian/commit/bc2ddb86) a closed loopback feed silently ignored a frame but the service produced a preview and persisted recovery eligibility. At [6d55d27](https://github.com/qayshp/AmbientGuardian/commit/6d55d27f5930ef4512d42987c33ed6b0f54ff770) the [publisher tests](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/PublicationTest.java) used a public cat photo and real service publication logic, bypassing camera setup. A closed feed left no preview or marker. The UI and notification Stop intents both cleared the marker when delivered. A delayed callback could not arm or restart the stopped session. The tests include stale framing, changed geometry and the two-second boundary.
