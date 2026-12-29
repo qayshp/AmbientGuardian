@@ -16,7 +16,7 @@
 
 ## From merge to a running hub
 
-**December 27, 2026.** The offline work for #33–37 merged. The owner preview also merged, with browser acceptance still open under #38. See [release responsibilities and gates](deployment-proposal.md#updates-after-a-merge). Actual releases, permissions, installation and rollout each need the appropriate approval.
+**December 29, 2026.** The offline work for #33–37 and the owner preview merged. The [browser checks](../experiments/update-preview.md#reproduce) cover simulated status and controls. See [release responsibilities and gates](deployment-proposal.md#updates-after-a-merge). Actual releases, permissions, installation and rollout each need the appropriate approval.
 
 | Part | Task | Handoff |
 | --- | --- | --- |
