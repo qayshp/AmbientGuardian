@@ -1,4 +1,7 @@
 """No camera, network, private files or external models."""
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,6 +41,59 @@ class StillReviewTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "invalid_jpeg"):
                 review.isolated(b"bad")
             spawn.assert_not_called()
+
+    def test_optional_worker_timeout_keeps_only_a_complete_first_vote(self):
+        frame = (Path(__file__).parent / "fixtures" / "upright.jpg").read_bytes()
+        for score, box in ((.358, (.1, .2, .3, .4)), (.35, None)):
+            first = review._vote(review.Candidate(score, box), .35)
+            stream = StringIO()
+            with redirect_stdout(stream), patch.object(cv2, "setNumThreads"):
+                review._before_second(first)
+            checkpoint = stream.getvalue().replace("\n", "\r\n").encode()
+            timeout = subprocess.TimeoutExpired("worker", 7, output=checkpoint + b'{"status":"ok","yo')
+            with patch.object(subprocess, "run", side_effect=timeout) as spawn:
+                read = Mock(return_value=frame)
+                result = review.StillReview().inspect(read, "same")
+                self.assertEqual(result, dict(status="ok", nano=first, yolox=None))
+                self.assertEqual(read.call_count, 2)
+                self.assertEqual(spawn.call_args.kwargs["timeout"], 7)
+                changed = Mock(side_effect=[frame, None])
+                self.assertIsNone(review.StillReview().inspect(changed, "withdrawn"))
+            final = dict(status="ok", nano=first, yolox=review._vote(review.Candidate(.2), .30))
+            done = checkpoint + json.dumps(final).encode() + b"\r\n"
+            with patch.object(subprocess, "run", return_value=Mock(stdout=done)):
+                self.assertEqual(review.isolated(frame), final)
+
+    def test_no_result_before_a_complete_primary_line(self):
+        for data in (None, b'', b'nano [0.6,null]', b'nano [0.6,\n', b'nano [false, null]\n',
+                     b'nano [NaN, null]\n', b'nano [0.6,[1]]\n', b'nano [0.6,[0,0,2,1]]\n',
+                     b'nano [0.4, false]\n', b'nano [0.6,["a",0,1,1]]\n', b'{"status":"ok"}\n'):
+            with self.subTest(data=data):
+                self.assertIsNone(review._primary(data))
+        frame = (Path(__file__).parent / "fixtures" / "upright.jpg").read_bytes()
+        timeout = subprocess.TimeoutExpired("worker", 7, output=b'nano [0.6,')
+        with patch.object(subprocess, "run", side_effect=timeout):
+            self.assertEqual(review.StillReview().inspect(lambda _: frame, "a"), {"status": "unavailable"})
+
+    def test_second_only_starts_after_checkpoint_and_parallelism_is_bounded(self):
+        first = review.Candidate(.36, (.1, .2, .3, .4))
+        for cores in (None, 1, 3, 4, 16):
+            stream = StringIO()
+
+            def second(*args):
+                self.assertTrue(review._primary(stream.getvalue().encode())["nano"]["found"])
+                return None
+
+            with (redirect_stdout(stream), patch.object(review, "NanoDetDetector"),
+                  patch.object(review, "replay", return_value=(first, None)),
+                  patch.object(review.os, "cpu_count", return_value=cores),
+                  patch.object(cv2, "setNumThreads") as workers,
+                  patch.object(review, "_second", side_effect=second)):
+                review.analyze(b"sample", "model", primary_ready=review._before_second)
+                if (cores or 1) >= 4:
+                    workers.assert_called_once_with(2)
+                else:
+                    workers.assert_not_called()
 
     def test_busy_worker_does_not_queue_and_revoked_photos_have_no_result(self):
         for after in (None, b"replacement"):

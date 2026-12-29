@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Photo review deadline
+
+An optional second opinion could exhaust the seven-second [photo review](../hub/README.md#passage-and-room-evidence) budget and discard a finished first vote. On a four-logical-CPU Windows x64 host, separate low-priority processes checked the public `camera.jpg` twice and `upright.jpg` once per configuration. Total times with one OpenCV thread were 6.90, 8.75 and 7.82 seconds respectively. With two threads only for the second model they were 5.45, 5.65 and 5.83 seconds. The paired votes and boxes matched. These instrumented trials allowed the work to finish past seven seconds for timing. They include process startup and variable host load. They do not establish a latency guarantee.
+
+At [8e8dd1d](https://github.com/qayshp/AmbientGuardian/commit/8e8dd1d32b685fc17870864a37e268b28dee3cba), seven [public photos](../tests/fixtures/README.md) on Windows ARM64 matched the single-thread scores and boxes exactly for both models. A real child with its optional pass delayed for 12 seconds returned the primary vote through the parent at 7.03 seconds. Repeat the deterministic checks with `python -m unittest discover -s tests -p test_still_review.py -v`. Include early timeout, interrupted output, withdrawal and a complete disagreement. Recheck access and photo availability even on the partial path. No new storage, live inference, score thresholds or expiry rules.
+
 ## December 29, 2026 · Local camera Stop
 
 At `f75bc1a` three new JVM cases failed. Withholding the Stop service message after the screen tap allowed a late first frame to publish or left an existing marker active. Restoring the old preference alone after a handled Stop requested capture on the next foreground launch. This reproduces failure modes in simulation. It does not identify the cause of the earlier Portal outage.
