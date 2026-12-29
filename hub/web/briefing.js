@@ -1,7 +1,7 @@
 "use strict";
 
 // Display verified snapshots and any dated review as text, never as markup.
-function morningBriefing(report, saveCorrection = null, showPhotos = null) {
+function morningBriefing(report, saveCorrection = null, showPhotos = null, saveOuting = null) {
   const {date, total, rooms, hours, groups, fineGroups, passage, bathroom} = report;
   const fragment = document.createDocumentFragment();
   const node = (tag, content, css) => {
@@ -107,6 +107,104 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
 
   const week = validWeek(report.week) ? report.week : null;
   const activityReview = validPassageReview(report.passageActivity, week?.rows[0]) ? report.passageActivity : null;
+  // Matched rows can appear in two sections. They share one saved value and revision.
+  const answers = {bathroom: "Likely bathroom", elsewhere: "Another destination",
+    incorrect: "Incorrect detection", uncertain: "Uncertain"};
+  const validTag = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+  const reviews = report.outingReviews;
+  const assessments = activityReview && Array.isArray(reviews?.items) && reviews.items.every(x =>
+    validTag(x?.id) && validTag(x.version) && (x.assessment === null || Object.hasOwn(answers, x.assessment)) &&
+    Array.isArray(x.refs) && x.refs.every(key => /^(trip|passage)\d+$/.test(key))) ? reviews.items : [];
+  const controls = new Map();
+  const assessmentSummary = node("div", "", "outing-tally");
+  if (report.outingUnavailable || reviews?.unmatched) {
+    fragment.append(note(report.outingUnavailable ? "Outing reviews are unavailable. Original estimates are still shown." :
+      "Earlier reviews no longer match the saved evidence. They are left out of these counts."));
+  }
+  function tally() {
+    const done = assessments.filter(item => item.assessment);
+    if (!done.length) {
+      assessmentSummary.hidden = !saveOuting;
+      assessmentSummary.textContent = "Open a pair to add your own review. The original estimate stays visible.";
+      return;
+    }
+    assessmentSummary.hidden = false;
+    const parts = [];
+    for (const [key, label] of Object.entries(answers)) {
+      const count = done.filter(item => item.assessment === key).length;
+      if (count) parts.push(label + " " + count);
+    }
+    assessmentSummary.replaceChildren(node("strong", "Caregiver review · " + done.length + " of " +
+      assessments.length + " reviewed"), node("p", parts.join(" · ")),
+      note("These labels are separate from the camera estimate. The same pair counts once."));
+  }
+  function outingForm(detail, ref) {
+    const item = assessments.find(x => x.refs.includes(ref));
+    if (!item || (!saveOuting && !item.assessment)) return;
+    const box = node("div", "", "outing-review");
+    const badge = node("small", "", "outing-label");
+    const status = node("div", "", "sub");
+    status.setAttribute("role", "status");
+    const summary = detail.querySelector("summary span");
+    summary?.append(badge);
+    detail.append(box);
+    const peers = controls.get(item.id) || [];
+    controls.set(item.id, peers);
+    const input = node("select");
+    const save = node("button", "Save review", "primary");
+    const clear = node("button", "Clear review");
+    save.type = clear.type = "button";
+    const update = (message = "", busy = false) => {
+      badge.hidden = !item.assessment;
+      badge.textContent = item.assessment ? "Caregiver · " + answers[item.assessment] : "";
+      if (!saveOuting) return;
+      input.disabled = busy;
+      save.disabled = busy || !input.value || input.value === item.assessment;
+      clear.hidden = !item.assessment;
+      clear.disabled = busy;
+      status.textContent = message;
+    };
+    update();
+    if (!saveOuting) return;
+    const legend = node("label", "Your assessment");
+    for (const [value, label] of [["", "Choose a review"], ...Object.entries(answers)]) {
+      const option = node("option", label);
+      option.value = value;
+      input.append(option);
+    }
+    legend.append(input);
+    box.append(legend, save, clear, status);
+    const refresh = (message, busy, sync) => {
+      if (sync) input.value = item.assessment || "";
+      update(message, busy);
+    };
+    peers.push(refresh);
+    refresh("", false, true);
+    input.onchange = () => {
+      for (const apply of peers) if (apply !== refresh) apply("", false, true);
+      update();
+    };
+    async function submit(assessment) {
+      if (input.disabled) return;
+      for (const apply of peers) apply("Saving…", true);
+      try {
+        const changed = await saveOuting({date, outing: item.id, version: item.version, assessment});
+        if (changed?.id !== item.id || changed?.original !== item.original || !validTag(changed.version) ||
+            changed.assessment !== assessment) throw new Error();
+        Object.assign(item, {version: changed.version, assessment});
+        tally();
+        for (const apply of peers) apply(assessment ? "Review saved. Original unchanged." : "Review cleared.", false, true);
+      } catch (error) {
+        const conflict = error.status === 409, denied = [401, 403, 404].includes(error.status);
+        const message = conflict ? "This review or its evidence changed. Reopen the report before editing." :
+          denied ? "Review access is unavailable. Reopen the report." :
+            "Save could not be verified. Reopen the report to check.";
+        for (const apply of peers) apply(message, conflict || denied);
+      }
+    }
+    save.onclick = () => { if (input.value) submit(input.value); };
+    clear.onclick = () => submit(null);
+  }
   const fields = [["bedtime", "Bedtime"], ["arrival", "Bedroom arrival"], ["start", "Morning start"]];
   // Older hubs supply only bedtime and morning start. Keep their two-field save format.
   const legacyFields = fields.filter(([key]) => key !== "arrival");
@@ -236,6 +334,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
       if (match) detail.append(node("p", match.note));
       if (item.limited) detail.append(note("Camera checks were limited during this period. See coverage above."));
       photoButton(detail, item.key, data.room + " " + times, item.between);
+      outingForm(detail, item.key);
       block.append(detail);
     }
     for (const item of data.highlights) {
@@ -442,6 +541,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
     if (unresolved) reasons.push(number(unresolved) + " unresolved");
     for (const reason of reasons) estimate.append(node("p", reason));
     overview.append(estimate);
+    if (assessments.length) { tally(); overview.append(assessmentSummary); }
     if (night.trips.length) {
       overview.append(note("Open a pair of sightings to see how it was assessed."));
       const verdict = {Possible: "Possible bathroom trip", Review: "Worth reviewing · Limited evidence",
@@ -451,6 +551,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null) {
         detail.dataset.status = item.status;
         detail.append(node("p", item.note), note("These times show two observations. They cannot measure time away."));
         if (activityReview) photoButton(detail, "trip" + i, range(item), item.status === "Excluded");
+        outingForm(detail, "trip" + i);
         overview.append(detail);
       }
     }

@@ -5,7 +5,7 @@ import re
 import sqlite3
 from statistics import median
 
-from . import outings
+from . import outing_reviews, outings
 from .history import millis
 from .morning import DAY, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
@@ -206,11 +206,13 @@ def comparison(day, read, saved, layout, *, zone=None, available=None):
                 groups = outings.periods(night, keys[1], start + 120*MINUTE, end, checks)
                 row["passage"] = dict(count=len(groups), pairs=[clock(g.start) for g in groups if g.pair])
                 if not offset:
-                    trips = ([(x["start"], x["end"]) for x in story["trips"]] if story else
-                             re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ", copy, re.M))
+                    decisions = ([(x["start"], x["end"], x["status"]) for x in story["trips"]] if story else
+                                 re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ([^|\n]+) \| ", copy, re.M))
+                    trips = [(a, b) for a, b, _ in decisions]
                     detail, stills = outings.review(night, groups, keys, checks, clock,
                                                      available=available, trips=trips)
                     result["passageActivity"] = detail
+                    result["outingTargets"] = outing_reviews.targets(night, keys, detail, decisions)
                     if stills:
                         result["stills"] = stills
         except UNAVAILABLE:

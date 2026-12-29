@@ -188,6 +188,23 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .review-actions button:disabled { color: #5a6965; background: #eee; border-color: #d6d6d6; cursor: default; }
 .brief-trip[data-status="Review"] small { color: #794709; font-weight: 650; }
 .brief-trip[data-status="Possible"] small { color: #144c41; font-weight: 650; }
+.outing-tally { margin: .75rem 0; padding: .8rem 1rem; background: #edf3fc; color: #213f64; border-radius: .6rem; }
+.outing-tally p { margin: .2rem 0; }
+.brief-trip summary .outing-label, .passage-evidence-row summary .outing-label {
+  display: block; color: #284777; font-weight: 650; margin-top: .25rem;
+}
+.outing-review:not(:empty) { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem;
+  margin-top: .85rem; padding: .8rem; border-radius: .6rem; background: #edf3fc; }
+.outing-review label { display: grid; flex: 1 1 14rem; min-width: 0; gap: .3rem; font-weight: 650; }
+.outing-review select { width: 100%; min-width: 0; min-height: 2.7rem; border: 1px solid #4c6980;
+  color: #142f45; padding: .45rem; border-radius: .4rem; background: white; font-weight: 400; }
+.outing-review .sub { flex-basis: 100%; }
+.outing-review .sub:empty { display: none; }
+.outing-review button:disabled { color: #425452; background: #e4eaec; border-color: #a7b2b7; cursor: default; }
+@media (max-width: 440px) {
+  .outing-review button { flex: 1 1 100%; }
+  .outing-review select { font-size: 1rem; }
+}
 .brief-followup { background: #eff7f4; border-color: #b0d3c7; }
 .brief-routine { container-type: inline-size; }
 .routine-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem;
