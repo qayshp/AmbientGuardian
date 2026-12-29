@@ -10,6 +10,7 @@ on:
       - 'hub/models/**'
       - '.github/workflows/android.yml'
       - '.github/scripts/android-smoke.py'
+      - '.github/scripts/android-test-sdks.py'
       - '.github/scripts/android-home-check.py'
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - 'hub/models/**'
       - '.github/workflows/android.yml'
       - '.github/scripts/android-smoke.py'
+      - '.github/scripts/android-test-sdks.py'
       - '.github/scripts/android-home-check.py'
   workflow_dispatch:
 
@@ -51,9 +53,18 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
             tools/clock-check/*.gradle
             tools/portal-framing/*.gradle
+            .github/scripts/android-test-sdks.py
       - name: Install the compile SDK
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Prepare and verify Android test images before Robolectric starts
+        timeout-minutes: 6
+        run: |
+          sdk_cache="$HOME/.gradle/caches/guardian-robolectric"
+          python3 .github/scripts/android-test-sdks.py "$sdk_cache"
+          echo "GUARDIAN_TEST_JAVA=-Drobolectric.offline=true -Drobolectric.dependency.dir=$sdk_cache" >> "$GITHUB_ENV"
       - name: Build and test the lab, camera node, integrated clock and M0 test app
+        env:
+          JAVA_TOOL_OPTIONS: ${{ env.GUARDIAN_TEST_JAVA }}
         run: ./android/gradlew -p android :app:assembleDebug :node:assembleDebug :clock:assembleDebug :m0test:assembleDebug :clock:assembleDebugAndroidTest :node:testDebugUnitTest :clock:testDebugUnitTest :m0test:testDebugUnitTest :app:lintDebug :node:lintDebug :clock:lintDebug :m0test:lintDebug
       - name: Build and verify two versions of the camera-free installer test
         shell: bash
@@ -87,6 +98,8 @@ jobs:
           if-no-files-found: error
           path: android/m0test/build/test-pair/*.apk
       - name: Build the Portal framing helper and test Day Clock
+        env:
+          JAVA_TOOL_OPTIONS: ${{ env.GUARDIAN_TEST_JAVA }}
         run: |
           ./android/gradlew -p tools/portal-framing assembleDebug
           ./android/gradlew -p tools/clock-check "-PdayClockSource=$GITHUB_WORKSPACE/.ci/day-clock" testDebugUnitTest
