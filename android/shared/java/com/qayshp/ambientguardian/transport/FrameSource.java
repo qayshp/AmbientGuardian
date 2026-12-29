@@ -73,15 +73,17 @@ public final class FrameSource implements Closeable {
     }
 
     public void update(long sequence, long captured, byte[] jpeg) { update(sequence, captured, jpeg, null); }
-    public synchronized void update(long sequence, long captured, byte[] jpeg, Boolean motion) {
-        if (closed) return;
+    /** Accepted by this local publisher. No assertion about a downstream reader. */
+    public synchronized boolean update(long sequence, long captured, byte[] jpeg, Boolean motion) {
+        if (closed) return false;
         latest = new Frame(sequence, captured, jpeg, motion);
+        return true;
     }
-    public synchronized void updateScene(long sequence, long captured, byte[] jpeg, Boolean motion, String event) {
-        if (closed) return;
+    public synchronized boolean updateScene(long sequence, long captured, byte[] jpeg, Boolean motion, String event) {
+        if (closed) return false;
         sceneAvailable = true;
         if (event != null) scenes.add(sequence, captured, event, jpeg, SystemClock.elapsedRealtime());
-        update(sequence, captured, jpeg, motion);
+        return update(sequence, captured, jpeg, motion);
     }
     public synchronized void invalidate() { latest = null; scenes.clear(); }
 

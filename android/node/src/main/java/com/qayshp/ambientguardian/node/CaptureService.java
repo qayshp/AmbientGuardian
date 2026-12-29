@@ -60,7 +60,11 @@ public final class CaptureService extends Service {
         CaptureService service=current;
         if(service==null || service.stopping) return null;
         PreviewFrame frame=service.preview;
-        return frame!=null && SystemClock.elapsedRealtime()-frame.captureMs <= 2000 ? frame : null;
+        return frame!=null && fresh(frame.captureMs) ? frame : null;
+    }
+    private static boolean fresh(long captured) {
+        long age=SystemClock.elapsedRealtime()-captured;
+        return age>=0 && age<=2000;
     }
     public static boolean isActive() { return current!=null; }
     private HandlerThread thread;
@@ -69,7 +73,7 @@ public final class CaptureService extends Service {
     private CameraCaptureSession session;
     private ImageReader reader;
     private volatile FrameSource source;
-    private boolean opening, closed;
+    private boolean opening, closed, sawFreshFrame;
     private volatile boolean stopping, destroyed;
     private long begin, inputCount, encodedCount, nextEncode, lastSensorTimestamp;
     private int sensorDegrees;
@@ -324,33 +328,58 @@ public final class CaptureService extends Service {
             final Boolean motionHint=moving;
             final String sceneEvent=event;
             java.util.function.Consumer<Rect> publish=cameraCrop -> {
-                synchronized(this) {
-                    long currentTime=SystemClock.elapsedRealtime();
-                    if(stopping || epoch != geometryEpoch.get() || (wide && (wideSince<0 || captured<=wideSince || currentTime-wideSample>2000 ||
-                            currentTime-captured>2000))) return;
-                    if (++encodedCount == 1) {
-                        android.content.SharedPreferences recovery = getSharedPreferences("clockRecovery", 0);
-                        if (recovery.getBoolean("enabled", false) && recovery.getBoolean("camera", false))
-                            recovery.edit().putLong("live", installation(this)).commit();
-                    }
-                    if (scene != null) source.updateScene(encodedCount,captured,jpeg,motionHint,sceneEvent);
-                    else source.update(encodedCount,captured,jpeg,motionHint);
-                    lastFrame=now;
-                    if(wide) lastWideMatch=currentTime;
-                    preview=new PreviewFrame(encodedCount,captured,degrees,jpeg);
-                }
+                if(!publishFrame(epoch,captured,now,degrees,jpeg,motionHint,sceneEvent)) return;
                 double sec=Math.max(.001,(now-begin)/1000.0);
-                state=String.format(Locale.US,"Active, front camera %s; rotation %d°\n"+
+                String description=String.format(Locale.US,"Active, front camera %s; rotation %d°\n"+
                         "YUV callbacks %.1f/s; JPEG %.2f/s; %d bytes\n"+
                         "Delivery lag %d ms (%s); conversion %.1f ms; JPEG %.1f ms",size,degrees,
                         inputCount/sec,encodedCount/sec,jpeg.length,now-captured,
                         sensorRealtime?"sensor-realtime":"delivery clock",encode-convert,done-encode);
-                if(cameraCrop!=null) state+="\nCamera2 crop="+cameraCrop.toShortString()+" active="+activeArray.toShortString()
+                if(cameraCrop!=null) description+="\nCamera2 crop="+cameraCrop.toShortString()+" active="+activeArray.toShortString()
                         +" sensor_ns="+imageTimestamp+" · Image crop=[0,0][1280,720]";
+                synchronized(this) { if(!stopping) state=description; }
             };
             if(wide) matches.image(imageTimestamp,publish);
             else publish.accept(null);
         } catch (RuntimeException e) { fail("frame conversion"); }
+    }
+    // The wide-camera metadata callback can deliver this after arrived() has
+    // returned. Serialize both paths with Stop and handle publication failure here.
+    private synchronized boolean publishFrame(long epoch, long captured, long delivered, int degrees,
+                                              byte[] jpeg, Boolean moving, String event) {
+        long now=SystemClock.elapsedRealtime();
+        if(stopping || epoch!=geometryEpoch.get() || (wide && (wideSince<0 || captured<=wideSince ||
+                now-wideSample>2000 || now-captured>2000))) return false;
+        try {
+            long sequence=encodedCount+1;
+            boolean accepted = scene != null
+                    ? source.updateScene(sequence,captured,jpeg,moving,event)
+                    : source.update(sequence,captured,jpeg,moving);
+            if(!accepted) {
+                fail("local feed closed");
+                return false;
+            }
+            encodedCount=sequence;
+            lastFrame=delivered;
+            if(wide) lastWideMatch=now;
+            preview=new PreviewFrame(sequence,captured,degrees,jpeg);
+            // A delayed first image can still carry scene history. Wait for a
+            // current frame before arming a single future foreground recovery.
+            if(!sawFreshFrame && fresh(captured)) {
+                SharedPreferences recovery=getSharedPreferences("clockRecovery", 0);
+                boolean enabled=recovery.getBoolean("enabled",false) && recovery.getBoolean("camera",false);
+                long stamp=enabled ? installation(this) : -1;
+                if(fresh(captured)) {
+                    sawFreshFrame=true;
+                    if(stamp>=0 && !recovery.edit().putLong("live",stamp).commit())
+                        recovery.edit().remove("live").commit();
+                }
+            }
+            return true;
+        } catch(RuntimeException e) {
+            fail("frame publication");
+            return false;
+        }
     }
     public static long installation(Context context) {
         try {
@@ -363,10 +392,13 @@ public final class CaptureService extends Service {
     public static void configureResume(Context context, boolean on) {
         CaptureService service = current;
         synchronized (service == null ? CaptureService.class : service) {
-            android.content.SharedPreferences.Editor e = context.getSharedPreferences("clockRecovery", 0)
-                    .edit().putBoolean("camera", on).remove("live");
-            if (on && previewFrame() != null) e.putLong("live", installation(context));
-            e.commit();
+            SharedPreferences prefs = context.getSharedPreferences("clockRecovery", 0);
+            SharedPreferences.Editor e = prefs.edit().putBoolean("camera", on).remove("live");
+            if (on && service != null && service == current && prefs.getBoolean("enabled", false)) {
+                long stamp = installation(context);
+                if (stamp >= 0 && previewFrame() != null) e.putLong("live", stamp);
+            }
+            if (!e.commit()) prefs.edit().remove("live").commit();
         }
     }
 

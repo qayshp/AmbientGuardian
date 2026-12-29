@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 29, 2026 · Camera publication and early launch
+
+**Simulated Android on Windows ARM64 with JDK 17 and SDK 35.** At [bc2ddb8](https://github.com/qayshp/AmbientGuardian/commit/bc2ddb86) a closed loopback feed silently ignored a frame but the service produced a preview and persisted recovery eligibility. At [6d55d27](https://github.com/qayshp/AmbientGuardian/commit/6d55d27f5930ef4512d42987c33ed6b0f54ff770) the [publisher tests](../android/clock/src/test/java/com/qayshp/ambientguardian/clock/PublicationTest.java) used a public cat photo and real service publication logic, bypassing camera setup. A closed feed left no preview or marker. The UI and notification Stop intents both cleared the marker when delivered. A delayed callback could not arm or restart the stopped session. The tests include stale framing, changed geometry and the two-second boundary.
+
+On simulated API 28 and 33 an early foreground launch consumed one marker. Discarding the service request before publication and then delivering the boot broadcast left a visible clock with two simulated minute changes and no second camera request. This is a possible explanation for a missing marker. It cannot identify the cause of the earlier physical reboot result. No APK was installed. See the [remaining work](camera-recovery.md#evidence-and-next-check).
+
+From `android/`, run `./gradlew :clock:testDebugUnitTest :node:testDebugUnitTest :clock:assembleDebug :node:assembleDebug :app:assembleDebug :clock:lintDebug :node:lintDebug`. The offline Windows run used `.\gradlew.bat`. All 46 Clock and 10 Node tests passed. All three debug applications built. Lint reported no errors and 20 Clock and 11 Node warnings, including intentional synchronous preference commits on the recovery path.
+
 ## December 29, 2026 · Combined briefing rehearsal
 
 The [integrated source](https://github.com/qayshp/AmbientGuardian/commit/ce7795dfc6cd22a8bbc9469c0a2fa05f5e38d8c3) passed [main CI](https://github.com/qayshp/AmbientGuardian/actions/runs/52464286285). The Windows development machine passed 400 of 402 tests with two skips for a link privilege and an optional combined experiment. The [annual-to-compact rehearsal](../experiments/numbers_roundtrip.py) resumed from five imported nights, retained the expected events, reports and in-date stills, and reproduced the reference and recent medians on reopen.

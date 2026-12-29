@@ -4,12 +4,17 @@ import android.Manifest;
 import android.app.Application;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Looper;
+import android.widget.TextView;
 import com.qayshp.ambientguardian.node.CaptureService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
@@ -42,7 +47,7 @@ public class RecoveryTest {
     @Test public void foregroundRestoresOnceOnly() {
         interrupted();
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
-        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class).setup()) {
+        try (ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class).setup()) {
             Intent start = shadowOf(app).getNextStartedService();
             assertEquals(CaptureService.class.getName(), start.getComponent().getClassName());
             assertTrue(start.getBooleanExtra(CaptureService.EXTRA_SCENE_EVENTS, false));
@@ -54,7 +59,7 @@ public class RecoveryTest {
     @Test public void missingPermissionLeavesClockUsable() {
         interrupted();
         shadowOf(app).denyPermissions(Manifest.permission.CAMERA);
-        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class).setup()) {
+        try (ActivityController<ClockActivity> controller = Robolectric.buildActivity(ClockActivity.class).setup()) {
             assertNull(shadowOf(app).getNextStartedService());
             assertFalse(Recovery.prefs(app).contains("live"));
             assertTrue(controller.get().findViewById(R.id.clock_pane).isShown());
@@ -72,7 +77,7 @@ public class RecoveryTest {
         Recovery.prefs(app).edit().putBoolean("camera", false).commit();
         assertTrue(Recovery.prefs(app).contains("live"));
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
-        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+        try (ActivityController<ClockActivity> controller =
                      Robolectric.buildActivity(ClockActivity.class).setup()) {
             assertClockOnly(controller.get());
             controller.pause().resume();
@@ -84,7 +89,7 @@ public class RecoveryTest {
         Recovery.prefs(app).edit().putBoolean("enabled", true).putBoolean("camera", true)
                 .remove("live").commit();
         shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
-        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+        try (ActivityController<ClockActivity> controller =
                      Robolectric.buildActivity(ClockActivity.class).setup()) {
             assertClockOnly(controller.get());
             controller.pause().resume();
@@ -100,7 +105,7 @@ public class RecoveryTest {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
         assertEquals(PackageManager.PERMISSION_DENIED,
                 app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS));
-        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+        try (ActivityController<ClockActivity> controller =
                      Robolectric.buildActivity(ClockActivity.class).setup()) {
             assertClockOnly(controller.get());
             assertFalse(Recovery.prefs(app).contains("live"));
@@ -114,7 +119,7 @@ public class RecoveryTest {
     }
 
     @Test public void caregiverExitDisablesFutureLaunches() {
-        try (org.robolectric.android.controller.ActivityController<ClockActivity> controller =
+        try (ActivityController<ClockActivity> controller =
                      Robolectric.buildActivity(ClockActivity.class).setup()) {
             ClockActivity clock = controller.get();
             clock.findViewById(R.id.camera_entry).performClick();
@@ -129,6 +134,51 @@ public class RecoveryTest {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
             assertFalse(Recovery.enabled(app));
             assertTrue(clock.isFinishing());
+        }
+    }
+
+    @Test @Config(sdk = {28, 33})
+    public void earlyForegroundCanSpendMarkerEvenIfNoFrameArrivesBeforeBoot() {
+        interrupted();
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
+        try (ActivityController<ClockActivity> early = Robolectric.buildActivity(ClockActivity.class).setup()) {
+            Intent first = shadowOf(app).getNextStartedService();
+            assertNotNull(first);
+            assertEquals(CaptureService.class.getName(), first.getComponent().getClassName());
+            assertFalse(Recovery.prefs(app).contains("live"));
+            // Lose this request before any service publishes a new frame.
+        }
+        new Recovery().onReceive(app, new Intent(Intent.ACTION_BOOT_COMPLETED));
+        Intent launch = shadowOf(app).getNextStartedActivity();
+        assertNotNull(launch);
+        assertEquals(ClockActivity.class.getName(), launch.getComponent().getClassName());
+        try (ActivityController<ClockActivity> clock = Robolectric.buildActivity(ClockActivity.class, launch)) {
+            // Advancing the simulated main loop alone does not advance JVM wall time.
+            AtomicLong wall = new AtomicLong(1700000000000L);
+            clock.get().wallMillis = wall::get;
+            clock.setup();
+            assertClockOnly(clock.get());
+            TextView time = clock.get().findViewById(R.id.clock_time);
+            for (int minute = 0; minute < 2; minute++) {
+                String before = time.getText().toString();
+                wall.addAndGet(60000);
+                shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.SECONDS);
+                assertNotEquals(before, time.getText().toString());
+                assertClockOnly(clock.get());
+            }
+            assertFalse(Recovery.prefs(app).contains("live"));
+        }
+    }
+
+    @Test public void malformedMarkerLeavesClockUsable() {
+        interrupted();
+        assertTrue(Recovery.prefs(app).edit().putString("live", "bad").commit());
+        shadowOf(app).grantPermissions(Manifest.permission.CAMERA);
+        try (ActivityController<ClockActivity> clock = Robolectric.buildActivity(ClockActivity.class).setup()) {
+            assertClockOnly(clock.get());
+            assertFalse(Recovery.prefs(app).contains("live"));
         }
     }
 
