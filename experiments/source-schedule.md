@@ -1,6 +1,6 @@
 # Compare three sources on the same schedule
 
-**[M0B #20](https://github.com/qayshp/AmbientGuardian/issues/20) · first step.** This is a reference for accounting. It creates no processes, images, connections, alarms or background jobs. All timings and outcomes are invented. No device has been benchmarked by this script.
+**[M0B #20](https://github.com/qayshp/AmbientGuardian/issues/20).** The first experiment below is a virtual reference for accounting. Its timings and outcomes are invented. The [second experiment](#timed-computer-replay) measures a running desktop dashboard with public fixtures.
 
 From the [host environment](../CONTRIBUTING.md#host-baseline), run `python -m experiments.source_schedule` for the challenge and `python -m unittest discover -s tests -p test_source_schedule.py -v` for the [independent expectations](../tests/test_source_schedule.py). All seven tests passed on Windows on 2026-12-26 UTC against `9b25693` plus [this experiment](source_schedule.py).
 
@@ -21,6 +21,40 @@ From the [host environment](../CONTRIBUTING.md#host-baseline), run `python -m ex
 
 In a separate normal 30-minute **virtual** trace all three sources return 900 usable results each. Making B busy for the whole challenge leaves the A and C traces identical.
 
+## Timed computer replay
+
+Run the [computer experiment](clocked_replay.py) from the repository root using the host environment. It runs in the foreground for 20–1,800 seconds in multiples of ten. It uses three loopback sources with temporary credentials and a disposable database. Never use a live profile. The first command exercises [boundary cases](../tests/test_clocked_replay.py) without a long CI run.
+
+```sh
+python -m unittest discover -s tests -p test_clocked_replay.py -v
+python -m experiments.clocked_replay --seconds 30 --challenge
+python -m experiments.clocked_replay --seconds 1800
+```
+
+Each source advances by elapsed time at the rates above, including between requests. The published JPEG alternates every ten seconds between [walk and chelsea](../tests/fixtures/README.md) with B offset by one picture. The runner uses the dashboard's sampling, retry, NanoDet inference, room state, event storage and authenticated HTTP reads. It requests state and an event page every five seconds. It checks SQLite integrity after closing. The schedule is driven by a test loop so it can count every deadline and measure age at publication. The production supervisor, network, camera hardware and a rendered phone page are outside this run.
+
+### Measured on December 29, 2026
+
+Windows ARM64, Snapdragon X1P64100 (10 cores), Python 3.12.10, OpenCV 5.1.0, source `525b9b1`. Other development work on the computer could affect timings. The challenge took 30.009 s. It exercises the same failure types as the virtual trace with different delays to expose real timeout and retry behavior. All three had a usable person check in **each** ten-second window despite the losses.
+
+| Source | Usable / scheduled | Longest gap | Where the other slots went |
+| --- | ---: | ---: | --- |
+| A | 14 / 15 | 3.881 s | One repeated frame. |
+| B | 12 / 15 | 7.995 s | One stall with no delivery, one busy slot and one retry delay. The generation changed at 8 s. Its first new usable result arrived at 10.106 s. |
+| C | 11 / 15 | 4.013 s | One stale frame, one synthetic low-contrast scene that could not support person detection, one HTTP 503 and one unfinished request at the deadline. |
+
+All 12 viewer reads succeeded. Five events and five stills persisted in the temporary archive. A ten-second result indicator alone would hide the eight-second gap. Compare both delivered results and gaps. Fault outcomes vary with timing. A late timer, a retry and work still running at the end have different meanings.
+
+The normal run lasted 1800.017 s. Each source returned 450 positives and 450 negatives with no skips, rejections or unfinished requests. Each delivered 30,388,050 JPEG bytes. All 720 viewer reads succeeded with a 95th percentile of 24 ms and maximum of 50 ms. SQLite passed its integrity check with 270 events, 270 stills and 10.64 MiB growth. The process averaged 12.47% of one core and reached 129.3 MiB sampled resident memory.
+
+| Source | Usable / scheduled | 95th percentile to result | Oldest usable frame at result | Longest gap |
+| --- | ---: | ---: | ---: | ---: |
+| A | 900 / 900 | 124 ms | 259 ms | 2.172 s |
+| B | 900 / 900 | 127 ms | 258 ms | 2.145 s |
+| C | 900 / 900 | 128 ms | 266 ms | 2.152 s |
+
+The process CPU figure uses one logical core as 100% and includes the fixtures and viewer. Memory is sampled every two seconds. The 95th percentile uses nearest rank among usable results measured from the scheduled tick. Payload bytes count completed JPEG responses only. The artificial pictures, transitions and loopback traffic cannot predict household accuracy, wireless usage, disk retention, power, thermals or uptime.
+
 ## Next comparison
 
-At the inspected revision [fixture.py](../hub/fixture.py) advances its sequence with requests, [bench.py](../hub/bench.py) samples a single target and [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) alternates at most two inputs. None measures this workload. Replay the same publication trace with the same [public images](../tests/fixtures/README.md), detector, authenticated viewer load, isolated writes and outage plan on candidate hosts. Report resource use, actual gaps, latency, recovery and non-comparable settings under the [capacity experiment](../docs/deployment-proposal.md#capacity-experiment). Separately authorize any physical trial. No capacity winner, continuous availability or M6 pass follows from the reference trace.
+[LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) alternates at most two inputs. Match all three publication clocks, deadlines, outages, model, images, viewer reads and writes before comparing the Portal with a computer. Report unmatched settings under the [capacity experiment](../docs/deployment-proposal.md#capacity-experiment). Verify clock visibility, heat, power and restart recovery separately in an approved physical trial. No host qualifies for M6 from these results.
