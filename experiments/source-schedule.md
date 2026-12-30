@@ -59,6 +59,33 @@ The process CPU figure uses one logical core as 100% and includes the fixtures a
 
 [LabRunner](../android/app/src/debug/java/com/qayshp/ambientguardian/lab/LabRunner.java) alternates at most two inputs. Match all three publication clocks, deadlines, outages, model, images, viewer reads and writes before comparing the Portal with a computer. Report unmatched settings under the [capacity experiment](../docs/deployment-proposal.md#capacity-experiment). Verify clock visibility, heat, power and restart recovery separately in an approved physical trial. No host qualifies for M6 from these results.
 
+## Before and after the fixture timestamp
+
+Can a long request tell us how old the image actually is? Run `python -m experiments.request_delay` from the [host environment](../CONTRIBUTING.md#host-baseline). This [script](request_delay.py) adapts the [original #112 trial](https://github.com/qayshp/AmbientGuardian/issues/112#issuecomment-8197104152). Three loopback sources use the same [public walk photograph](../tests/fixtures/README.md) and a temporary archive. Each 60-second run polls them every two seconds and samples dashboard state every 173 ms plus both boundaries. One source has no added wait. The others wait 1.1 seconds just before or after stamping the image. They swap roles in the second run.
+
+**December 29, 2026 · Windows ARM64, Python 3.12.10, OpenCV 5.1.0.** On `281af34` plus this script, all three sources delivered 30 usable results and 30 scene replies in 30 slots per run, each with 1,190,880 JPEG bytes per run. Paired times below are in milliseconds, first run / second run.
+
+| Wait | Mean request | Median age bound at publication | Median elapsed from fixture timestamp to entry into room state | Current readings across both runs |
+| --- | ---: | ---: | ---: | ---: |
+| None | 7 / 7 | 93 / 92 | 93 / 78 | 664 of 696 |
+| Before timestamp | 1,109 / 1,109 | 1,196 / 1,194 | 86 / 78 | 280 of 696 |
+| After timestamp | 1,108 / 1,111 | 1,194 / 1,196 | 1,187 / 1,187 | 279 of 696 |
+
+The two delayed sources look almost identical in the dashboard. Their median elapsed times differ by over a second. Both waits precede the first response header. Keep the conservative [age bound](../docs/coverage.md#where-a-frame-spends-its-two-seconds). Timing the first byte alone would still leave these cases ambiguous. The direct subtraction in `entry_ms` works because the publisher and reader share a monotonic clock in this test. A static photograph has no camera buffer and these measurements cannot locate delays on a real device.
+
+## When a displayed reading expires
+
+The [fixture comparison](display_cadence.py) recovers an earlier manual timing test. Run `python -m experiments.display_cadence` in its own process after [host setup](../CONTRIBUTING.md#host-baseline). Allow roughly 30 seconds. Three loopback publishers delay a bundled [upright photo](../tests/fixtures/README.md) by 450 ms and start with no archive. The fixture sets its production timestamp after the wait. The client's age bound includes the full request. After all three produce a positive, the test reads each source's displayed reason every 200 ms for ten seconds. It counts request starts in that window separately. If warmup fails, record that failure. No frame is captured from a real camera.
+
+**December 29, 2026 · Windows ARM64, Python 3.12.10, OpenCV 5.1.0.** On `8332323` plus this fixture, repeating the comparison in reverse order gave the same counts for each of the three sources. These are observations on one computer, not thresholds for CI.
+
+| Poll interval and request timeout | Requests per source | Positive display samples per source | Expired display samples per source |
+| --- | ---: | ---: | ---: |
+| 2 seconds | 5 | 36 of 50 | 14 of 50 |
+| 1 second | 10 | 50 of 50 | 0 of 50 |
+
+The [observation age limit](../hub/rooms.py) remained two seconds. A reading can expire before its replacement arrives even when the source is answering. Samples can repeat the same reading. They cannot establish usable-frame rate, occupancy duration or cause of a household gap. Changing [the host interval](../hub/dashboard.py) also changes the timeout and request load. The one-second run doubled request count. Keep this separate from [the tablet encoding study](#tablet-encoding-intervals), which holds polling fixed. Compare actual deadline misses and traffic before considering any live change.
+
 ## Tablet encoding intervals
 
 The [ordinary Android callback](../android/node/src/main/java/com/qayshp/ambientguardian/node/CaptureService.java) can encode the first available image at least 1,000 ms after the previous start. A scene event can advance that deadline. Wide and hybrid modes follow separate rules. [#116](https://github.com/qayshp/AmbientGuardian/issues/116) asks whether the extra work of a shorter interval improves results with the same two-second polls.
