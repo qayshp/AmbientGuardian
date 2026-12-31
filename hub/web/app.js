@@ -81,6 +81,8 @@ function show(section) {
   for (const id of ["pair", "viewer-status", "overview", "timeline", "overnight", "settings"]) el(id).hidden = id !== section;
   el("lock").hidden = tailnetViewer || section === "pair";
   el("views").hidden = section === "pair" || section === "viewer-status" || section === "settings";
+  el("camera-status").hidden = el("views").hidden || !latest;
+  el("camera-context").hidden = section !== "overnight";
   for (const link of el("views").querySelectorAll("a")) {
     if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -131,6 +133,11 @@ function reset() {
   text("morning-status", ""); text("morning-feedback", "");
   el("night-group").value = "room";
   el("check-panel").open = false;
+  el("camera-status").open = false;
+  el("camera-status").hidden = true;
+  el("camera-rooms").replaceChildren();
+  text("camera-summary", ""); text("camera-time", "");
+  cameraRows = "";
   el("check-panel").hidden = true;
   el("checks").replaceChildren();
   text("check-status", "");
@@ -1246,11 +1253,107 @@ async function openMorning(preview) {
     }
   }
 }
+// Receipt ages come from the hub's monotonic clock. Reconstruct approximate
+// wall times from the same snapshot, never the handset's clock or last_seen.
+let cameraRows = "";
+function cameraTime(age = 0) {
+  const stamp = latest.history?.as_of_ms ?? latest.serverTime;
+  return Number.isFinite(stamp) ? dateFormat.format(new Date(stamp - age * 1000)) : "";
+}
+function cameraDuration(seconds) {
+  const n = Math.floor(seconds);
+  if (n < 60) return n + " s";
+  const mins = Math.floor(n / 60);
+  return mins < 60 ? mins + " min " + n % 60 + " s" : Math.floor(mins / 60) + " h " + mins % 60 + " min";
+}
+function cameraRow(source, elapsed, sinceReply) {
+  const name = roomLabel(source.room), device = source.label;
+  const h = latest.source_health?.[source.id];
+  const row = {name, device, tone: "waiting", notes: []};
+  if (!source.enabled) return {...row, state: "Disabled", notes: ["Excluded in device settings."]};
+  if (!h) return {...row, state: "Status unavailable", pending: true};
+  const seen = Number.isFinite(h.last_reply_s);
+  const age = seen ? h.last_reply_s + sinceReply : null;
+  const when = seen && cameraTime(h.last_reply_s);
+  if (seen) row.notes.push("Last update " + (when || ago(age)) + ".");
+  else row.notes.push("No usable update yet this session. Duration unknown.");
+  if (h.gap || h.consecutive > 0) {
+    row.tone = h.gap ? "interrupted" : "waiting";
+    row.state = !seen ? "Never reported this session" : h.gap ? "Updates unavailable" : "Delayed";
+    if (h.gap) row.gap = seen ? "No update for " + cameraDuration(age) : "No update yet";
+    else row.pending = true;
+    const delay = Math.ceil(h.retry_in_s - sinceReply);
+    const retry = delay > 0 ? "Retry in about " + delay + " s." : "Waiting for another check.";
+    row.notes.push(h.consecutive + (h.consecutive === 1 ? " missed check. " : " missed checks. ") + retry +
+      (h.gap ? " Cause unknown." : ""));
+    return row;
+  }
+  if (!seen) return {...row, state: "Waiting for first update", pending: true};
+  // A slow history poll may outlive the evidence. Do not invent a failed
+  // check between two good samples, or keep claiming person availability.
+  const fresh = Number.isFinite(source.age_s) && source.age_s + elapsed < 2;
+  const person = fresh && ["positive", "negative"].includes(source.status);
+  const scene = fresh && source.scene_supported === true;
+  if (person || scene) {
+    row.tone = "reporting";
+    row.state = person ? "Reporting" : "Motion and light only";
+    if (!person) row.notes.push("Person detection unavailable. " + (source.reason || ""));
+    else if (!scene) row.notes.push("No motion and light reading.");
+  } else {
+    row.state = "Awaiting next reading";
+    if (age >= 6) {
+      row.pending = true;
+      row.notes.push(cameraDuration(age) + " since last update. Cause unknown.");
+    }
+  }
+  if (Number.isFinite(h.last_recovery_s)) {
+    const since = h.last_recovery_s + elapsed;
+    row.notes.push("Last gap ended " + (cameraTime(h.last_recovery_s) || ago(since)) +
+      " after " + h.last_gap_checks + " missed checks.");
+    row.recovered = since < 60 && !row.pending;
+    if (row.recovered && (person || scene)) row.state = "Restored · " + row.state;
+  }
+  return row;
+}
+function renderCameraStatus(lost, elapsed) {
+  const panel = el("camera-status");
+  if (panel.hidden) return;
+  const at = cameraTime();
+  text("camera-time", at ? (lost ? "Last check " : "As of ") + at : "Check time unavailable");
+  // Count time on screen from receipt. Keep the stricter request-start
+  // bound for expiring current person and scene evidence.
+  const sinceReply = secondsSince(latest.receipt);
+  const rows = lost ? [] : latest.sources.map(source => cameraRow(source, elapsed, sinceReply));
+  const enabled = latest.sources.filter(s => s.enabled).length;
+  const gaps = rows.filter(row => row.gap);
+  const pending = rows.filter(row => row.pending);
+  const restored = rows.filter(row => row.recovered);
+  panel.classList.toggle("interrupted", gaps.length > 0);
+  panel.classList.toggle("waiting", !gaps.length && (lost || !enabled || pending.length > 0));
+  // Two devices can share a room, including after a room merge.
+  const identify = row => rows.some(other => other !== row && other.name === row.name) ?
+    row.name + " (" + row.device + ")" : row.name;
+  const lines = gaps.map(row => identify(row) + " · " + row.gap);
+  if (pending.length) lines.push("Waiting on " + pending.map(identify).join(", "));
+  if (restored.length) lines.push("Gap ended · " + restored.map(identify).join(", "));
+  text("camera-summary", lost ? "Dashboard disconnected. Camera status unknown." :
+    !enabled ? "No cameras enabled" : lines.join("\n") ||
+      "No gaps flagged · " + enabled + (enabled === 1 ? " camera enabled" : " cameras enabled"));
+  const key = JSON.stringify(rows);
+  if (key === cameraRows) return;
+  cameraRows = key;
+  el("camera-rooms").replaceChildren(...rows.map(row => {
+    const card = element("div", "", row.tone);
+    card.append(element("strong", row.name), element("span", row.device, "sub"), element("b", row.state));
+    for (const note of row.notes) card.append(element("p", note));
+    return card;
+  }));
+}
 function gapMessage(health, elapsed) {
   if (!health) return "";
   if (!health.gap) {
-    if (health.last_recovery_s === null || health.last_recovery_s + elapsed >= 60) return "";
-    return "Signal returned after " + health.last_gap_checks + " checks";
+    if (health.consecutive || !Number.isFinite(health.last_recovery_s) || health.last_recovery_s + elapsed >= 60) return "";
+    return "Gap ended after " + health.last_gap_checks + " missed checks";
   }
   const when = health.last_reply_s === null ? "" : " Last usable reply " + ago(health.last_reply_s + elapsed) + ".";
   const delay = Math.ceil((health.retry_in_s || 0) - elapsed);
@@ -1334,6 +1437,7 @@ function render() {
   const elapsed = secondsSince(received);
   // Only the history screens poll more slowly. Live evidence still expires after two seconds.
   const lost = disconnected || elapsed >= (tailnetViewer && el("overview").hidden ? 5 : 2);
+  renderCameraStatus(lost, elapsed);
   if (!el("overnight").hidden) renderMornings(lost);
   if (!el("timeline").hidden) { renderEvents(lost); return; }
   if (el("overview").hidden) return;
@@ -1368,7 +1472,7 @@ function render() {
     if (!source.enabled) scene = "Excluded";
     else if (!lost && !expired && source.scene_supported === true) scene = "Reporting";
     else if (!lost && !expired && source.scene_supported === false) scene = "Unsupported by source";
-    const gap = source.enabled && !lost ? gapMessage(health, elapsed) : "";
+    const gap = source.enabled && !lost ? gapMessage(health, secondsSince(latest.receipt)) : "";
     rows.push([roomLabel(source.room), source.label, status, status === "unknown" ? detail : "", scene,
                gap, Boolean(health?.gap)]);
   }
@@ -1419,7 +1523,10 @@ async function request(path, method = "GET", body, asBlob = false, pairingKey) {
     }
     if (asBlob) return await response.blob();
     const data = await response.json();
-    if (path.startsWith("/api/events")) data.serverTime = Date.parse(response.headers.get("date"));
+    if (path.startsWith("/api/events") || path === "/api/state" || path === "/api/settings") {
+      data.serverTime = Date.parse(response.headers.get("date"));
+      if (!path.startsWith("/api/events")) data.receipt = clock();
+    }
     return data;
   } finally { clearTimeout(timeout); }
 }

@@ -46,6 +46,25 @@ td { border-top: 1px solid var(--line); }
 .sample-gap, .sample-return { display: block; margin-top: .4rem; padding: .4rem .6rem; border-radius: .35rem; font-size: .87rem; line-height: 1.35; }
 .sample-gap { color: #623b09; background: #fff1d1; }
 .sample-return { color: #164e41; background: #e1f2ed; }
+#camera-status { border: 1px solid var(--line); border-radius: .7rem; background: white; margin-bottom: 1.2rem; overflow-wrap: anywhere; }
+#camera-status summary { cursor: pointer; list-style: none; position: relative; padding: .75rem 2.6rem .75rem 1rem; color: #164e41; background: #e5f2eb; border-radius: inherit; }
+#camera-status summary::-webkit-details-marker { display: none; }
+#camera-status summary::after { content: ""; position: absolute; top: 1rem; right: 1.15rem; width: .55rem; height: .55rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+#camera-status[open] summary::after { transform: translateY(.3rem) rotate(225deg); }
+#camera-status.interrupted summary { background: #fff1d1; color: #623b09; }
+#camera-status.waiting summary { background: #edf0ee; color: #364d46; }
+.camera-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 1rem; align-items: baseline; }
+#camera-time, #camera-context { font-size: .84rem; font-variant-numeric: tabular-nums; }
+#camera-summary, #camera-context { display: block; line-height: 1.4; margin-top: .15rem; }
+#camera-summary { font-size: .94rem; white-space: pre-line; }
+#camera-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+#camera-rooms > div, #camera-status > p { padding: .8rem 1rem; border-top: 1px solid var(--line); min-width: 0; }
+#camera-rooms strong, #camera-rooms b { display: block; line-height: 1.35; }
+#camera-rooms b { margin-block: .35rem; color: var(--teal); }
+#camera-rooms .interrupted b { color: #884700; }
+#camera-rooms .waiting b { color: #495f57; }
+#camera-rooms p { margin-top: .35rem; font-size: .92rem; }
+#camera-status > p { font-size: .84rem; }
 .pair { max-width: 35rem; }
 .pair p, #settings > p { margin: 1rem 0; }
 form label { display: block; font-weight: 650; }

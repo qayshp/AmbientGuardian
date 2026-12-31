@@ -21,11 +21,11 @@ Use the [Python 3.12 setup](../CONTRIBUTING.md#host-baseline). From the root run
 
 ## 137
 
-**[P0 · Source outages](https://github.com/qayshp/AmbientGuardian/issues/137) · Local only.** Keep private validation and notice design with the operator. Trace [SourceHealth and observe](../hub/rooms.py), [retries](../hub/dashboard.py) and [gapMessage](../hub/web/app.js). Separate the [two-second freshness rule and three missed checks](coverage.md#source-interruptions). Use elapsed time since a successful observation, never missed checks multiplied by cadence. Label any receipt time accurately.
+**[P0 · Source outages](https://github.com/qayshp/AmbientGuardian/issues/137) · Local only.** The [camera panel](../hub/README.md#sample-quality) uses [source health](../hub/rooms.py) without changing [retries](../hub/dashboard.py). Keep the [live receipt clock](coverage.md#camera-updates) outside the saved briefing and its coverage calculations.
 
 In a fixture stall source A while B advances. Show A's last good time and zone, elapsed gap, retry state and unknown cause on the overview and timeline. Distinguish a brief delay from a source that has never reported, a disabled source or an intentional stop where observable. Stale repeats and reconnection alone leave A interrupted. Fresh scene-only replies restore that capability alone. Preserve historical sightings and events. Date current status separately from saved interruptions even on an older briefing.
 
-Extend [test_source_retry.py](../tests/test_source_retry.py) and [test_rooms.py](../tests/test_rooms.py). Document one optional generic notice per interruption and a corresponding recovery, design only. No messages, automatic starts, reminder changes or field tests under this brief.
+Run [source retry tests](../tests/test_source_retry.py) and the [timeline and morning browser checks](../CONTRIBUTING.md#browser-checks). [Optional notices](coverage.md#optional-camera-notices) are a separate design. No messages, automatic starts, reminder changes or field tests under this brief.
 
 ## 138
 

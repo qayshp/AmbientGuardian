@@ -485,6 +485,14 @@ async function checkOverviewExpiry(page, base, token) {
   await display(null, incomplete);
   await page.clock.fastForward(300);
   assert.equal(await why.textContent(), "Coverage incomplete. Waiting for fresh evidence.");
+  Object.assign(a, {age_s: 1.85, scene_supported: true, reason: "Low contrast"});
+  Object.assign(state.source_health[a.id], {consecutive: 0, last_recovery_s: 1, last_gap_checks: 3});
+  await display(null, incomplete);
+  const card = page.locator("#camera-rooms b").first();
+  assert.equal(await card.textContent(), "Restored · Motion and light only");
+  await page.clock.fastForward(300);
+  assert.equal(await card.textContent(), "Awaiting next reading");
+  assert.match(await page.locator("#camera-summary").textContent(), /Gap ended/);
   console.log("PASS current explanation expires with readings, conflict, prior sighting and late reply");
 }
 
@@ -582,6 +590,9 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await page.locator("#morning-copy").waitFor();
   assert.equal(crypto.createHash("sha256").update(await page.locator("#morning-text").textContent()).digest("hex"), digest);
   await page.locator("#morning-briefing").waitFor();
+  assert(await page.locator("#camera-context").isVisible());
+  assert.match(await page.locator("#camera-time").innerText(), /^As of /);
+  assert.equal(await page.locator("#morning-copy #camera-status").count(), 0);
   assert.match(await page.locator("#morning-briefing").innerText(), /\b126\b/);
   assert.equal(await page.locator(".brief-group").count(), 1);
   await page.locator("#morning-briefing select").selectOption("2");
@@ -1470,7 +1481,7 @@ async function check() {
     await $("#check-panel summary").click();
     await $("#checks > div").first().waitFor();
     assert.deepEqual(await $(".sample-gap").allTextContents(), Array(2).fill("4 checks without a usable reply."));
-    assert.match(await $(".sample-return").innerText(), /Signal returned after 3 checks/);
+    assert.match(await $(".sample-return").innerText(), /Gap ended after 3 missed checks/);
     assert.match(await $("#checks").innerText(), /Gaps ended 1/);
     assert.match(await $("#checks").innerText(), /3 checks without either result/);
     const losses = $("#checks .check-losses").first();
@@ -1497,6 +1508,9 @@ async function check() {
     await $("#key").waitFor();
     assert.equal(await $("#morning-date option").count(), 0);
     assert.equal(await $(".sample-gap, .sample-return").count(), 0);
+    for (const id of ["camera-summary", "camera-time", "camera-rooms"]) {
+      assert.equal(await $("#" + id).textContent(), "");
+    }
     assert.equal(await $("#checks").innerText(), "");
     await checkCleared(page);
     for (const id of ["morning-status", "morning-feedback", "passage", "night-rooms", "night-counts"]) {
