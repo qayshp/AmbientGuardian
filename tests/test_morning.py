@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from hub.history import iso
 from hub.morning import group_records, render, window
+from hub.night_checks import INTERRUPTIONS, NO_SCENE, NO_SCENE_LIMITED
 
 MORNING = date(2026, 1, 4)
 START, END = window(MORNING, timezone.utc)
@@ -92,6 +93,41 @@ process.stdout.write(JSON.stringify(parseMorningSnapshot(input, process.argv[1])
         self.assertIsNone(self.parse(text.replace("3 records", "4 records")))
         self.assertIsNone(self.parse(text, date(2026, 1, 5)))
         self.assertIsNone(self.parse(text + "Unknown new section\n"))
+
+    def test_zero_scene_gaps_and_sparse_person_are_preserved_by_browser_parser(self):
+        rooms = [dict(label="Study", person=1, total=16200, scene=0),
+                 dict(label="Hall", person=16200, total=16200, scene=16200),
+                 dict(label="Den", person=16200, total=16200, scene=16200)]
+        snapshot = report([event(START + 10*60_000)])
+        snapshot["passage_review"] = {"reason": "No passage records. Trip count and time away are unknown."}
+        for reasons in ([NO_SCENE_LIMITED, NO_SCENE], [NO_SCENE, NO_SCENE_LIMITED]):
+            with self.subTest(reasons=reasons):
+                snapshot["bathroom_review"] = dict(
+                    rooms=rooms, other="Den", outcomes=[],
+                    gaps=[dict(index=1, start=START + 120*60_000, end=START + 121*60_000,
+                               reason=reasons[0]),
+                          dict(index=1, start=START + 121*60_000, end=START + 122*60_000,
+                               reason=reasons[1])])
+                data = self.parse(render(snapshot, START, END, timezone.utc))
+                self.assertIsNotNone(data)
+                self.assertEqual(data["bathroom"]["rooms"][0]["scene"], 0)
+                self.assertEqual([g["reason"] for g in data["bathroom"]["gaps"]], reasons)
+                self.assertEqual([(g["first"], g["last"]) for g in data["bathroom"]["gaps"]],
+                                 [("00:00", "00:01"), ("00:01", "00:02")])
+
+    def test_browser_interruption_reader_matches_python(self):
+        source = Path(__file__).resolve().parents[1] / "hub" / "web" / "briefing.js"
+        script = source.read_text(encoding="utf-8") + """
+const reasons = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify(reasons.map(morningInterrupted)));
+"""
+        reasons = sorted([*INTERRUPTIONS, "Limited person checks.",
+                          "Limited person and scene checks.",
+                          "Scene replies only. Person detection unavailable."])
+        result = subprocess.run(["node", "-", json.dumps(reasons)],
+                                input=script.encode("utf-8"), stdout=subprocess.PIPE,
+                                timeout=10, check=True)
+        self.assertEqual(json.loads(result.stdout), [reason in INTERRUPTIONS for reason in reasons])
 
     def test_missing_coverage_and_no_activity_inferences(self):
         empty = report([])

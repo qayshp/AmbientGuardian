@@ -157,6 +157,7 @@ class RoutineTests(TestCase):
         self.assertEqual(check(sparse)["time"], "10:26 PM")
         self.assertIn("sparse", check(sparse)["reason"])
         self.assertIsNone(check(sparse.replace("22:31", "22:35"))["time"])
+        self.assertIsNone(check("Gap | 1 | 22:30 to 22:31 | Limited person checks. No scene replies.\n")["time"])
         self.assertIsNone(check("Gap | 2 | 22:31 to 22:32 | Camera session or timing changed.\n")["time"])
         self.assertIsNone(check("Gap | 2 | 22:00 to 07:00 | No checks measured.\n")["time"])
         self.assertIsNone(check("Gap | 2 | 22:00 to 22:12 | No checks measured.\n")["time"])
