@@ -28,7 +28,7 @@ FILES = frozenset({"hub/" + name + ".py" for name in MODULES.split()} | {
 # Keep the reviewed runtime boundary explicit even when a new file appears in hub/.
 # The companion runs from a separate directory with its own dependencies.
 VIEWER_ONLY = frozenset({
-    "hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
+    "hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/camera_notice.py", "hub/requirements-notices.txt",
     "hub/web/notices.js", "hub/web/push-worker.js", "hub/web/app.webmanifest", "hub/web/icon.png",
 })
 VIEWER_FILES = VIEWER_ONLY | {name for name in FILES if name.startswith("hub/web/")}

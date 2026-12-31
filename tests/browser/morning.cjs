@@ -281,12 +281,19 @@ async function checkWeek(page, base, narrative, supplement) {
 // Exercise Chrome's real fetch headers with a simulated iPhone and a local
 // response for every notice request. No push service or permission dialog.
 async function checkNotices(page, base) {
+  await require("./camera-push.cjs")();
   const endpoint = "https://push.invalid/example";
+  const subscription_id = crypto.createHash("sha256").update(endpoint).digest("hex");
   const posts = [];
   const state = {public_key: Buffer.alloc(65, 4).toString("base64url"), active: false};
   await page.evaluate(endpoint => {
     Object.defineProperty(navigator, "standalone", {value: true});
     Object.defineProperty(Notification, "permission", {value: "granted"});
+    window.updateChecks = 0;
+    Object.defineProperty(navigator, "serviceWorker", {value: {
+      getRegistration: async () => ({active: {scriptURL: location.origin + "/push-worker.js"},
+        update: async () => { window.updateChecks++; }})
+    }});
     let current = null;
     window.pushManager = {
       getSubscription: async () => current,
@@ -308,8 +315,18 @@ async function checkNotices(page, base) {
     if (request.method() === "POST") {
       const body = request.postDataJSON();
       posts.push({origin: headers.origin, body});
-      state.active = !!body.subscription;
-      state.subscription_id = crypto.createHash("sha256").update(endpoint).digest("hex");
+      if ("subscription" in body) {
+        state.active = !!body.subscription;
+        state.subscription_id = subscription_id;
+      } else {
+        const category = "camera" in body ? "camera" : "morning";
+        if (!state.camera_eligible || body.subscription_id !== state.subscription_id) {
+          return route.fulfill({status: 403});
+        }
+        state[category] = body[category];
+        state.active = state.camera || state.morning;
+        if (!state.active) state.camera_eligible = false;
+      }
     }
     return route.fulfill({json: state});
   });
@@ -321,12 +338,52 @@ async function checkNotices(page, base) {
   await page.locator("#notice-disable").waitFor();
   const origin = new URL(base).origin;
   assert.deepEqual(posts, [{origin, body: {subscription: {endpoint}}}]);
+  assert.equal(await page.evaluate(() => window.updateChecks), 1);
+  const toggle = page.locator("#camera-notice-toggle");
+  const inspect = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert(await toggle.isHidden());
+  Object.assign(state, {camera_eligible: true, camera_named: true, morning: true, camera: false});
+  await inspect();
+  await toggle.waitFor();
+  assert.match(await page.locator("#morning-notices").innerText(), /Room names can appear on your Lock Screen/);
+  assert.match(await toggle.innerText(), /Turn on camera/);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width, height: 720});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await toggle.click();
+  await toggle.filter({hasText: "Turn off camera"}).waitFor();
+  state.subscription_id = "0".repeat(64);
+  await inspect();
+  await page.locator("#notice-status").filter({hasText: "Another setup has camera alerts"}).waitFor();
+  assert(await page.locator("#notice-disable").isHidden() && await toggle.isHidden() && await enable.isHidden());
+  state.subscription_id = subscription_id;
+  await inspect();
+  await page.getByRole("button", {name: "Turn off morning reminders"}).click();
+  await page.getByRole("button", {name: "Turn on morning reminders"}).waitFor();
+  assert(await page.evaluate(async () => !!await window.pushManager.getSubscription()));
+  assert.match(await toggle.innerText(), /Turn off camera/);
+  await enable.click();
+  await page.getByRole("button", {name: "Turn off morning reminders"}).waitFor();
+  await toggle.click();
+  await toggle.filter({hasText: "Turn on camera"}).waitFor();
+  assert(await page.evaluate(async () => !!await window.pushManager.getSubscription()));
+  assert.match(await page.locator("#notice-status").innerText(), /Morning reminders are on/);
+  await page.locator("#notice-disable").click();
+  await enable.waitFor();
+  assert.equal(await page.evaluate(() => window.pushManager.getSubscription()), null);
+  assert.deepEqual(posts.slice(1), [{camera: true}, {morning: false}, {morning: true}, {camera: false}, {morning: false}]
+    .map(choice => ({origin, body: {...choice, subscription_id}})));
+  console.log("PASS independent camera and morning choices, room disclosure, stale setup and shared unsubscribe");
+  delete state.morning;
+  await enable.click();
+  await page.locator("#notice-disable").waitFor();
   state.subscription_id = "0".repeat(64);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.locator("#notice-status").filter({hasText: "Another setup"}).waitFor();
   await page.locator("#notice-disable").click();
   await enable.waitFor();
-  assert.deepEqual(posts.slice(1), [{origin, body: {subscription: null}}]);
+  assert.deepEqual(posts.slice(6), [{origin, body: {subscription: {endpoint}}}, {origin, body: {subscription: null}}]);
   assert.equal(await page.evaluate(() => window.pushManager.getSubscription()), null);
   console.log("PASS explicit iPhone enrollment, same-origin POSTs, installation mismatch and opt-out");
 }

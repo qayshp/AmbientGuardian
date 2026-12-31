@@ -25,7 +25,7 @@ Use the [Python 3.12 setup](../CONTRIBUTING.md#host-baseline). From the root run
 
 In a fixture stall source A while B advances. Show A's last good time and zone, elapsed gap, retry state and unknown cause on the overview and timeline. Distinguish a brief delay from a source that has never reported, a disabled source or an intentional stop where observable. Stale repeats and reconnection alone leave A interrupted. Fresh scene-only replies restore that capability alone. Preserve historical sightings and events. Date current status separately from saved interruptions even on an older briefing.
 
-Run [source retry tests](../tests/test_source_retry.py) and the [timeline and morning browser checks](../CONTRIBUTING.md#browser-checks). [Optional notices](coverage.md#optional-camera-notices) are a separate design. No messages, automatic starts, reminder changes or field tests under this brief.
+Run [source retry tests](../tests/test_source_retry.py) and the [timeline and morning browser checks](../CONTRIBUTING.md#browser-checks). [Optional notices](coverage.md#optional-camera-notices) are a separate opt-in under [#149](https://github.com/qayshp/AmbientGuardian/issues/149). No messages, automatic starts, reminder changes or field tests under this brief.
 
 ## 138
 

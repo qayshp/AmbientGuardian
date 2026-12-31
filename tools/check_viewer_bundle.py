@@ -13,6 +13,7 @@ from experiments import hub_bundle as pkg
 
 # A clean interpreter uses the viewer environment and only the exported files.
 # Tests themselves are trusted checkout inputs. Never ship them in the viewer.
+CHECKS = ("test_morning_notice", "test_camera_notice", "test_tailnet_viewer")
 SMOKE = """
 from pathlib import Path
 import json
@@ -29,6 +30,7 @@ sys.addaudithook(loopback_only)
 sys.path[:0] = [str(Path.cwd()), str(Path.cwd() / "hub")]
 import tailnet_viewer
 import morning_notice
+import camera_notice
 from zoneinfo import ZoneInfo
 
 ZoneInfo(morning_notice.ZONE)
@@ -41,7 +43,7 @@ if (manifest["start_url"] != "/#overnight"
     raise ValueError("Incomplete phone assets")
 
 suite = unittest.TestSuite()
-for name in ("test_morning_notice", "test_tailnet_viewer"):
+for name in sys.argv[1:]:
     checks = unittest.defaultTestLoader.loadTestsFromName(name)
     if not checks.countTestCases():
         raise SystemExit("Missing tests for " + name)
@@ -66,9 +68,10 @@ def check(revision, hub, viewer):
                 target = Path(tmp, name)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
-        for test in ("test_morning_notice.py", "test_tailnet_viewer.py"):
+        for name in CHECKS:
+            test = name + ".py"
             Path(tmp, test).write_bytes((pkg.ROOT / "tests" / test).read_bytes())
-        subprocess.run([sys.executable, "-I", "-B", "-c", SMOKE], cwd=tmp, timeout=90, check=True)
+        subprocess.run([sys.executable, "-I", "-B", "-c", SMOKE, *CHECKS], cwd=tmp, timeout=90, check=True)
     return sha256(companion).hexdigest()
 
 
