@@ -56,7 +56,7 @@ td { border-top: 1px solid var(--line); }
 .camera-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 1rem; align-items: baseline; }
 #camera-time, #camera-context { font-size: .84rem; font-variant-numeric: tabular-nums; }
 #camera-summary, #camera-context { display: block; line-height: 1.4; margin-top: .15rem; }
-#camera-summary { font-size: .94rem; white-space: pre-line; }
+#camera-summary { font-size: .94rem; white-space: pre-line; text-wrap: balance; }
 #camera-rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
 #camera-rooms > div, #camera-status > p { padding: .8rem 1rem; border-top: 1px solid var(--line); min-width: 0; }
 #camera-rooms strong, #camera-rooms b { display: block; line-height: 1.35; }
