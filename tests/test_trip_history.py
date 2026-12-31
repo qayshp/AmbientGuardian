@@ -7,13 +7,15 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from hub import outing_reviews, trip_history as history
+from hub import outing_reviews, outings, trip_history as history
 from hub.corrections import CorrectionError
 from hub.direction import Plan
+from hub.history import iso
 from hub.morning import window
 from hub.outings import MotionPair
 from hub.report_store import DIRECTION_PREFIX, OUTING_PREFIX, MorningReports
 from hub.retention import DAY_MS, PHOTO_MS
+from hub.story import _clock
 
 
 class TripHistory(unittest.TestCase):
@@ -44,6 +46,10 @@ class TripHistory(unittest.TestCase):
             a, b = f"{n}:10 AM", f"{n}:14 AM"
             self.detail["items"].append(dict(key=key, start=a, end=b, paired=n == 1, edges=[a, b]))
             self.detail["patterns"].append(dict(key=key, motion=[[a, a], [b, b]], sightings=[a, b]))
+        edge = [["edge-left", 1], ["edge-right", 2]]
+        other = [["other-left", 3], ["other-right", 4]]
+        self.detail["_exact"] = dict(items={"passage0": {"sightings": edge}},
+                                      patterns=[{"sightings": edge}, {"sightings": other}])
         self.plans = [Plan(str(i)*32, i, (dict(expiresAt=self.now + PHOTO_MS),), 1) for i in range(2)]
 
     def build(self):
@@ -106,8 +112,137 @@ class TripHistory(unittest.TestCase):
         with self.assertRaises(CorrectionError):
             self.read(change=command)
 
+    def test_exact_inner_sightings_keep_review_and_motion_pair_separate(self):
+        midnight = self.start + 120 * 60000
+
+        def event(second, kind):
+            return dict(id=f"brief-{second}", at=iso(midnight + second * 1000), type=kind,
+                        room_id="hall", room_label="Hall", source_id="fixture")
+
+        rows = sorted([event(70 * 60, "motion_in_view"), event(70 * 60 + 5, "person_detected"),
+                       event(71 * 60 + 5, "person_detected"), event(74 * 60, "motion_in_view"),
+                       event(74 * 60 + 1, "person_detected")], key=lambda e: e["at"])
+        checks = dict(rooms=[dict(label=label, total=100, person=100, scene=100)
+                             for label in ("Study", "Hall", "Loft")], other="Loft", gaps=[], outcomes=[])
+        clock = _clock(self.start, self.end, timezone.utc)
+        groups = outings.periods(rows, "hall", midnight, self.end, checks)
+        pairs = outings.matched_pairs(rows, "hall", midnight, self.end, checks, groups)
+        decisions = [(clock(midnight + 71 * 60000), clock(midnight + 74 * 60000 + 1000), "Review")]
+        detail, _ = outings.review(rows, groups, self.keys, checks, clock,
+                                   trips=[(a, b) for a, b, _ in decisions], pairs=pairs)
+        self.assertEqual(detail["items"][0]["edges"], ["1:11 AM", "1:14 AM"])
+        self.assertEqual(detail["patterns"][0]["sightings"], ["1:10 AM", "1:14 AM"])
+        targets = outing_reviews.targets(rows, self.keys, detail, decisions)
+        self.assertEqual(targets[0]["refs"], ["trip0", "passage0"])
+        result = history.catalog(rows, self.keys, detail, decisions, pairs, clock=clock)
+        review_item = next(item for item in result["outingTargets"] if item["refs"] == ["trip0", "passage0"])
+        motion_item, = (item for item in result["outingTargets"] if item["refs"] == ["motion0"])
+        self.assertEqual((review_item["original"], motion_item["original"]), ("Review", "Pair"))
+        entries = {entry["id"]: entry for entry in result["entries"]}
+        self.assertEqual((entries[review_item["id"]]["start"], entries[review_item["id"]]["end"],
+                          entries[review_item["id"]]["index"]), ("1:11 AM", "1:14 AM", None))
+        self.assertEqual((entries[motion_item["id"]]["start"], entries[motion_item["id"]]["end"],
+                          entries[motion_item["id"]]["index"]), ("1:10 AM", "1:14 AM", 0))
+        self.assertEqual(list(result["slots"]), [0])
+        reviews = [dict(id=item["id"], original=item["original"], refs=item["refs"],
+                        assessment="bathroom" if item["id"] == review_item["id"] else None,
+                        version="a" * 64) for item in result["outingTargets"]]
+        ctx = dict(date=self.day, digest=self.digest, **result,
+                   outingReviews=dict(items=reviews, unmatched=0))
+        doc = dict(date=self.day, side="left", entries={result["slots"][0]: "both"})
+        summary = history.summary(ctx, result, doc, selected=True)
+        self.assertEqual((summary["likely"], summary["unreviewed"], summary["likelyChecked"],
+                          summary["likelyUnmatched"], summary["likelyUnchecked"]), (1, 1, 0, 1, 0))
+        self.assertEqual((summary["checked"], summary["clearer"]), (1, 1))
+        self.assertIsNone(next(entry for entry in summary["entries"]
+                               if entry["id"] == review_item["id"])["direction"])
+        self.assertEqual(next(entry for entry in summary["entries"]
+                              if entry["id"] == motion_item["id"])["direction"], "both")
+        rows[0]["source_id"] = "changed"
+        changed = history.catalog(rows, self.keys, detail, decisions, pairs, clock=clock)
+        stale = history.summary(ctx, changed, doc, selected=True)
+        self.assertTrue(stale["stale"])
+        self.assertNotIn("likelyUnmatched", stale)
+        self.assertNotIn("checked", stale)
+
+    def test_overlapping_pairs_and_equal_displayed_times_use_exact_evidence(self):
+        rows = [dict(id=f"row{i}", at=str(i), type="motion_in_view", room_id="hall", source_id="fixture")
+                for i in range(4)]
+        sig_a, sig_b = [["a1", 1], ["a2", 2]], [["b1", 3], ["b2", 4]]
+        events = {ident: dict(id=ident) for ident in ("a1", "a2", "b1", "b2")}
+
+        def pair(key, sig):
+            sides = tuple([(when, events[ident])] for ident, when in sig)
+            return key, MotionPair(sides, sides, None)
+
+        def detail(second_start, second_edges, second_sig):
+            ends = ["1:12 AM", "1:13 AM" if second_start == "1:11 AM" else "1:12 AM"]
+            return dict(items=[
+                dict(key="passage0", start="1:10 AM", end=ends[0], paired=True, edges=["1:10 AM", ends[0]]),
+                dict(key="passage1", start=second_start, end=ends[1], paired=True, edges=second_edges)],
+                patterns=[dict(key="passage0", motion=[["1:10 AM", "1:10 AM"], [ends[0], ends[0]]],
+                               sightings=["1:10 AM", ends[0]]),
+                          dict(key="passage1", motion=[[second_start, second_start], [ends[1], ends[1]]],
+                               sightings=second_edges)],
+                _exact=dict(items={"passage0": {"sightings": sig_a}, "passage1": {"sightings": second_sig}},
+                            patterns=[{"sightings": sig_a}, {"sightings": second_sig}]))
+
+        overlapping = detail("1:11 AM", ["1:11 AM", "1:13 AM"], sig_b)
+        decisions = [("1:10 AM", "1:12 AM", "Review"), ("1:11 AM", "1:13 AM", "Possible")]
+        pairs = [pair("passage0", sig_a), pair("passage0", sig_b)]
+        result = history.catalog(rows, self.keys, overlapping, decisions, pairs)
+        self.assertEqual(len(result["outingTargets"]), 2)
+        entries = {entry["id"]: entry for entry in result["entries"]}
+        self.assertEqual([(item["original"], entries[item["id"]]["index"]) for item in result["outingTargets"]],
+                         [("Review", 0), ("Possible", 1)])
+        self.assertNotEqual(result["outingTargets"][0]["id"], result["outingTargets"][1]["id"])
+
+        equal_times = detail("1:10 AM", ["1:10 AM", "1:12 AM"], sig_b)
+        decisions = [("1:10 AM", "1:12 AM", "Review")]
+        pairs = [pair("passage0", sig_a), pair("passage1", sig_b)]
+        result = history.catalog(rows, self.keys, equal_times, decisions, pairs)
+        by_original = {item["original"]: item for item in result["outingTargets"]}
+        self.assertEqual(set(by_original), {"Review", "Pair"})
+        entries = {entry["id"]: entry for entry in result["entries"]}
+        decision, = (item for item in result["outingTargets"] if item["original"] == "Review")
+        paired = [item for item in result["outingTargets"] if item["original"] == "Pair"]
+        self.assertIsNone(entries[decision["id"]]["index"])
+        self.assertEqual(sorted(entries[item["id"]]["index"] for item in paired), [0, 1])
+        self.assertEqual(len(paired), 2)
+
+    def test_legacy_pair_identity_and_review_compatibility(self):
+        self.decisions = [("1:10 AM", "1:14 AM", "Possible")]
+        targets = outing_reviews.targets(self.rows, self.keys, self.detail, self.decisions, legacy=True)
+        self.assertEqual(len(targets), 1)
+        self.assertEqual(targets[0]["refs"], ["trip0", "passage0"])
+        self.assertEqual(targets[0]["original"], "Possible")
+        proof = outing_reviews.fingerprint(["pairs-v1", self.keys, [
+            [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in self.rows]])
+        data = {key: value for key, value in self.detail["items"][0].items() if key != "key"}
+        self.assertEqual(targets[0]["id"], outing_reviews.fingerprint([proof, "pair", data]))
+        entry = dict(revision=2, original="Pair", assessment="bathroom")
+        doc = dict(archive="fixture", date=self.day, report=self.digest, entries={targets[0]["id"]: entry})
+        result, updated = outing_reviews.annotate(doc, targets)
+        self.assertFalse(updated)
+        self.assertEqual(result["items"][0]["assessment"], "bathroom")
+        change = dict(date=self.day, outing=targets[0]["id"], version=result["items"][0]["version"],
+                      assessment="uncertain")
+        changed, updated = outing_reviews.annotate(doc, targets, change)
+        self.assertTrue(updated)
+        self.assertEqual(doc["entries"][targets[0]["id"]]["original"], "Pair")
+        self.assertEqual(changed["items"][0]["assessment"], "uncertain")
+        with self.assertRaises(ValueError):
+            outing_reviews.annotate(dict(doc), [dict(targets[0], original="Review")])
+        result = history.catalog(self.rows, self.keys, self.detail, self.decisions, self.pairs, legacy=True)
+        self.assertEqual(result["outingTargets"][0]["id"], targets[0]["id"])
+        entries = {item["id"]: item for item in result["entries"]}
+        self.assertEqual((entries[targets[0]["id"]]["start"], entries[targets[0]["id"]]["index"]),
+                         ("1:10 AM", 0))
+        motion, = (item for item in result["outingTargets"] if item["refs"] == ["motion1"])
+        self.assertEqual(result["entries"][1]["id"], motion["id"])
+
     def test_shared_original_in_unpaired_group_and_chronological_history(self):
-        self.decisions = [("2:10 AM", "2:14 AM", "Possible"), ("11:59 PM", "12:03 AM", "Review")]
+        self.decisions = [("1:10 AM", "1:14 AM", "Possible"), ("11:59 PM", "12:03 AM", "Review")]
         h, items = self.read()
         self.assertEqual(h["total"], 3)
         self.assertEqual([x["start"] for x in h["entries"]], ["11:59 PM", "1:10 AM", "2:10 AM"])
@@ -115,6 +250,7 @@ class TripHistory(unittest.TestCase):
         self.read(edit=self.answer(items[0], "bathroom"))
         h, _ = self.read(change=self.submit())
         self.assertEqual((h["likely"], h["alsoOriginal"], h["likelyChecked"], h["alsoToward"]), (1, 1, 1, 1))
+        self.detail["_exact"]["patterns"][0]["sightings"] = [["edge-left", 9], ["edge-right", 9]]
         self.detail["patterns"][0]["sightings"] = ["2:10 AM", "2:14 AM"]
         h, _ = self.read()
         self.assertIsNone(next(e for e in h["entries"] if e["id"] == items[0]["id"])["index"])

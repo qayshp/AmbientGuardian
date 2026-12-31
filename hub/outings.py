@@ -291,6 +291,23 @@ def _highlights(rows, other, clock, galleries):
     return highlights
 
 
+def _edge_evidence(group):
+    """Exact inner person events for one paired group, if both ends are recorded."""
+    if not group.pair:
+        return None
+    sides = []
+    for burst, position in ((group.pair[0], -1), (group.pair[1], 0)):
+        people = [(t, e) for t, e in burst if e["type"] == PERSON]
+        if not people:
+            return None
+        t, event = people[position]
+        ident = event.get("id")
+        if not isinstance(ident, str) or not ident:
+            return None
+        sides.append([ident, t])
+    return sides
+
+
 def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs=None):
     """Selected morning only. Return observations and separately gated photo references.
 
@@ -302,7 +319,7 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
     timed = [(millis(e["at"]), e) for e in rows]
     times = [t for t, _ in timed]
     patterns, extra = outing_evidence(rows, pairs or (), keys, clock)
-    items, galleries = [], {}
+    items, galleries, exact_items = [], {}, {}
     for i, group in enumerate(groups):
         key = f"passage{i}"
         core = group.pair or group.bursts
@@ -311,6 +328,7 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
         across = [(t, e) for t, e in hits if e["room_id"] == other and e["type"] == PERSON]
         movements = [(t, e) for t, e in hits if e["room_id"] == other and e["type"] in MOTION]
         edges = group.sightings(require_motion=False)
+        exact_items[key] = dict(sightings=_edge_evidence(group))
         overlap = [x for x in across if edges and edges[0] <= x[0] <= edges[1]]
         near = []
         if group.pair and not across:
@@ -342,6 +360,23 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
                   account=account(groups, labels[hall], clock))
     if pairs is not None:
         detail["patterns"] = patterns
+        exact_patterns = []
+        for key, pair in pairs:
+            sides = []
+            for values, position in ((pair.sightings[0], -1), (pair.sightings[1], 0)):
+                if not values:
+                    sides = None
+                    break
+                t, event = values[position]
+                ident = event.get("id")
+                if not isinstance(ident, str) or not ident:
+                    sides = None
+                    break
+                sides.append([ident, t])
+            exact_patterns.append(dict(sightings=sides if sides and len(sides) == 2 else None))
+        detail["_exact"] = dict(items=exact_items, patterns=exact_patterns)
+    else:
+        detail["_exact"] = dict(items=exact_items, patterns=[])
     if not available:
         return detail, {}
     # The saved decision uses the two closest sightings, sometimes before

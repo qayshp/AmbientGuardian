@@ -24,35 +24,52 @@ def validate(day, change):
         raise CorrectionError(400)
 
 
-def targets(rows, keys, detail, decisions):
+def targets(rows, keys, detail, decisions, *, legacy=False):
     """Give a pair in both sections the same identity, independent of photo expiry.
 
     Include the ordered event set, placement, rules and verdict. Suppress old
     labels after changed evidence rather than guessing from an index or minute.
+    Older Pair rows keep their existing identity when they match one detail pair
+    uniquely. Ambiguous minute matches stay separate so no review moves.
     """
     if not all(e.get("id") for e in rows):
         return []
     proof = fingerprint(["pairs-v1", keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]])
     items = []
-    shared = {}
     counts = Counter((a, b) for a, b, _ in decisions)
-    for i, (a, b, verdict) in enumerate(decisions):
-        if verdict not in ORIGINAL[:-1] or counts[a, b] != 1:
-            continue
-        item = dict(id=fingerprint([proof, "trip", a, b, verdict]),
-                    refs=[f"trip{i}"], original=verdict)
-        items.append(item)
-        shared[a, b] = item
+    paired = []
     for pair in detail["items"]:
         if not pair["paired"]:
             continue
-        match = shared.get(tuple(pair["edges"]))
-        if match:
-            match["refs"].append(pair["key"])
+        data = {k: v for k, v in pair.items() if k != "key"}
+        paired.append(dict(key=pair["key"], edges=tuple(pair["edges"]),
+                           id=fingerprint([proof, "pair", data]), data=data))
+    id_counts = Counter(record["id"] for record in paired)
+    for record in paired:
+        if id_counts[record["id"]] > 1:
+            record["id"] = fingerprint([proof, "pair", record["data"], record["key"]])
+    edge_counts = Counter(record["edges"] for record in paired)
+    claimed = set()
+    for i, (a, b, verdict) in enumerate(decisions):
+        if verdict not in ORIGINAL[:-1] or counts[a, b] != 1:
+            continue
+        match = None
+        if edge_counts[a, b] == 1:
+            candidate, = (record for record in paired if record["edges"] == (a, b))
+            if candidate["key"] not in claimed:
+                match = candidate
+        if match is not None:
+            claimed.add(match["key"])
+            identity = match["id"] if legacy else fingerprint([proof, "trip", a, b, verdict])
+            items.append(dict(id=identity, refs=[f"trip{i}", match["key"]], original=verdict))
         else:
-            data = {k: v for k, v in pair.items() if k != "key"}
-            items.append(dict(id=fingerprint([proof, "pair", data]), refs=[pair["key"]], original="Pair"))
+            items.append(dict(id=fingerprint([proof, "trip", a, b, verdict]),
+                              refs=[f"trip{i}"], original=verdict))
+    for record in paired:
+        if record["key"] in claimed:
+            continue
+        items.append(dict(id=record["id"], refs=[record["key"]], original="Pair"))
     unique = Counter(item["id"] for item in items)
     return [item for item in items if unique[item["id"]] == 1 and len(item["refs"]) <= 2][:MAX_ITEMS]
 
@@ -80,7 +97,8 @@ def annotate(doc, items, change=None):
     for item in items:
         identity = item["id"]
         entry = entries.get(identity, dict(revision=0, original=item["original"], assessment=None))
-        if item["original"] != entry["original"]:
+        if item["original"] != entry["original"] and not (
+                entry["original"] == "Pair" and item["original"] in ("Possible", "Excluded", "Unresolved")):
             raise ValueError("Original assessment changed")
 
         def version():

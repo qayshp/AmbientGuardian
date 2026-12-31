@@ -1,14 +1,16 @@
 """Join existing reviews to movement sequences. No persistence during a photo check."""
 from base64 import urlsafe_b64encode
-from collections import Counter
-from datetime import datetime
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
 import hmac
 import re
 import secrets
 
 from .corrections import CorrectionError
 from .direction import MAX_PAIRS
+from .history import millis
 from .outing_reviews import DIGEST, MAX_ITEMS, fingerprint, targets
+from .passage import BRIEF, JOIN, MAX_GAP, MIN_GAP, PERSON
 
 
 def _order(entry):
@@ -20,15 +22,107 @@ def _order(entry):
             - (offset.total_seconds() // 60 if offset else 0))
 
 
-def catalog(rows, keys, detail, decisions, pairs, replay=False):
+def _signature(sides):
+    """Exact ordered inner event IDs and timestamps, or None when incomplete."""
+    if not isinstance(sides, (list, tuple)) or len(sides) != 2:
+        return None
+    out = []
+    for item in sides:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            return None
+        ident, when = item
+        if not isinstance(ident, str) or not ident or not isinstance(when, int) or isinstance(when, bool):
+            return None
+        out.append((ident, when))
+    return tuple(out)
+
+
+def _pair_signature(pair):
+    sides = []
+    for values, position in ((pair.sightings[0], -1), (pair.sightings[1], 0)):
+        if not values:
+            return None
+        when, event = values[position]
+        ident = event.get("id") if isinstance(event, dict) else None
+        if not isinstance(ident, str) or not ident or not isinstance(when, int) or isinstance(when, bool):
+            return None
+        sides.append([ident, when])
+    return _signature(sides)
+
+
+def _detail_evidence(detail):
+    exact = detail.get("_exact") if isinstance(detail.get("_exact"), dict) else {}
+    raw_items = exact.get("items") if isinstance(exact.get("items"), dict) else {}
+    item_sigs = {key: _signature(value.get("sightings") if isinstance(value, dict) else None)
+                 for key, value in raw_items.items()}
+    raw_patterns = exact.get("patterns") if isinstance(exact.get("patterns"), list) else []
+    pattern_sigs = [_signature(value.get("sightings") if isinstance(value, dict) else None)
+                    for value in raw_patterns]
+    return item_sigs, pattern_sigs
+
+
+def _utc_clock(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%I:%M %p").lstrip("0")
+
+
+def _resolve_decisions(rows, keys, detail, decisions, clock, item_sigs):
+    """Resolve displayed boundaries to one exact person-event pair when possible."""
+    registry = defaultdict(set)
+    for pair in detail.get("items", []):
+        if not isinstance(pair, dict) or not pair.get("paired"):
+            continue
+        edges = pair.get("edges")
+        sig = item_sigs.get(pair.get("key"))
+        if sig is None or not isinstance(edges, (list, tuple)) or len(edges) != 2:
+            continue
+        if all(isinstance(value, str) for value in edges):
+            registry[(edges[0], edges[1])].add(sig)
+    try:
+        hall = keys[1]
+        people = []
+        for event in rows:
+            if event.get("room_id") != hall or event.get("type") != PERSON:
+                continue
+            ident = event.get("id")
+            if not isinstance(ident, str) or not ident:
+                continue
+            people.append((millis(event["at"]), event))
+        people.sort(key=lambda item: item[0])
+        groups = []
+        for when, event in people:
+            if not groups or when - groups[-1][-1][0] > JOIN:
+                groups.append([])
+            groups[-1].append((when, event))
+        for left, right in zip(groups, groups[1:]):
+            a, b = left[0][0], left[-1][0]
+            c, d = right[0][0], right[-1][0]
+            if max(b - a, d - c) > BRIEF or not MIN_GAP <= c - b <= MAX_GAP:
+                continue
+            sig = ((left[-1][1]["id"], b), (right[0][1]["id"], c))
+            labels = (clock(b), clock(c))
+            if all(isinstance(value, str) for value in labels):
+                registry[labels].add(sig)
+    except (ValueError, TypeError, KeyError, OverflowError, IndexError):
+        pass
+    counts = Counter((a, b) for a, b, _ in decisions)
+    result = []
+    for a, b, _ in decisions:
+        if not isinstance(a, str) or not isinstance(b, str) or counts[a, b] != 1:
+            result.append(None)
+            continue
+        candidates = registry.get((a, b), set())
+        result.append(next(iter(candidates)) if len(candidates) == 1 else None)
+    return result
+
+
+def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False, clock=None):
     """Preserve old review IDs. A direction sequence is evidence, not a second vote.
 
-    A unique two-burst group and its single motion pattern represent one candidate.
-    For a less tidy group keep distinct patterns separate, never attach a group
-    judgment to multiple candidates. New IDs bind exact events, not display times.
+    Attach a motion pattern only when its exact inner sightings match one candidate.
+    A gallery key, group verdict or equal displayed minutes alone cannot establish
+    agreement. Ambiguous patterns stay separate and never share one verdict.
     """
-    items = targets(rows, keys, detail, decisions)
-    by_ref = {r: item for item in items for r in item["refs"]}
+    items = targets(rows, keys, detail, decisions, legacy=legacy)
     periods = {g["key"]: g for g in detail["items"]}
     entries = {}
     for item in items:
@@ -40,13 +134,35 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False):
             start, end = group["start"], group["end"]
         entries[item["id"]] = dict(id=item["id"], start=start, end=end, index=None,
                                    replay=replay and ref.startswith("trip"))
+    clock = clock or _utc_clock
+    item_sigs, pattern_sigs = _detail_evidence(detail)
+    decision_sigs = _resolve_decisions(rows, keys, detail, decisions, clock, item_sigs)
+    signatures = {}
+    for item in items:
+        refs = []
+        for ref in item["refs"]:
+            if ref.startswith("trip"):
+                sig = decision_sigs[int(ref[4:])]
+            else:
+                sig = item_sigs.get(ref)
+            if sig is not None:
+                refs.append(sig)
+        signatures[item["id"]] = refs[0] if len(refs) == len(item["refs"]) and len(set(refs)) == 1 else None
+    pair_sigs = []
+    for index, (key, pair) in enumerate(pairs):
+        derived = _pair_signature(pair)
+        exact = pattern_sigs[index] if index < len(pattern_sigs) else None
+        pair_sigs.append(None if derived is not None and exact is not None and derived != exact
+                         else derived or exact)
+    sig_counts = Counter(sig for sig in pair_sigs if sig is not None)
+    sig_items = defaultdict(list)
+    for item in items:
+        sig = signatures[item["id"]]
+        if sig is not None:
+            sig_items[sig].append(item["id"])
+    by_id = {item["id"]: item for item in items}
+    bound = set()
     slots = {}
-    counts = Counter(key for key, _ in pairs)
-    # A report pair can be inside a gallery that did not meet the two-burst rule.
-    # Only join an unambiguous pair of inner sightings already in this verified report.
-    standalone = {tuple(decisions[int(x["refs"][0][4:])][:2]): x for x in items
-                  if len(x["refs"]) == 1 and x["refs"][0].startswith("trip")}
-    anchors = Counter(tuple(p["sightings"]) for p in detail["patterns"])
     complete = all(e.get("id") for e in rows)
     proof = fingerprint(["motion-v1", keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]]) if complete else None
@@ -56,19 +172,23 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False):
         # These are the two individual bursts, even when several sequences share a gallery.
         identity = fingerprint([proof, [[e["id"] for _, e in b] for b in pair.bursts],
                                 [[e["id"] for _, e in b] for b in pair.sightings], pair.trail])
-        item = by_ref.get(key) if counts[key] == 1 else None
-        edge = tuple(pattern["sightings"])
-        if item is None and all(edge) and anchors[edge] == 1:
-            item = standalone.get(edge)
+        item = None
+        sig = pair_sigs[index]
+        if sig is not None and sig_counts[sig] == 1:
+            candidates = sig_items.get(sig, [])
+            if len(candidates) == 1 and candidates[0] not in bound:
+                item = by_id.get(candidates[0])
         if item is None:
             if len(items) >= MAX_ITEMS or identity in entries:
                 continue
             item = dict(id=identity, original="Pair", refs=[f"motion{index}"])
             items.append(item)
+            by_id[item["id"]] = item
             motion = pattern["motion"]
             entries[identity] = dict(id=identity, start=motion[0][0], end=motion[1][1],
                                      replay=False, index=None)
         entries[item["id"]]["index"] = index
+        bound.add(item["id"])
         slots[index] = fingerprint(["direction-v1", item["id"], identity])
     return dict(outingTargets=items, entries=sorted(entries.values(), key=_order), slots=slots,
                 incomplete=len(slots) != len(pairs) or len(items) >= MAX_ITEMS)
@@ -144,17 +264,22 @@ def summary(ctx, catalog, doc, *, selected):
     """No implicit negatives. Comparisons are over each day's matched candidates only."""
     reviews = ctx.get("outingReviews", {})
     items = reviews.get("items", [])
-    counts = Counter(item["assessment"] for item in items)
-    day = dict(date=ctx["date"], total=len(catalog["entries"]), patterns=len(catalog["slots"]),
+    entries = catalog["entries"]
+    assessments = {item["id"]: item.get("assessment") for item in items
+                   if isinstance(item, dict) and isinstance(item.get("id"), str)}
+    day = dict(date=ctx["date"], total=len(entries), patterns=len(catalog["slots"]),
                incomplete=catalog["incomplete"] or bool(reviews.get("unmatched")),
-               likely=counts["bathroom"], uncertain=counts["uncertain"], unreviewed=counts[None],
+               likely=sum(assessments.get(e["id"]) == "bathroom" for e in entries),
+               uncertain=sum(assessments.get(e["id"]) == "uncertain" for e in entries),
+               unreviewed=sum(assessments.get(e["id"]) is None for e in entries),
                unavailable=bool(ctx.get("outingUnavailable")), side=None)
-    likely = {x["id"] for x in items if x["assessment"] == "bathroom"}
-    possible = {x["id"] for x in items if x["original"] == "Possible"}
+    likely = {e["id"] for e in entries if assessments.get(e["id"]) == "bathroom"}
+    possible = {item["id"] for item in items
+                if isinstance(item, dict) and item.get("original") == "Possible"}
     overlap = likely & possible
-    day["alsoOriginal"] = sum(e["id"] in overlap and not e["replay"] for e in catalog["entries"])
+    day["alsoOriginal"] = sum(e["id"] in overlap and not e["replay"] for e in entries)
     if selected:
-        day["entries"] = [dict(item) for item in catalog["entries"]]
+        day["entries"] = [dict(item) for item in entries]
     if doc is None:
         return day
     if selected:
@@ -169,9 +294,13 @@ def summary(ctx, catalog, doc, *, selected):
     if selected:
         for item in day["entries"]:
             item["direction"] = matched.get(item["index"])
-    checked = [matched[e["index"]] for e in catalog["entries"] if e["id"] in likely and e["index"] in matched]
+    checked = [entries_item for entries_item in entries
+               if entries_item["id"] in likely and entries_item["index"] in matched]
     day["likelyChecked"] = len(checked)
-    day["alsoToward"] = sum(code in ("both", "toward", "limited", "limited_return") for code in checked)
+    day["alsoToward"] = sum(matched[e["index"]] in ("both", "toward", "limited", "limited_return")
+                            for e in checked)
+    day["likelyUnmatched"] = sum(e["id"] in likely and e["index"] is None for e in entries)
+    day["likelyUnchecked"] = len(likely) - day["likelyChecked"] - day["likelyUnmatched"]
     evidence = Counter(matched.values())
     day.update(checked=len(matched), clearer=evidence["both"] + evidence["toward"],
                limited=evidence["limited"] + evidence["limited_return"],

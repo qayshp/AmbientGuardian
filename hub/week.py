@@ -23,32 +23,68 @@ def _blank(day):
                 saved=False, bins="", note="The archive could not supply a complete window.")
 
 
-def _decisions(row, text, story):
-    """Use only the saved decision fields. A replay can only add review leads."""
+_LEGACY_ENTRY = re.compile(
+    r"^(\d+)\. .* at (\d{1,2}:\d{2}:\d{2} [AP]M(?: [+-]\d{4})?) and "
+    r"(\d{1,2}:\d{2}:\d{2} [AP]M(?: [+-]\d{4})?) \| \d+ min \d{2} sec between groups$")
+
+
+def _minute_label(stamp):
+    match = re.fullmatch(r"(\d{1,2}):(\d{2}):\d{2} ([AP]M)(?: ([+-]\d{4}))?", stamp)
+    if not match:
+        return None
+    hour, minute, half, offset = match.groups()
+    return f"{int(hour)}:{minute} {half}" + (f" {offset}" if offset else "")
+
+
+def _legacy_entry_times(text):
+    section = text.partition("\nPassage review | Experimental | Hub local time\n")[2]
+    found = {}
+    for line in section.splitlines():
+        match = _LEGACY_ENTRY.fullmatch(line)
+        if not match:
+            continue
+        first, second = _minute_label(match.group(2)), _minute_label(match.group(3))
+        if first and second:
+            found[int(match.group(1))] = (first, second)
+    if sorted(found) != list(range(1, len(found) + 1)):
+        return []
+    return [found[i] for i in range(1, len(found) + 1)]
+
+
+def _decisions(row, text):
+    """Read original decisions only. A replay can add leads, never an original count."""
     if "\nCamera checks | Hub local time\n" not in text:
-        return
+        return [], False
     if "\nNight in review | v2\n" in text:
         header, block = text.split("\nNight in review | v2\n", 1)
         block, marker, _ = block.partition("\nEnd of review\n")
         if not marker:
-            return
-        counts = Counter(m[1] for m in re.finditer(
-            r"^Trip \| [^|\n]+ \| (Possible|Review|Excluded|Unresolved) \| ", block, re.M))
-    else:
-        header, marker, block = text.partition("\nBathroom estimate | Experimental\n")
-        if not marker:
-            return
-        counts = Counter(m[1] for m in re.finditer(
-            r"^Pair \d+ \| (Possible|Excluded|Unresolved) \| ", block, re.M))
-        if story and not counts:
-            counts["Review"] = sum(t["status"] == "Review" for t in story["trips"])
+            return [], False
+        decisions = [(m[1], m[2], m[3]) for m in re.finditer(
+            r"^Trip \| ([^|\n]+) to ([^|\n]+) \| (Possible|Review|Excluded|Unresolved) \| ", block, re.M)]
+        counts = Counter(status for _, _, status in decisions)
+        row["coverage"] = "limited" if "\nGap | " in header else "sampled"
+        row["possible"] = counts["Possible"] or None
+        row["review"] = counts["Review"] or None
+        if not counts["Possible"]:
+            row["note"] = "The saved report does not establish a bathroom trip count."
+        return decisions, False
+    header, marker, block = text.partition("\nBathroom estimate | Experimental\n")
+    if not marker:
+        return [], False
+    block = block.partition("\nPassage review | Experimental | Hub local time\n")[0]
+    pairs = {int(m[1]): m[2] for m in re.finditer(
+        r"^Pair (\d+) \| (Possible|Excluded|Unresolved) \| ", block, re.M)}
+    statuses = [pairs[i] for i in range(1, len(pairs) + 1)] if sorted(pairs) == list(range(1, len(pairs) + 1)) else []
+    counts = Counter(statuses)
     row["coverage"] = "limited" if "\nGap | " in header else "sampled"
     row["possible"] = counts["Possible"] or None
-    row["review"] = counts["Review"] or None
-    if counts["Review"] and story:
-        row["note"] = "Reconstructed passages have limited evidence and stay outside the estimate."
-    elif not counts["Possible"]:
+    row["review"] = None
+    if not counts["Possible"]:
         row["note"] = "The saved report does not establish a bathroom trip count."
+    times = _legacy_entry_times(text)
+    decisions = [(a, b, status) for (a, b), status in zip(times, statuses)] if len(times) == len(statuses) else []
+    return decisions, True
 
 
 def _night(row, report, start, end, zone):
@@ -186,7 +222,10 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                     story = replay(report, start, end, *extra, original, copy)
                     if story and not offset:
                         result["story"] = story
-            _decisions(row, copy, story)
+            saved_decisions, legacy = _decisions(row, copy)
+            decisions = ([(x["start"], x["end"], x["status"]) for x in story["trips"]]
+                         if story else saved_decisions)
+            legacy_targets = legacy and not story
             # Preserve the saved room attribution. Matching hourly totals
             # alone cannot justify attaching new route details or photos.
             table = "\nRooms with records\n"
@@ -208,20 +247,21 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                                       continued=0 in periods)
                 row["passage"] = dict(count=len(groups), pairs=[clock(g.start) for g in groups if g.pair])
                 if not offset or catalogs is not None:
-                    decisions = ([(x["start"], x["end"], x["status"]) for x in story["trips"]] if story else
-                                 re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ([^|\n]+) \| ", copy, re.M))
                     trips = [(a, b) for a, b, _ in decisions]
                     detail, stills = outings.review(night, groups, keys, checks, clock,
                                                      available=None if offset else available, trips=trips, pairs=pairs)
                     if catalogs is not None:
-                        entry = trip_history.catalog(night, keys, detail, decisions, pairs, replay=bool(story))
+                        entry = trip_history.catalog(night, keys, detail, decisions, pairs, replay=bool(story),
+                                                     legacy=legacy_targets, clock=clock)
                         entry.update(date=str(date), digest=hashlib.sha256(copy.encode()).hexdigest())
                         catalogs[str(date)] = entry
                     if offset:
                         continue
-                    result["passageActivity"] = detail
+                    result["passageActivity"] = ({k: v for k, v in detail.items() if k != "_exact"}
+                                                 if "_exact" in detail else detail)
                     result["outingTargets"] = (entry["outingTargets"] if catalogs is not None else
-                                               outing_reviews.targets(night, keys, detail, decisions))
+                                               outing_reviews.targets(night, keys, detail, decisions,
+                                                                      legacy=legacy_targets))
                     if stills:
                         result["stills"] = stills
                     if plans is not None and available and pairs:

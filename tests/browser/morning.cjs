@@ -629,6 +629,39 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
     return view.querySelectorAll(".trip-entry select").length === row.total &&
       view.querySelector(".trip-current").textContent.includes("Saved directions are unavailable");
   }, {narrative, supplement}));
+  assert(await page.evaluate(({narrative, supplement}) => {
+    const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, narrative);
+    const clone = () => JSON.parse(JSON.stringify(supplement));
+    const view = data => morningBriefing({...report, ...data}, null, null, () => {}, null, () => {});
+    const first = clone();
+    const current = first.tripHistory.find(day => day.date === narrative);
+    if (!current || !current.total) return false;
+    const items = first.outingReviews.items;
+    items.forEach(item => { item.assessment = null; });
+    Object.assign(current, {likely: 0, uncertain: 0, unreviewed: current.total,
+      directionsAvailable: false, side: null, version: null});
+    current.entries.forEach(entry => { entry.direction = null; });
+    const empty = view(first).querySelector(".trip-current").textContent;
+    const done = clone();
+    const reviewed = done.tripHistory.find(day => day.date === narrative);
+    done.outingReviews.items.forEach(item => { item.assessment = "elsewhere"; });
+    Object.assign(reviewed, {likely: 0, uncertain: 0, unreviewed: 0,
+      directionsAvailable: false, side: null, version: null});
+    reviewed.entries.forEach(entry => { entry.direction = null; });
+    const zero = view(done).querySelector(".trip-current").textContent;
+    const unmatched = clone();
+    const row = unmatched.tripHistory.find(day => day.date === narrative);
+    const target = row.entries.find(entry => entry.index === null) || row.entries[0];
+    row.entries.forEach(entry => { entry.index = null; entry.direction = null; });
+    unmatched.outingReviews.items.forEach(item => { item.assessment = item.id === target.id ? "bathroom" : null; });
+    Object.assign(row, {likely: 1, uncertain: 0, unreviewed: row.total - 1, patterns: 1,
+      directionsAvailable: true, version: "a".repeat(64), side: "left", stale: false,
+      checked: 1, clearer: 1, limited: 0, returns: 1, likelyChecked: 0, likelyUnmatched: 1, likelyUnchecked: 0});
+    const unavailable = view(unmatched).querySelector(".trip-current").textContent;
+    return /Not yet reviewed.*unreviewed/.test(empty) &&
+      /None marked likely.*0 unreviewed.*0 uncertain/.test(zero) &&
+      /Direction agreement unavailable for 1 likely trip/.test(unavailable);
+  }, {narrative, supplement}));
   assert.equal(await page.locator(".routine-edit").count(), 0, "Viewer without a correction grant");
   assert.equal(await page.locator(".outing-review select").count(), 0, "Viewer without an outing grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
@@ -993,7 +1026,7 @@ async function checkCorrections(browser, base, token, date) {
     const history = page.locator(".trip-history"), selected = history.locator(".trip-current");
     await page.getByRole("button", {name: "Bathroom trip history"}).click();
     assert(await history.evaluate(el => el === document.activeElement));
-    assert.match(await selected.innerText(), /Not saved.*None marked likely.*unreviewed/s);
+    assert.match(await selected.innerText(), /Not saved.*Not yet reviewed.*unreviewed/s);
     const run = page.locator(".direction-run"), save = page.locator(".direction-save");
     await run.click();
     await save.waitFor({timeout: 24000});
@@ -1062,7 +1095,7 @@ async function checkCorrections(browser, base, token, date) {
     assert.match(await selected.innerText(), /0 uncertain/);
     await restored.goto(base + "#morning=" + date + "&trips");
     await restored.locator(".trip-trend[open] .trip-day").first().waitFor();
-    assert.match(await prior.locator(".trip-current").innerText(), /None marked likely.*0 uncertain/s);
+    assert.match(await prior.locator(".trip-current").innerText(), /Not yet reviewed.*0 uncertain/s);
     assert.equal(directionWrites, 3);
     await restored.close();
     await page.setViewportSize({width: 390, height: 844});

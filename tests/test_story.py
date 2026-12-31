@@ -105,7 +105,7 @@ class StoryTests(unittest.TestCase):
         context = self.dash.morning_context(str(self.day))
         story = context["story"]
         selected = context["week"]["rows"][0]
-        self.assertEqual((selected["possible"], selected["review"]), (None, 1))
+        self.assertEqual((selected["possible"], selected["review"]), (None, None))
         self.assertTrue(story["replay"])
         self.assertEqual([t["status"] for t in story["trips"]], ["Review"])
         self.assertNotIn("Private name", json.dumps(story))

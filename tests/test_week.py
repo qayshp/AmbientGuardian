@@ -4,14 +4,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import unittest
 
-from hub import outing_reviews, outings
+from hub import outing_reviews, outings, trip_history
 from hub.events import WindowTooLarge
 from hub.history import iso
 from hub.morning import DAY, render, window
 from hub.night_checks import camera_checks
-from hub.passage import MINUTE, Route
+from hub.passage import analyze, describe, BRIGHT, DIM, MINUTE, PERSON, Route
 from hub.story import _clock, build
-from hub.week import comparison, EVENING, MORNING
+from hub.week import comparison, EVENING, MORNING, _decisions
 
 
 class WeekTests(unittest.TestCase):
@@ -384,6 +384,82 @@ class WeekTests(unittest.TestCase):
         self.assertEqual(catalogs[str(self.day - 6*DAY)]["outingTargets"], old["outingTargets"])
         self.assertNotEqual(current["outingTargets"][0]["id"], old["outingTargets"][0]["id"])
         self.assertEqual(len(catalogs[str(self.day)]["entries"]), 1)
+
+    def test_legacy_pair_decisions_align_with_counts_ids_and_motion_evidence(self):
+        start, end = self.bounds[0]
+        midnight = start + 120 * MINUTE
+        rooms = {"a": "Study", "b": "Hall", "c": "Loft"}
+        route = Route("a", "b", start, "c")
+
+        def ev(second, kind=PERSON, room="b"):
+            return dict(at=iso(midnight + round(second * 1000)), type=kind, source_id="node-" + room,
+                        room_id=room, room_label=rooms[room], direction=None, id=f"legacy-{second}")
+
+        rows = sorted([ev(70 * 60 - 30, BRIGHT), ev(70 * 60, "motion_in_view"), ev(70 * 60 + 5),
+                       ev(71 * 60 + 5), ev(74 * 60, "motion_in_view"), ev(74 * 60 + 1),
+                       ev(74 * 60 + 30, DIM)], key=lambda e: e["at"])
+        report = dict(events=rows, history=dict(status="ok", persistent=True, retention_days=15), as_of_ms=end)
+        route_review = analyze(report, midnight, end, route, rooms, {})
+        self.assertEqual(route_review["count"], 1)
+        checks = dict(rooms=[dict(label=name, total=100, person=100, scene=100) for name in rooms.values()],
+                      other="Loft", gaps=[], outcomes=[dict(status="Possible", note="synthetic")])
+        snapshot = dict(report, bathroom_review=checks,
+                        passage_review=describe(route_review, midnight, end, timezone.utc))
+        copy = render(snapshot, start, end, timezone.utc)
+        self.assertNotIn(b"Night in review", copy.encode())
+        self.copies[str(self.day)] = copy
+        self.reports[start] = report
+
+        def read(a, b):
+            if a + EVENING == start:
+                return report
+            return dict(events=[], history=dict(status="ok", persistent=True, retention_days=15), as_of_ms=b)
+
+        catalogs = {}
+        result = comparison(self.day, read, self.copies.get,
+                            lambda *_: (tuple(rooms), checks), zone=timezone.utc,
+                            available=lambda ids: set(), catalogs=catalogs)
+        row = result["week"]["rows"][0]
+        self.assertEqual((row["possible"], row["review"], row["coverage"]), (1, None, "sampled"))
+        parsed, legacy = _decisions({}, copy)
+        self.assertTrue(legacy)
+        self.assertEqual(parsed, [("1:11 AM", "1:14 AM", "Possible")])
+        detail = result["passageActivity"]
+        self.assertNotIn("_exact", detail)
+        self.assertEqual(detail["items"][0]["edges"], ["1:11 AM", "1:14 AM"])
+        self.assertEqual(detail["patterns"][0]["sightings"], ["1:10 AM", "1:14 AM"])
+        proof = outing_reviews.fingerprint(["pairs-v1", tuple(rooms), [
+            [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]])
+        pair_data = {k: v for k, v in detail["items"][0].items() if k != "key"}
+        pair_id = outing_reviews.fingerprint([proof, "pair", pair_data])
+        self.assertEqual(len(result["outingTargets"]), 2)
+        target = next(item for item in result["outingTargets"] if item["original"] == "Possible")
+        motion, = (item for item in result["outingTargets"] if item["original"] == "Pair")
+        self.assertEqual((target["id"], target["refs"]), (pair_id, ["trip0", "passage0"]))
+        self.assertEqual(motion["refs"], ["motion0"])
+        entries = {item["id"]: item for item in catalogs[str(self.day)]["entries"]}
+        self.assertEqual((entries[target["id"]]["start"], entries[target["id"]]["end"],
+                          entries[target["id"]]["index"]), ("1:11 AM", "1:14 AM", None))
+        self.assertEqual((entries[motion["id"]]["start"], entries[motion["id"]]["end"],
+                          entries[motion["id"]]["index"]), ("1:10 AM", "1:14 AM", 0))
+        self.assertEqual(list(catalogs[str(self.day)]["slots"]), [0])
+        self.assertNotIn("legacy-", json.dumps(result))
+        ctx = dict(catalogs[str(self.day)],
+                   outingReviews=dict(items=[
+                       dict(id=item["id"], original=item["original"], refs=item["refs"], version="v" * 64,
+                            assessment="bathroom" if item["id"] == pair_id else None)
+                       for item in result["outingTargets"]], unmatched=0))
+        summary = trip_history.summary(ctx, catalogs[str(self.day)], None, selected=True)
+        self.assertEqual((summary["likely"], summary["unreviewed"], summary["alsoOriginal"]), (1, 1, 1))
+
+        ambiguous = {}
+        malformed = ("\nCamera checks | Hub local time\nRoom 1 | 10 of 10 person checks usable | 10 scene replies | Study\n"
+                     "Bathroom estimate | Experimental\nOther route | Loft\nPossible | 1\nExcluded | 0\nUnresolved | 0\n"
+                     "Pair 1 | Possible | synthetic\n\nPassage review | Experimental | Hub local time\n"
+                     "Hall recorded 1 person detection, at 1:10:05 AM.\n")
+        decisions, legacy = _decisions(ambiguous, malformed)
+        self.assertEqual((decisions, legacy), ([], True))
+        self.assertEqual((ambiguous["possible"], ambiguous["review"]), (1, None))
 
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):

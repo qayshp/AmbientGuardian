@@ -327,6 +327,10 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       limited_return: "Limited approach · movement back", return: "Only movement back", conflict: "Conflicting directions",
       unclear: "Direction unclear"};
     const matches = row => valid(row) && row.date === date &&
+      (row.likelyUnmatched == null || (Number.isInteger(row.likelyUnmatched) && row.likelyUnmatched >= 0 &&
+        row.likelyUnmatched <= row.likely)) &&
+      (row.likelyUnchecked == null || (Number.isInteger(row.likelyUnchecked) && row.likelyUnchecked >= 0 &&
+        row.likelyUnchecked <= row.likely)) &&
       (row.directionsAvailable ? validTag(row.version) : row.version == null && !row.side) &&
       Array.isArray(row.entries) && row.total === row.entries.length && new Set(row.entries.map(e => e?.id)).size === row.total &&
       row.entries.every(e => items.has(e?.id) && typeof e.start === "string" && typeof e.end === "string" &&
@@ -349,7 +353,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const fullDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", year: "numeric", timeZone: "UTC"});
     const format = value => shortDate.format(new Date(value));
     const likely = r => r.unavailable ? "Unavailable" : !r.total ? "No candidates" :
-      (r.likely ? r.likely + " likely" : "None marked likely");
+      (r.unreviewed === r.total ? "Not yet reviewed" :
+        r.likely ? r.likely + " likely" : "None marked likely");
     const pending = r => !r.total || r.unavailable ? "" :
       r.unreviewed + " unreviewed · " + r.uncertain + " uncertain";
     const original = row => row.possible ? row.possible + " possible" : "Unknown";
@@ -363,9 +368,12 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       if (!r.likely || r.unavailable) return;
       const parts = [];
       if (original.possible) parts.push(r.alsoOriginal + " of " + r.likely + " in the original estimate");
-      if (r.side && !r.stale) parts.push(r.likelyChecked ?
-        "Direction supported " + r.alsoToward + " of " + r.likelyChecked + " checked" :
-        "None in the saved photo check");
+      if (r.side && !r.stale) {
+        if (r.likelyChecked) parts.push("Direction supported " + r.alsoToward + " of " + r.likelyChecked + " checked");
+        if (r.likelyUnmatched) parts.push("Direction agreement unavailable for " + r.likelyUnmatched +
+          (r.likelyUnmatched === 1 ? " likely trip" : " likely trips"));
+        if (!r.likelyChecked && !r.likelyUnmatched) parts.push("None in the saved photo check");
+      }
       if (parts.length) parent.append(note("Trips you marked likely · " + parts.join(" · ")));
     }
     const line = (label, value, hint) => {
@@ -437,6 +445,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       current.likely = marked.length;
       current.alsoOriginal = marked.filter(x => !x.replay && items.get(x.id).original === "Possible").length;
       current.likelyChecked = marked.filter(x => x.direction).length;
+      current.likelyUnmatched = marked.filter(x => x.index === null).length;
       current.alsoToward = marked.filter(x => ["both", "toward", "limited", "limited_return"].includes(x.direction)).length;
       current.uncertain = assessments.filter(x => x.assessment === "uncertain").length;
       current.unreviewed = assessments.filter(x => !x.assessment).length;
@@ -458,7 +467,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       } else if (canSave && report.directionChecks?.length) {
         selected.append(note("To add the photo estimate, check direction above and tap Save to history."));
       }
-      caption.textContent = (current.total - current.unreviewed) + " of " + current.total + " reviewed";
+      caption.textContent = (current.total - current.unreviewed) + " of " + current.total + " reviewed · " +
+        current.unreviewed + " unreviewed";
       for (const entry of current.entries) {
         controls.get(entry.id).textContent = entry.direction ? "Saved direction · " + labels[entry.direction] :
           entry.index === null ? "Outside the direction check." :
