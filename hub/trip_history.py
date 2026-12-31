@@ -20,14 +20,14 @@ def _order(entry):
             - (offset.total_seconds() // 60 if offset else 0))
 
 
-def catalog(rows, keys, detail, decisions, pairs, replay=False):
+def catalog(rows, keys, detail, decisions, pairs, replay=False, *, window="night"):
     """Preserve old review IDs. A direction sequence is evidence, not a second vote.
 
     A unique two-burst group and its single motion pattern represent one candidate.
     For a less tidy group keep distinct patterns separate, never attach a group
     judgment to multiple candidates. New IDs bind exact events, not display times.
     """
-    items = targets(rows, keys, detail, decisions)
+    items = targets(rows, keys, detail, decisions, window=window)
     by_ref = {r: item for item in items for r in item["refs"]}
     periods = {g["key"]: g for g in detail["items"]}
     entries = {}
@@ -42,13 +42,14 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False):
                                    replay=replay and ref.startswith("trip"))
     slots = {}
     counts = Counter(key for key, _ in pairs)
+    tag = "" if window == "night" else "-" + window
     # A report pair can be inside a gallery that did not meet the two-burst rule.
     # Only join an unambiguous pair of inner sightings already in this verified report.
     standalone = {tuple(decisions[int(x["refs"][0][4:])][:2]): x for x in items
                   if len(x["refs"]) == 1 and x["refs"][0].startswith("trip")}
     anchors = Counter(tuple(p["sightings"]) for p in detail["patterns"])
     complete = all(e.get("id") for e in rows)
-    proof = fingerprint(["motion-v1", keys, [
+    proof = fingerprint(["motion-v1" + tag, keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]]) if complete else None
     for index, ((key, pair), pattern) in enumerate(zip(pairs, detail["patterns"], strict=True)):
         if not complete:
@@ -64,12 +65,14 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False):
             if len(items) >= MAX_ITEMS or identity in entries:
                 continue
             item = dict(id=identity, original="Pair", refs=[f"motion{index}"])
+            if window != "night":
+                item["window"] = window
             items.append(item)
             motion = pattern["motion"]
             entries[identity] = dict(id=identity, start=motion[0][0], end=motion[1][1],
                                      replay=False, index=None)
         entries[item["id"]]["index"] = index
-        slots[index] = fingerprint(["direction-v1", item["id"], identity])
+        slots[index] = fingerprint(["direction-v1" + tag, item["id"], identity])
     return dict(outingTargets=items, entries=sorted(entries.values(), key=_order), slots=slots,
                 incomplete=len(slots) != len(pairs) or len(items) >= MAX_ITEMS)
 
@@ -97,8 +100,11 @@ def receipt(day, result, now):
     return _sign(day, result["token"], result["side"], result["index"], code + str(now // 1000 + TTL))
 
 
-def validate(day, change):
-    if (not isinstance(change, dict) or set(change) != {"date", "version", "side", "receipts"}
+def validate(day, change, *, window=None):
+    allowed = {"date", "version", "side", "receipts"} | ({"window"} if isinstance(change, dict) and "window" in change else set())
+    if (not isinstance(change, dict) or set(change) != allowed
+            or change.get("window", "night") not in ("night", "morning")
+            or (window is not None and change.get("window", "night") != window)
             or change["date"] != day or change["side"] not in ("left", "right", None)
             or not isinstance(change["version"], str) or not DIGEST.fullmatch(change["version"])
             or not isinstance(change["receipts"], list) or len(change["receipts"]) > MAX_PAIRS
@@ -107,9 +113,12 @@ def validate(day, change):
         raise CorrectionError(400)
 
 
-def validate_file(doc, scope, day, start):
-    if (not isinstance(doc, dict) or set(doc) != {
-            "format", "archive", "date", "start", "report", "revision", "side", "entries"}
+def validate_file(doc, scope, day, start, *, window=None):
+    expected = {"format", "archive", "date", "start", "report", "revision", "side", "entries"}
+    actual = set(doc) if isinstance(doc, dict) else set()
+    if (not isinstance(doc, dict)
+            or not (actual == expected or (actual == expected | {"window"} and doc.get("window") == "morning"))
+            or (window is not None and doc.get("window", "night") != window)
             or type(doc["format"]) is not int or doc["format"] != 1 or doc["archive"] != scope
             or doc["date"] != day or type(doc["start"]) is not int or doc["start"] != start
             or not isinstance(doc["report"], str) or not DIGEST.fullmatch(doc["report"])
@@ -122,7 +131,7 @@ def validate_file(doc, scope, day, start):
 
 def update(doc, slots, change, plans, now):
     """Replace only after explicit clear. Verify the whole current set as a unit."""
-    validate(doc["date"], change)
+    validate(doc["date"], change, window=doc.get("window", "night"))
     if change["version"] != fingerprint(doc) or bool(doc["side"]) == bool(change["side"]):
         raise CorrectionError(409)
     side = change["side"]
@@ -140,15 +149,15 @@ def update(doc, slots, change, plans, now):
     doc.update(revision=doc["revision"] + 1, side=side, entries=entries)
 
 
-def summary(ctx, catalog, doc, *, selected):
+def summary(ctx, catalog, doc, *, selected, reviews_key="outingReviews", unavailable_key="outingUnavailable"):
     """No implicit negatives. Comparisons are over each day's matched candidates only."""
-    reviews = ctx.get("outingReviews", {})
+    reviews = ctx.get(reviews_key, {})
     items = reviews.get("items", [])
     counts = Counter(item["assessment"] for item in items)
     day = dict(date=ctx["date"], total=len(catalog["entries"]), patterns=len(catalog["slots"]),
                incomplete=catalog["incomplete"] or bool(reviews.get("unmatched")),
                likely=counts["bathroom"], uncertain=counts["uncertain"], unreviewed=counts[None],
-               unavailable=bool(ctx.get("outingUnavailable")), side=None)
+               unavailable=bool(ctx.get(unavailable_key)), side=None)
     likely = {x["id"] for x in items if x["assessment"] == "bathroom"}
     possible = {x["id"] for x in items if x["original"] == "Possible"}
     overlap = likely & possible

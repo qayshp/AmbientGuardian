@@ -344,23 +344,42 @@ class Dashboard:
 
         photos = include_stills and change is None and outing is None
         catalogs = {} if direction_token is None else None
+        morning_catalogs = {} if direction_token is None else None
         plans = [] if photos else None
+        morning_plans = [] if photos else None
         result = comparison(date.fromisoformat(key), read, saved, layout,
                             available=self.state.available_images if photos else None,
                             plans=plans, selected_only=direction_token is not None or direction_change is not None,
-                            catalogs=catalogs)
+                            catalogs=catalogs, morning_plans=morning_plans, morning_catalogs=morning_catalogs)
         if direction_token is not None:
-            return next((p for p in plans or () if p.token == direction_token), None)
+            return next((p for p in [*(plans or ()), *(morning_plans or ())]
+                         if p.token == direction_token), None)
         if plans:
             result["directionChecks"] = [p.offer() for p in plans]
+        if morning_plans:
+            result["morningDirectionChecks"] = [p.offer() for p in morning_plans]
         result.update(date=key, digest=hashlib.sha256(data).hexdigest())
         now = int(time.time() * 1000)
         if direction_change is None:
             self.reports.corrections(result, now, change)
-        self.reports.outings(result, now, outing)
+        outing_morning = bool(outing and outing.get("window") == "morning")
+        if outing_morning:
+            self.reports.outings(result, now)
+            self.reports.morning_outings(result, now, outing)
+        else:
+            self.reports.outings(result, now, outing)
+            if outing is None:
+                self.reports.morning_outings(result, now)
         if outing is None and change is None:
-            self.reports.trip_history(result, catalogs, now, images=photos, change=direction_change, plans=plans)
+            self.reports.trip_history(result, catalogs, now, images=photos,
+                                      change=direction_change if direction_change and direction_change.get("window") != "morning" else None,
+                                      plans=plans)
+            self.reports.morning_trip_history(result, morning_catalogs, now, images=photos,
+                                              change=direction_change if direction_change and direction_change.get("window") == "morning" else None,
+                                              plans=morning_plans or () if photos else ())
         if direction_change is not None:
+            if direction_change.get("window") == "morning":
+                return {k: result[k] for k in ("date", "digest", "morningTripHistory") if k in result}
             return {k: result[k] for k in ("date", "digest", "tripHistory")}
         return result
 

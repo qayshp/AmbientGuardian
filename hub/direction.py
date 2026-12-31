@@ -122,13 +122,17 @@ class Plan:
     index: int
     photos: tuple
     split: int
+    window: str = "night"
 
     def offer(self):
-        return dict(token=self.token, index=self.index,
-                    expiresAt=min(p["expiresAt"] for p in self.photos))
+        offer = dict(token=self.token, index=self.index,
+                     expiresAt=min(p["expiresAt"] for p in self.photos))
+        if self.window != "night":
+            offer["window"] = self.window
+        return offer
 
 
-def plans(pairs, original, label, clock, available):
+def plans(pairs, original, label, clock, available, *, window="night"):
     """Bind a bounded request to one report and the exact retained example set.
 
     Recomputed on each request. Only the validated room and source from the
@@ -155,10 +159,9 @@ def plans(pairs, original, label, clock, available):
             frames.append(side)
         if len(frames) != 2 or min(map(len, frames)) < 2:
             continue
-        raw = json.dumps([digest, index, key, frames], sort_keys=True, separators=(",", ":"))
+        raw = json.dumps([window, digest, index, key, frames], sort_keys=True, separators=(",", ":"))
         token = sha256(raw.encode()).hexdigest()[:32]
-        yield Plan(token, index, tuple(frames[0]+frames[1]), len(frames[0]))
-
+        yield Plan(token, index, tuple(frames[0]+frames[1]), len(frames[0]), window)
 
 def result(plan, scores, side):
     """Summarize both bursts. Never expose coordinates or retain a track."""
@@ -181,6 +184,9 @@ def result(plan, scores, side):
         outcome = "conflict"
     elif first == "unclear" and outcome != "conflict" and supported_approach(approach, side):
         outcome = "limited"
-    return dict(status="ok", token=plan.token, side=side, index=plan.index,
-                first=first, last=last, outcome=outcome,
-                photos=plan.photos, split=plan.split)
+    result = dict(status="ok", token=plan.token, side=side, index=plan.index,
+                  first=first, last=last, outcome=outcome,
+                  photos=plan.photos, split=plan.split)
+    if plan.window != "night":
+        result["window"] = plan.window
+    return result

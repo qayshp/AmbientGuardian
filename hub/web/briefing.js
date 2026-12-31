@@ -245,6 +245,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   else {
     showOriginal();
     if (activityReview) passageReview(activityReview);
+    if (report.morningPassage) morningPassageReview(report.morningPassage);
     comparison(week);
   }
 
@@ -983,6 +984,302 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     }
   }
 
+  function morningPassageReview(data) {
+    if (!data || typeof data !== "object") return;
+    const block = section("Early-morning passage review");
+    block.classList.add("morning-passage");
+    block.append(node("span", "7:00 AM to 8:45 AM · Separate from overnight totals", "brief-kicker"));
+    const unavailable = data.state === "unavailable" || data.state === "empty";
+    if (unavailable) {
+      block.append(note(data.note || "Records for this window are unavailable. Activity is unknown."));
+      fragment.append(block);
+      return;
+    }
+    if (data.partial) block.append(note("Partial morning through " + (data.observedEnd || "now") + "."));
+    block.append(node("p", data.account || "", "brief-note"), note(data.coverage || ""));
+    const items = Array.isArray(data.items) ? data.items : [];
+    const patterns = Array.isArray(data.patterns) ? data.patterns : [];
+    const counts = data.counts || {};
+    const statusLabels = {Review: "Worth reviewing · Checks unavailable", Excluded: "Excluded", Unresolved: "Unresolved"};
+    block.append(note("Observed in the available records: " + (counts.observedPairs || 0) + " paired " +
+      (counts.observedPairs === 1 ? "sequence" : "sequences") + " · " + (counts.excluded || 0) + " excluded · " +
+      (counts.unresolved || 0) + " unresolved. No possible trip count is estimated for this window."));
+    const boundary = Array.isArray(data.boundary) ? data.boundary : [];
+    if (boundary.length) {
+      const crossed = fold("Sequences crossing 7:00 AM (" + boundary.length + ")", "Owned by the overnight window", "morning-boundary");
+      for (const entry of boundary) {
+        const span = entry.start === entry.end ? entry.start : entry.start + " – " + entry.end;
+        crossed.append(node("p", span + " · " + entry.note));
+      }
+      block.append(crossed);
+    }
+    const reviews = report.morningOutingReviews;
+    const answers = {bathroom: "Likely bathroom", elsewhere: "Another destination",
+      incorrect: "Incorrect detection", uncertain: "Uncertain"};
+    const validTag = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+    const validItems = Array.isArray(reviews?.items) && reviews.items.every(x =>
+      validTag(x?.id) && validTag(x.version) && x.window === "morning" &&
+      (x.assessment === null || Object.hasOwn(answers, x.assessment)) &&
+      Array.isArray(x.refs) && x.refs.every(key => /^morning-passage\d+$/.test(key))) ? reviews.items : [];
+    const byRef = new Map();
+    for (const item of validItems) for (const ref of item.refs) byRef.set(ref, item);
+    if (report.morningOutingUnavailable || reviews?.unmatched) {
+      block.append(note(report.morningOutingUnavailable ?
+        "Morning reviews are unavailable. Original evidence is still shown." :
+        "Earlier morning reviews no longer match this evidence and are left out."));
+    }
+    function reviewForm(detail, ref) {
+      const item = byRef.get(ref);
+      if (!item || (!saveOuting && !item.assessment)) return;
+      const box = node("div", "", "outing-review");
+      const badge = node("small", "", "outing-label");
+      const status = node("div", "", "sub");
+      status.setAttribute("role", "status");
+      detail.querySelector("summary span")?.append(badge);
+      detail.append(box);
+      const input = node("select");
+      const save = node("button", "Save review", "primary");
+      const clear = node("button", "Clear review");
+      save.type = clear.type = "button";
+      const update = (message = "", busy = false) => {
+        badge.hidden = !item.assessment;
+        badge.textContent = item.assessment ? "Caregiver · " + answers[item.assessment] : "";
+        if (!saveOuting) return;
+        input.disabled = busy;
+        save.disabled = busy || !input.value || input.value === item.assessment;
+        clear.hidden = !item.assessment;
+        clear.disabled = busy;
+        status.textContent = message;
+      };
+      update();
+      if (!saveOuting) return;
+      const legend = node("label", "Your assessment");
+      for (const [value, label] of [["", "Choose a review"], ...Object.entries(answers)]) {
+        const option = node("option", label);
+        option.value = value;
+        input.append(option);
+      }
+      legend.append(input);
+      box.append(legend, save, clear, status);
+      input.onchange = () => update();
+      async function submit(assessment) {
+        if (input.disabled) return;
+        update("Saving…", true);
+        try {
+          const changed = await saveOuting({date, outing: item.id, version: item.version,
+            assessment, window: "morning"});
+          if (changed?.id !== item.id || changed?.window !== "morning" || !validTag(changed.version) ||
+              changed.assessment !== assessment) throw new Error();
+          Object.assign(item, {version: changed.version, assessment});
+          input.value = assessment || "";
+          update(assessment ? "Review saved. Original evidence unchanged." : "Review cleared.", false);
+        } catch (error) {
+          const conflict = error.status === 409, denied = [401, 403, 404].includes(error.status);
+          update(conflict ? "This review or its evidence changed. Reopen the report before editing." :
+            denied ? "Review access is unavailable. Reopen the report." :
+              "Save could not be verified. Reopen the report to check.", conflict || denied);
+        }
+      }
+      save.onclick = () => { if (input.value) submit(input.value); };
+      clear.onclick = () => submit(null);
+    }
+    const roomName = data.room || "Passage";
+    for (const item of items) {
+      if (!item || typeof item.key !== "string" || typeof item.start !== "string" || typeof item.end !== "string") continue;
+      const span = item.start === item.end ? item.start : item.start + " – " + item.end;
+      const detail = fold(span, (statusLabels[item.status] || "Observed") +
+        (item.contrary ? " · Contrary evidence" : ""), "morning-passage-row");
+      detail.dataset.status = item.status || "";
+      detail.append(node("p", item.reason || ""));
+      if (Array.isArray(item.bursts) && item.bursts.length) {
+        detail.append(node("p", "Bursts at " + item.bursts.join(" · ") + "."));
+      }
+      if (item.otherSighting) detail.append(node("p", (data.other || "Another room") + " also detected a person at " +
+        item.otherSighting + (item.between ? " between the closest sightings." : " during this period.")));
+      if (item.otherMotion) detail.append(node("p", (data.other || "Another room") + " also recorded movement."));
+      if (item.unfinished) detail.append(note("The sequence is unfinished at the 8:45 AM cutoff."));
+      if (item.limited) detail.append(note("Camera checks are unavailable in this window. Evidence covers recorded events only."));
+      if (item.supported && Array.isArray(item.edges) && item.edges.length === 2) {
+        detail.append(note("Qualifying evidence: person detections at both bursts near passage motion (" + item.edges.join(" and ") + ")."));
+      }
+      photoButton(detail, item.key, roomName + " " + span, item.between || item.status === "Excluded");
+      reviewForm(detail, item.key);
+      block.append(detail);
+    }
+    function directionCheck() {
+      const offers = report.morningDirectionChecks;
+      if (!direction || !showPhotos || !Array.isArray(offers) || !offers.length || offers.length > 12 ||
+          !offers.every((o, n) => Number.isInteger(o?.index) && o.index >= 0 && patterns[o.index] &&
+            o.window === "morning" && (!n || o.index > offers[n-1].index) &&
+            /^[0-9a-f]{32}$/.test(o.token) && Number.isSafeInteger(o.expiresAt))) return;
+      const panel = node("div", "", "morning-direction-check");
+      const label = node("label", "Morning passage side in " + roomName + " photos");
+      const side = node("select");
+      for (const name of ["Left", "Right"]) side.add(new Option(name, name.toLowerCase()));
+      label.append(side);
+      const run = node("button", "Check morning direction in photos", "morning-direction-run");
+      const clear = node("button", "Clear photo results", "morning-direction-clear");
+      clear.type = run.type = "button";
+      clear.hidden = true;
+      const progress = node("p", "", "morning-direction-progress");
+      progress.setAttribute("role", "status");
+      const output = node("div", "", "morning-direction-output");
+      panel.append(label, note("7:00 to 8:45 AM. Checks existing photos on the hub. " +
+        (saveDirections ? "Temporary unless you save to morning history." : "Results clear when you leave.")),
+        run, progress, output, clear);
+      block.append(panel);
+      let generation = 0, timer;
+      function reset(message = "") {
+        ++generation;
+        clearTimeout(timer);
+        output.replaceChildren();
+        progress.textContent = message;
+        run.hidden = side.disabled = false;
+        clear.hidden = true;
+      }
+      direction.onClear(reset);
+      side.onchange = () => reset();
+      clear.onclick = () => { reset(); run.focus(); };
+      const expires = Math.min(...offers.map(o => o.expiresAt));
+      const fresh = () => { const now = direction.now(); return Number.isFinite(now) && now < expires; };
+      function expired() { reset("Photos may have expired. Reopen this report to check."); run.hidden = true; }
+      function valid(r, plan, chosen) {
+        const legs = ["left", "right", "mixed", "unclear"];
+        return r?.status === "ok" && r.token === plan.token && r.window === "morning" && r.side === chosen &&
+          r.index === plan.index && ["both", "toward", "return", "limited", "unclear", "conflict"].includes(r.outcome) &&
+          legs.includes(r.first) && legs.includes(r.last) && Array.isArray(r.photos) &&
+          Number.isInteger(r.split) && r.split >= 2 && r.split <= 8 &&
+          r.photos.length-r.split >= 2 && r.photos.length-r.split <= 8 &&
+          r.photos.every(p => /^[0-9a-f]{24}$/.test(p?.id) && typeof p.time === "string" &&
+            p.room === roomName && typeof p.type === "string" &&
+            Number.isSafeInteger(p.expiresAt) && p.expiresAt >= plan.expiresAt);
+      }
+      function render(results, chosen) {
+        const toward = r => ["both", "toward", "limited"].includes(r.outcome);
+        const counted = results.filter(toward);
+        const strong = counted.filter(r => r.outcome !== "limited").length;
+        progress.textContent = counted.length ? counted.length + " possible bathroom " +
+          (counted.length === 1 ? "approach" : "approaches") : "Bathroom direction unclear";
+        if (counted.length) output.append(node("p", strong + " clearer · " +
+          (counted.length - strong) + " with limited evidence", "direction-split"));
+        output.append(note("Direction suggests a route. It cannot confirm a bathroom visit, identity or time away. " +
+          "The overnight estimate and totals stay unchanged."));
+        const row = report.morningTripHistory?.find(x => x.date === date);
+        if (saveDirections && row?.directionsAvailable && !row.side && results.every(r => r.receipt) &&
+            new Set(results.map(r => r.receipt)).size === results.length) {
+          const save = node("button", "Save morning directions", "morning-direction-save primary");
+          const feedback = note("");
+          feedback.setAttribute("role", "status");
+          save.type = "button";
+          save.onclick = async () => {
+            if (save.disabled || !fresh() || !direction.active()) return;
+            save.disabled = true;
+            feedback.textContent = "Saving…";
+            try {
+              const updated = await saveDirections({date, side: chosen, window: "morning",
+                receipts: results.map(r => r.receipt), version: row.version});
+              if (!updated || updated.side !== chosen || updated.stale) throw new Error();
+              const stored = report.morningTripHistory.findIndex(x => x.date === date);
+              if (stored >= 0) report.morningTripHistory[stored] = updated;
+              feedback.textContent = "Morning directions saved. Your reviews are separate.";
+            } catch (error) {
+              feedback.textContent = error.status === 409 ?
+                "This check expired or the morning history changed. Reopen the report and try again." :
+                "Could not verify the change. Reopen the report to check.";
+              save.disabled = false;
+            }
+          };
+          output.append(save, feedback);
+        }
+        for (const r of results) {
+          const p = patterns[r.index];
+          const period = p.motion[0][0] + " – " + p.motion[1][1];
+          const title = {both: "Toward and back", toward: "Toward · return unclear",
+            limited: "Limited approach", return: "Only movement back", conflict: "Conflicting directions",
+            unclear: "Direction unclear"}[r.outcome];
+          const detail = fold(period, title, "morning-direction-row");
+          if (r.outcome === "limited") detail.append(note("Several positions suggest movement toward the " +
+            chosen + ", but cropping, timing or weaker detections limit the evidence."));
+          if (r.outcome === "conflict") detail.append(note("The sequence may run the other way or include a turn."));
+          for (const [caption, photos] of [["First", r.photos.slice(0, r.split)], ["Later", r.photos.slice(r.split)]]) {
+            const button = node("button", caption + " photos (" + photos.length + ")", "review-photos");
+            button.type = "button";
+            button.onclick = () => { if (fresh() && direction.active()) showPhotos(photos, 0); };
+            detail.append(button);
+          }
+          output.append(detail);
+        }
+      }
+      run.onclick = async () => {
+        if (!direction.active() || run.hidden) return;
+        if (!fresh()) { expired(); return; }
+        const id = ++generation, chosen = side.value, results = [];
+        timer = setTimeout(expired, Math.max(0, expires - direction.now()));
+        run.hidden = side.disabled = true;
+        clear.hidden = false;
+        clear.textContent = "Stop checking";
+        const active = () => id === generation && direction.active() && panel.isConnected;
+        try {
+          for (const plan of offers) {
+            if (!active()) return;
+            if (!fresh()) { expired(); return; }
+            progress.textContent = "Checking morning sequence " + (results.length + 1) + " of " + offers.length + "…";
+            let result = await direction.check(chosen, plan.token);
+            for (const delay of [550, 1550]) {
+              if (result?.status !== "busy") break;
+              await new Promise(resolve => setTimeout(resolve, delay));
+              if (!active()) return;
+              if (!fresh()) { expired(); return; }
+              result = await direction.check(chosen, plan.token);
+            }
+            if (!active()) return;
+            if (!fresh()) { expired(); return; }
+            if (!valid(result, plan, chosen)) throw new Error("Review incomplete");
+            results.push(result);
+          }
+          clear.textContent = "Clear photo results";
+          side.disabled = false;
+          render(results, chosen);
+        } catch (error) {
+          if (!active()) return;
+          reset([401, 403, 404].includes(error.status) ?
+            "Photos or permissions changed. Reopen the report to try again." :
+            "The check could not finish. Try again when the hub is available.");
+        }
+      };
+    }
+    directionCheck();
+    const history = report.morningTripHistory?.find(x => x.date === date);
+    if (history?.directionsAvailable && history.side && saveDirections) {
+      const manage = node("div", "", "trip-manage");
+      const remove = node("button", "Clear saved morning directions", "trip-remove");
+      const status = node("p", "", "trip-status");
+      status.setAttribute("role", "status");
+      remove.type = "button";
+      remove.onclick = async () => {
+        if (remove.disabled || !direction?.active()) return;
+        remove.disabled = true;
+        status.textContent = "Clearing…";
+        try {
+          const updated = await saveDirections({date, side: null, receipts: [], window: "morning",
+            version: history.version});
+          if (!updated || updated.side !== null || updated.stale) throw new Error();
+          const stored = report.morningTripHistory.findIndex(x => x.date === date);
+          if (stored >= 0) report.morningTripHistory[stored] = updated;
+          status.textContent = "Saved morning directions cleared.";
+          remove.hidden = true;
+        } catch (error) {
+          status.textContent = "Could not verify the change. Reopen the report to check.";
+          remove.disabled = false;
+        }
+      };
+      manage.append(remove, status);
+      block.append(note("Saved morning directions: bathroom on the " + history.side + " · " +
+        (history.checked || 0) + " of " + (history.patterns || 0) + " sequences checked."), manage);
+    }
+    fragment.append(block);
+  }
+
   function narrative(night) {
     const range = item => item.start === item.end ? item.start : item.start + " – " + item.end;
     const overview = section("Overnight at a glance");
@@ -1074,6 +1371,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       morning.classList.add("brief-followup");
       morning.append(node("p", report.morning), note("Separate from the overnight totals."));
     }
+    if (report.morningPassage) morningPassageReview(report.morningPassage);
     comparison(week);
     if (night.periods.length) {
       const periods = section("Periods of movement");
@@ -1116,6 +1414,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   }
 
   function validWeek(week) {
+    // Keep the morning passage review visible even when the weekly supplement is absent.
     // Discard an incomplete or misdated supplement without losing the saved briefing.
     const last = Date.parse(date);
     const count = value => value === null || (Number.isSafeInteger(value) && value >= 0);

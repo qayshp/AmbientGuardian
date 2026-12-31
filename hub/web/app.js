@@ -1129,6 +1129,15 @@ async function readMorning(copy, date) {
         saved.tripHistory = extra.tripHistory;
         saved.morningDates = latest?.morning_reports?.mornings;
       }
+      if (extra.morningPassage) {
+        saved.morningPassage = extra.morningPassage;
+        saved.stills = {...(saved.stills || {}), ...(extra.stills || {})};
+        saved.morningOutingReviews = extra.morningOutingReviews;
+        saved.morningOutingUnavailable = extra.morningOutingUnavailable === true;
+        saved.morningDirectionChecks = extra.morningDirectionChecks;
+        saved.morningTripHistory = extra.morningTripHistory;
+        saved.morningDates = latest?.morning_reports?.mornings;
+      }
     }
   } catch (error) {
     if ([401, 403].includes(error.status)) throw error;
@@ -1179,7 +1188,8 @@ async function openMorning(preview) {
           const result = await request("/api/mornings/" + date + "/outing", "POST", body);
           if (!current()) return;
           if (result.digest !== saved.digest || result.date !== date || result.outingUnavailable) throw new Error();
-          return result.outingReviews?.items.find(item => item.id === body.outing);
+          return (body.window === "morning" ? result.morningOutingReviews?.items : result.outingReviews?.items)
+            ?.find(item => item.id === body.outing);
         } catch (error) {
           if (current() && error.status === 401) reset();
           throw error;
@@ -1191,7 +1201,7 @@ async function openMorning(preview) {
         try {
           const result = await request("/api/mornings/" + date + "/directions", "POST", body);
           if (!active() || result.digest !== saved.digest || result.date !== date) throw new Error();
-          return result.tripHistory?.find(row => row.date === date);
+          return (result.morningTripHistory || result.tripHistory)?.find(row => row.date === date);
         } catch (error) {
           if (current() && error.status === 401) reset();
           throw error;

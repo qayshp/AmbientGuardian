@@ -374,3 +374,120 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
                     room=labels[event["room_id"]], type=event["type"],
                     otherPerson=event["room_id"] == other and event["type"] == PERSON))
     return detail, stills
+
+MORNING_FINISH = 2 * MINUTE
+MORNING_LIMIT = 105 * MINUTE
+
+
+def morning_review(rows, keys, labels, start, until, clock, *, observed_end=None, available=None, has_events=True):
+    """Observed 07:00-08:45 passage sequences, separate from the overnight night.
+
+    Camera checks stop at 07:00, so an overnight-style possible estimate is never
+    produced. Ownership follows the first burst of a sequence: a sequence that
+    starts before 07:00 belongs to the overnight window and appears only as
+    boundary context. Events at 08:45 are excluded.
+    """
+    passage = keys[1]
+    groups = []
+    last = None
+    for e in rows:
+        if e["room_id"] != passage or e["type"] not in (*MOTION, PERSON):
+            continue
+        t = millis(e["at"])
+        if t >= until:
+            continue
+        if last is None or t - last >= SEPARATE:
+            groups.append([[]])
+        elif t - last >= BURST:
+            groups[-1].append([])
+        groups[-1][-1].append((t, e))
+        last = t
+    boundary, periods_list, pairs = [], [], []
+    for bursts in groups:
+        a, b = bursts[0][0][0], bursts[-1][-1][0]
+        if b < start:
+            continue
+        if a < start:
+            boundary.append(dict(
+                start=clock(a), end=clock(b), paired=bool(_pair(bursts)),
+                bursts=[clock(burst[0][0]) for burst in bursts],
+                note="Started before 7:00 AM and crosses the boundary. It belongs to the overnight "
+                     "window; overnight totals are unchanged and it is not a new morning lead."))
+            continue
+        group = Period(bursts, _pair(bursts), False)
+        periods_list.append(group)
+        if group.pair:
+            index = len(periods_list) - 1
+            key = f"morning-passage{index}"
+            sides = tuple([x for x in burst if x[1]["type"] == PERSON] for burst in group.pair)
+            trail = group.end if group.end != group.pair[-1][-1][0] else None
+            pairs.append((key, MotionPair(tuple(group.pair), sides, trail)))
+    checks = dict(rooms=[dict(label=label) for label in labels], gaps=[])
+    window_rows = [e for e in rows if start <= millis(e["at"]) < until]
+    detail, stills = review(window_rows, periods_list, keys, checks, clock, available=available, pairs=pairs)
+    other = detail["other"]
+    remap = {f"passage{i}": f"morning-passage{i}" for i in range(len(periods_list))}
+    remap.update(sightings="morning-sightings", lighting="morning-lighting")
+    counts = dict(observedPairs=0, review=0, excluded=0, unresolved=0)
+    for i, item in enumerate(detail["items"]):
+        group = periods_list[i]
+        key = remap[item["key"]]
+        item["key"] = key
+        item["window"] = "morning"
+        item["limited"] = True  # No saved camera checks exist in this window.
+        unfinished = group.pair is None and group.end >= until - MORNING_FINISH
+        item["unfinished"] = unfinished
+        contrary = bool(item["between"])
+        item["contrary"] = contrary
+        if contrary:
+            status = "Excluded"
+            reason = f"{other} recorded a person between the closest sightings."
+        elif group.pair and item["supported"]:
+            status = "Review"
+            reason = ("Two passage bursts have nearby person detections. Camera checks are unavailable "
+                      "after 7:00 AM, so a possible trip cannot be estimated.")
+        elif unfinished:
+            status = "Unresolved"
+            reason = f"Activity at {clock(group.end)} is unresolved before the 8:45 AM cutoff."
+        elif group.pair:
+            status = "Unresolved"
+            reason = "Person evidence was incomplete at one or both ends of the sequence."
+        else:
+            status = "Unresolved"
+            reason = "The passage activity did not form two supported bursts."
+        item["status"], item["reason"] = status, reason
+        if status == "Excluded":
+            counts["excluded"] += 1
+        elif status == "Review":
+            counts["review"] += 1
+            counts["observedPairs"] += 1
+        else:
+            counts["unresolved"] += 1
+        if item["paired"]:
+            counts["observedPairs"] += 1 if status != "Review" else 0
+    detail["items"] = detail["items"]
+    detail["highlights"] = [dict(h, key=remap[h["key"]]) for h in detail["highlights"]]
+    stills = {remap.get(key, key): value for key, value in stills.items()}
+    if detail["items"]:
+        detail["account"] = (f"{detail['room']} recorded {len(detail['items'])} passage "
+                             f"sequence{'s' if len(detail['items']) != 1 else ''} after 7:00 AM.")
+    else:
+        detail["account"] = "No passage sequence was observed after 7:00 AM in the available records."
+    detail["boundary"] = boundary
+    detail["counts"] = counts
+    detail["coverage"] = ("Camera checks stopped at 7:00 AM. Coverage for this window is unavailable, "
+                          "so a possible trip count cannot be estimated.")
+    detail["observedEnd"] = clock(observed_end if observed_end is not None else until)
+    detail["partial"] = observed_end is not None and observed_end < until
+    if not has_events:
+        detail["state"] = "empty"
+        detail["note"] = "No records were available in this window. Activity is unknown."
+    else:
+        detail["state"] = "partial" if detail["partial"] else "records"
+        detail["note"] = ("This is a partial morning through " + detail["observedEnd"] + ". "
+                          "Camera checks are unavailable, so an observed count is not a measured zero."
+                          if detail["partial"] else detail["coverage"])
+        if not detail["items"]:
+            detail["note"] += (" No passage sequence was observed in the available records; "
+                               "this is not a measured zero.")
+    return detail, stills, pairs

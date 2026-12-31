@@ -121,6 +121,14 @@ def check():
                 dashboard.state._timeline.archive.import_event(dict(
                     at=iso(lo + sec * 1000), id=f"{i+400:024x}", type=kind, source_id=str("ABC".index(room)),
                     room="Room " + room, label="Test", direction=None), photo if room != "A" else None)
+            # Separate early-morning passage sequence in the 7:00-8:45 review.
+            morning_pair = [(20, "B", "motion_in_view"), (20, "B", "person_detected"),
+                            (24, "B", "motion_in_view"), (24, "B", "person_detected")]
+            for j, (minute, room, kind) in enumerate(morning_pair):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(hi + minute*60_000 + j*1000), id=f"{950+j:024x}", type=kind,
+                    source_id=str("ABC".index(room)), room="Room " + room, label="Test",
+                    direction=None), (fixtures / "camera.jpg").read_bytes())
             # Simulate two gaps, including one that overlaps recorded motion.
             # Keep actual events visible, even in an unmeasured quarter-hour.
             baseline = time.monotonic()
@@ -162,6 +170,14 @@ def check():
 
             assert reports.check(measured_snapshot, finish + 60_000) == "ready"
             assert b"Bathroom estimate" in reports.download(str(measured))
+            # An observed early-morning passage sequence, separate from the saved night.
+            morning_pair = [(20, "B", "motion_in_view"), (20, "B", "person_detected"),
+                            (24, "B", "motion_in_view"), (24, "B", "person_detected")]
+            for j, (minute, room, kind) in enumerate(morning_pair):
+                dashboard.state._timeline.archive.import_event(dict(
+                    at=iso(last + minute*60_000 + j*1000), id=f"{900+j:024x}",
+                    type=kind, source_id=str("ABC".index(room)), room="Room " + room,
+                    label="Test", direction=None), (fixtures / "camera.jpg").read_bytes())
             assert reports.check(dashboard.overnight, last + 60_000) == "ready"
             assert b"2 possible trips" in reports.download(str(example))
             assert reports.check(dashboard.overnight, end + 60_000) == "ready"

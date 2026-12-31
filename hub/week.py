@@ -102,9 +102,18 @@ def _describe(rows):
 
 
 def comparison(day, read, saved, layout, *, zone=None, available=None, plans=None, selected_only=False,
-               catalogs=None):
+               catalogs=None, morning_plans=None, morning_catalogs=None):
     """One bounded metadata read at a time. Preserve the selected morning's supplements."""
     rows, result = [], {}
+
+    def unavailable_morning():
+        result["morningPassage"] = dict(
+            state="unavailable", room=None, other=None, items=[], boundary=[], patterns=[],
+            highlights=[], counts=dict(observedPairs=0, review=0, excluded=0, unresolved=0),
+            coverage="Records for this window are unavailable.",
+            note="Records for this window are unavailable. Activity is unknown.",
+            partial=False, observedEnd="", window="7:00 AM to 8:45 AM")
+
     for offset in range(1 if selected_only else 7):
         date = day - offset * DAY
         row = _blank(date)
@@ -126,9 +135,13 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                 data = read(start, until)
             health, now = data["history"], data["as_of_ms"]
             if not health.get("persistent") or health["status"] != "ok" or health.get("unsaved_dropped"):
+                if not offset:
+                    unavailable_morning()
                 continue
             cutoff = health.get("event_cutoff_ms", now - health["retention_days"] * 86_400_000)
             if now < end or start <= cutoff:
+                if not offset:
+                    unavailable_morning()
                 continue
             early, night, morning = [], [], []
             for event in data["events"]:
@@ -145,6 +158,44 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                 row["morning"] = _clock(end, until, zone)(millis(first["at"]))
             if not offset and now > end:
                 result["morning"] = followup(dict(data, events=morning), end, until, zone)
+            if not offset:
+                base_route = None
+                try:
+                    base_route = layout(start, end)
+                except UNAVAILABLE:
+                    base_route = None
+                if base_route:
+                    m_keys = base_route[0]
+                    m_labels = [r["label"] for r in base_route[1]["rooms"]]
+                    m_clock = _clock(end, until, zone)
+                    observed = min(now, until)
+                    m_rows = sorted(night + morning, key=lambda e: millis(e["at"]))
+                    detail, m_stills, m_pairs = outings.morning_review(
+                        m_rows, m_keys, m_labels, end, until, m_clock,
+                        observed_end=observed, available=available, has_events=bool(morning))
+                    result["morningPassage"] = detail
+                    if m_stills:
+                        result.setdefault("stills", {}).update(m_stills)
+                    if copy:
+                        m_targets, m_entry = None, None
+                        if not all(e.get("id") for e in morning):
+                            pass
+                        elif detail["items"] or m_pairs:
+                            m_entry = trip_history.catalog(
+                                morning, m_keys, detail, [], m_pairs, window="morning")
+                            m_entry.update(date=str(date), digest=hashlib.sha256(copy.encode()).hexdigest())
+                            m_targets = m_entry["outingTargets"]
+                        if m_targets is not None:
+                            if morning_catalogs is not None:
+                                morning_catalogs[str(date)] = m_entry
+                            result["morningOutingTargets"] = m_targets
+                        if morning_plans is not None and available and m_pairs:
+                            morning_plans.extend(direction.plans(
+                                m_pairs, copy, detail["room"], m_clock, available, window="morning"))
+                else:
+                    unavailable_morning()
+                    result["morningPassage"]["note"] = (
+                        "A verified three-room layout is required for the morning passage review.")
             report = dict(data, events=night)
             original = render(report, start, end, zone) if copy else None
             if copy and not matches_records(copy, original):
@@ -223,11 +274,13 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                     result["outingTargets"] = (entry["outingTargets"] if catalogs is not None else
                                                outing_reviews.targets(night, keys, detail, decisions))
                     if stills:
-                        result["stills"] = stills
+                        result.setdefault("stills", {}).update(stills)
                     if plans is not None and available and pairs:
                         plans.extend(direction.plans(pairs, copy, detail["room"], clock, available))
         except UNAVAILABLE:
             # A single expired or oversized day must not hide the other six.
             rows[-1] = dict(_blank(date), saved=row["saved"])
+            if not offset:
+                unavailable_morning()
     result["week"] = dict(end=str(day), summary=_describe(rows), rows=rows)
     return result

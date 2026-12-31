@@ -16,15 +16,18 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
 
 
-def validate(day, change):
-    if (not isinstance(change, dict) or set(change) != {"date", "outing", "version", "assessment"}
+def validate(day, change, *, window=None):
+    allowed = {"date", "outing", "version", "assessment"} | ({"window"} if isinstance(change, dict) and "window" in change else set())
+    if (not isinstance(change, dict) or set(change) != allowed
+            or change.get("window", "night") not in ("night", "morning")
+            or (window is not None and change.get("window", "night") != window)
             or change["date"] != day or change["assessment"] not in (*ASSESSMENTS, None)
             or any(not isinstance(change[k], str) or not DIGEST.fullmatch(change[k])
                    for k in ("outing", "version"))):
         raise CorrectionError(400)
 
 
-def targets(rows, keys, detail, decisions):
+def targets(rows, keys, detail, decisions, *, window="night"):
     """Give a pair in both sections the same identity, independent of photo expiry.
 
     Include the ordered event set, placement, rules and verdict. Suppress old
@@ -32,7 +35,7 @@ def targets(rows, keys, detail, decisions):
     """
     if not all(e.get("id") for e in rows):
         return []
-    proof = fingerprint(["pairs-v1", keys, [
+    proof = fingerprint(["pairs-v1" + ("-" + window if window != "night" else ""), keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]])
     items = []
     shared = {}
@@ -52,13 +55,20 @@ def targets(rows, keys, detail, decisions):
             match["refs"].append(pair["key"])
         else:
             data = {k: v for k, v in pair.items() if k != "key"}
-            items.append(dict(id=fingerprint([proof, "pair", data]), refs=[pair["key"]], original="Pair"))
+            item = dict(id=fingerprint([proof, "pair", data]), refs=[pair["key"]], original="Pair")
+            if window != "night":
+                item["window"] = window
+            items.append(item)
     unique = Counter(item["id"] for item in items)
     return [item for item in items if unique[item["id"]] == 1 and len(item["refs"]) <= 2][:MAX_ITEMS]
 
 
-def validate_file(doc, scope, day, start):
-    if (not isinstance(doc, dict) or set(doc) != {"format", "archive", "date", "start", "report", "entries"}
+def validate_file(doc, scope, day, start, *, window=None):
+    expected = {"format", "archive", "date", "start", "report", "entries"}
+    actual = set(doc) if isinstance(doc, dict) else set()
+    if (not isinstance(doc, dict)
+            or not (actual == expected or (actual == expected | {"window"} and doc.get("window") == "morning"))
+            or (window is not None and doc.get("window", "night") != window)
             or type(doc["format"]) is not int or doc["format"] != 1 or doc["archive"] != scope
             or doc["date"] != day or type(doc["start"]) is not int or doc["start"] != start
             or not isinstance(doc["report"], str) or not DIGEST.fullmatch(doc["report"])
