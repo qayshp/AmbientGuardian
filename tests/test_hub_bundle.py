@@ -73,8 +73,9 @@ class BundleTest(unittest.TestCase):
         hub = pkg.build(rev)
         viewer = pkg.build(rev, viewer=True)
         with ZipFile(io.BytesIO(viewer)) as phone, ZipFile(io.BytesIO(hub)) as core:
-            expected = {"hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/requirements-notices.txt",
-                        pkg.INVENTORY} | {"hub/web/" + filename for filename, _ in STATIC.values()}
+            expected = {"hub/tailnet_viewer.py", "hub/morning_notice.py", "hub/camera_notice.py",
+                        "hub/requirements-notices.txt", pkg.INVENTORY} | {
+                "hub/web/" + filename for filename, _ in STATIC.values()}
             self.assertEqual(set(phone.namelist()), expected)
             inventory = json.loads(phone.read(pkg.INVENTORY))
             self.assertEqual(inventory["component"], "viewer-rehearsal")

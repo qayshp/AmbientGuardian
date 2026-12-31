@@ -19,7 +19,7 @@ python -m experiments.hub_bundle FULL_COMMIT ../viewer-candidate.zip --viewer
 python -m tools.check_viewer_bundle FULL_COMMIT ../hub-candidate.zip ../viewer-candidate.zip
 ```
 
-The [local smoke check](../tools/check_viewer_bundle.py) requires exact local exports. It compares shared files, runs only the viewer payload and checkout test files in a temporary directory and fails on skipped checks. It exercises private routes and simulated reminders with loopback only. It never needs pilot settings or a real subscription. Use matching test sources. Never point this command at an untrusted checkout or downloaded code.
+The [local smoke check](../tools/check_viewer_bundle.py) requires exact local exports. It compares shared files, runs only the viewer payload and checkout test files in a temporary directory and fails on skipped checks. It exercises private routes, simulated morning reminders and camera availability alerts with loopback only. It never needs pilot settings or a real subscription. Use matching test sources. Never point this command at an untrusted checkout or downloaded code.
 
 ## What to expect from Actions
 
