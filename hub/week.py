@@ -212,7 +212,8 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                                  re.findall(r"^Trip \| ([^|\n]+) to ([^|\n]+) \| ([^|\n]+) \| ", copy, re.M))
                     trips = [(a, b) for a, b, _ in decisions]
                     detail, stills = outings.review(night, groups, keys, checks, clock,
-                                                     available=None if offset else available, trips=trips, pairs=pairs)
+                                                     available=None if offset else available, trips=trips, pairs=pairs,
+                                                     decisions=decisions, window=(midnight, end), replay=bool(story))
                     if catalogs is not None:
                         entry = trip_history.catalog(night, keys, detail, decisions, pairs, replay=bool(story))
                         entry.update(date=str(date), digest=hashlib.sha256(copy.encode()).hexdigest())

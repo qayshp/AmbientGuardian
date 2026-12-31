@@ -801,11 +801,63 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     refresh();
   }
 
+  function elapsed(ms) {
+    if (!Number.isFinite(ms)) return "unknown";
+    const seconds = Math.round(ms / 1000);
+    if (seconds < 60) return seconds + (Math.abs(seconds) === 1 ? " second" : " seconds");
+    const minutes = Math.floor(seconds / 60), rest = seconds % 60;
+    return minutes + " min" + (rest ? " " + rest + " sec" : "");
+  }
+
   function motionEvidence(detail, p, data) {
     const span = ([a, b]) => a === b ? a : a + " – " + b;
     detail.append(node("p", "Motion at " + p.motion.map(span).join(" and ") + "."),
       node("p", "Person detected near " + (p.sightings.every(Boolean) ? "both bursts" : "one burst") +
         " at " + p.sightings.filter(Boolean).join(" and ") + "."));
+    if (Array.isArray(p.motionBursts)) {
+      p.motionBursts.forEach((burst, i) => {
+        if (burst && typeof burst === "object" && burst.start && burst.end && Number.isFinite(burst.durationMs)) {
+          detail.append(node("p", "Motion burst " + (i + 1) + " from " + burst.start + " to " + burst.end +
+            " lasted " + elapsed(burst.durationMs) + " (limit " + elapsed(burst.limitMs) + ")."));
+        }
+      });
+    }
+    if (p.pause && p.interval) {
+      detail.append(node("p", "Motion pause: " + p.pause.start + " to " + p.pause.end + " (" +
+        elapsed(p.pause.durationMs) + "). " +
+        (p.interval.start && p.interval.end ?
+          "Inclusive interval between the inner sightings: " + p.interval.start + " to " + p.interval.end +
+          " (" + elapsed(p.interval.durationMs) + ")." :
+          "The inclusive inner-sighting interval is unavailable because a sighting is missing."),
+        "brief-decision"));
+    }
+    if (Array.isArray(p.ends)) {
+      p.ends.forEach((end, i) => {
+        if (!end || !end.time || !Number.isFinite(end.durationMs)) return;
+        detail.append(node("p", (i ? "Second" : "First") + " person-detection group at " + end.time +
+          " ran from " + end.groupStart + " to " + end.groupEnd + " (" + elapsed(end.durationMs) +
+          ", limit " + elapsed(end.limitMs) + ").", end.withinLimit === false ? "brief-decision" : ""));
+      });
+    }
+    if (p.evidence && typeof p.evidence === "object" &&
+        ["before", "within", "after"].every(key => Array.isArray(p.evidence[key])) &&
+        p.evidence.counts && typeof p.evidence.counts === "object") {
+      const names = {origin: bathroom.rooms[0].label, passage: data.room, other: data.other};
+      for (const [key, label] of [["before", "before the inclusive sighting interval"],
+                                   ["within", "within the inclusive sighting interval"],
+                                   ["after", "after the inclusive sighting interval"]]) {
+        const count = p.evidence.counts[key];
+        if (!Number.isSafeInteger(count) || count < 0) continue;
+        if (!count) continue;
+        const sample = p.evidence[key].filter(event => event && names[event.role] && event.kind && event.time)
+          .map(event => names[event.role] + " " + event.kind + " at " + event.time +
+            (event.inPause ? " (inside the motion pause)" : " (outside the motion pause)"));
+        detail.append(node("p", "Other-room evidence " + label + ": " + count +
+          (count === 1 ? " event" : " events") +
+          (sample.length ? ". " + sample.join("; ") + (count > sample.length ? "; " + (count - sample.length) + " more" : "") + "." : "."),
+          key === "within" ? "brief-decision" : ""));
+      }
+    }
     for (const [label, time] of [[data.room, p.inPassage], [bathroom.rooms[0].label, p.atOrigin],
                                [data.other, p.elsewhere]]) {
       if (time) detail.append(node("p", label + " also registered a person at " + time +
@@ -816,8 +868,92 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     if (p.trail) detail.append(note("A lone motion record at " + p.trail + " is outside this pair."));
   }
 
+  function reconciliationEvidence(data) {
+    const rec = data.reconciliation;
+    const totals = rec?.totals;
+    const time = t => typeof t === "string" && t.length > 0;
+    const valid = rec && totals && [rec.candidates, rec.decisions].every(Array.isArray) &&
+      ["candidates", "decisions", "matched", "unmatchedCandidates", "decisionsWithoutCandidate",
+       "ambiguous", "regrouped"].every(key => Number.isSafeInteger(totals[key]) && totals[key] >= 0) &&
+      rec.candidates.every(c => c && time(c.start) && time(c.end) && Array.isArray(c.bursts) &&
+        c.bursts.every(b => b && time(b.start) && time(b.end) && Number.isFinite(b.durationMs)) &&
+        Array.isArray(c.sightings) && c.sightings.length === 2 &&
+        c.sightings.every(t => t === null || time(t)) && Array.isArray(c.reasons) &&
+        c.reasons.every(r => r && typeof r.message === "string") &&
+        (c.combined == null || (c.combined && Array.isArray(c.combined.bursts) && c.combined.bursts.every(time))) &&
+        (c.decision === null || (c.decision && time(c.decision.start) && time(c.decision.end)))) &&
+      rec.decisions.every(d => d && time(d.start) && time(d.end) && Array.isArray(d.reasons) &&
+        d.reasons.every(r => r && typeof r.message === "string"));
+    if (!valid) return;
+    const statusLabels = {Possible: "Possible bathroom trip", Review: "Worth reviewing",
+      Excluded: "Excluded from bathroom estimate", Unresolved: "Unresolved route"};
+    const status = value => statusLabels[value] || value || "Original decision";
+    const span = (a, b) => a === b ? a : a + " – " + b;
+    const block = fold("How movement candidates match the original review",
+      totals.candidates + " candidates · " + totals.decisions + " original decisions · " + totals.matched + " matched",
+      "passage-reconcile");
+    if (!rec.available) {
+      block.append(node("p", "Passage check coverage is unavailable. A movement match cannot be established; this is not a measured zero.", "brief-decision"));
+    } else if (!totals.candidates && !totals.decisions) {
+      block.append(node("p", "No movement-based outing candidate or original decision was recorded. The outing estimate remains unknown, not a measured zero."));
+    } else {
+      block.append(node("p", totals.matched + " of " + totals.candidates + " movement candidates matched an original decision. " +
+        totals.unmatchedCandidates + " candidates and " + totals.decisionsWithoutCandidate +
+        " original decisions have no match. Totals are reconciled once without double counting."));
+    }
+    if (totals.regrouped) block.append(note(totals.regrouped +
+      (totals.regrouped === 1 ? " movement candidate keeps" : " movement candidates keep") +
+      " evidence that the original combined grouping did not pair the same way. No evidence is deleted."));
+    if (rec.replay) block.append(note("Reconstructed from retained events. Original decisions and saved reports stay unchanged."));
+    const decisionName = rec.replay ? "reconstructed lead" : "original decision";
+    for (const candidate of rec.candidates) {
+      const outcome = candidate.decision ?
+        "Matched " + decisionName + " · " + status(candidate.decision.status) :
+        candidate.status === "ambiguous" ? "Ambiguous match" : "No matching " + decisionName;
+      const detail = fold(span(candidate.start, candidate.end), "Movement candidate · " + outcome,
+        "reconcile-candidate");
+      const bursts = candidate.bursts.map((b, i) => "Burst " + (i + 1) + ": " + span(b.start, b.end) +
+        " (" + elapsed(b.durationMs) + ")").join(". ");
+      detail.append(node("p", bursts + "."));
+      if (candidate.pause) {
+        detail.append(node("p", "Motion pause: " + span(candidate.pause.start, candidate.pause.end) +
+          " (" + elapsed(candidate.pause.durationMs) + ")." +
+          (candidate.sightings.every(Boolean) ? " Inclusive interval between inner sightings: " +
+            span(candidate.sightings[0], candidate.sightings[1]) + "." :
+            " Inner-sighting interval unavailable."), "brief-decision"));
+      }
+      if (candidate.combined) {
+        detail.append(note("Original combined group " + candidate.combined.key + ": " +
+          (candidate.combined.paired ? "paired" : "not paired") + ", " +
+          candidate.combined.bursts.length + " burst" + (candidate.combined.bursts.length === 1 ? "" : "s") +
+          " starting at " + candidate.combined.bursts.join(", ") + "."));
+      }
+      for (const reason of candidate.reasons) detail.append(node("p", reason.message, "brief-decision"));
+      if (candidate.decision) detail.append(node("p", (rec.replay ? "Reconstructed lead: " : "Original decision: ") +
+        span(candidate.decision.start, candidate.decision.end) + " · " + status(candidate.decision.status) +
+        ". The original report and assessment stay unchanged."));
+      if (candidate.patternKey) photoButton(detail, candidate.patternKey,
+        data.room + " " + span(candidate.start, candidate.end));
+      block.append(detail);
+    }
+    for (const decision of rec.decisions) {
+      const matched = decision.candidateIndex !== null && decision.candidateIndex !== undefined;
+      const detail = fold(span(decision.start, decision.end),
+        (rec.replay ? "Reconstructed lead · " : "Original decision · ") + status(decision.status) +
+        (matched ? " · matched movement candidate" : " · no movement match"),
+        "reconcile-decision");
+      if (matched) detail.append(node("p", "Matched movement candidate " + (decision.candidateIndex + 1) +
+        ". The original report and assessment stay unchanged."));
+      for (const reason of decision.reasons) detail.append(node("p", reason.message, "brief-decision"));
+      block.append(detail);
+    }
+    if (!rec.replay) block.append(note("Matching uses exact displayed minute pairs only when unique. A shared minute cannot establish an exact pair. " +
+      "Rules: motion bursts up to 5 min, person groups up to 2 min, inner sightings 2–20 min apart. These explanations do not confirm identity or destination."));
+    return block;
+  }
+
   function passageReview(data) {
-    if (!data.items.length && !data.highlights.length) return;
+    if (!data.items.length && !data.highlights.length && !data.reconciliation) return;
     const block = section("Passage & room evidence");
     block.classList.add("passage-evidence");
     if (data.items.length) {
@@ -883,6 +1019,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       photoButton(detail, item.key, label);
       block.append(detail);
     }
+    const reconciliation = reconciliationEvidence(data);
+    if (reconciliation) block.append(reconciliation);
   }
 
   function showOriginal() {
