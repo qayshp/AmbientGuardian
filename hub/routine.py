@@ -64,13 +64,16 @@ def _unknown(reason):
     return dict(time=None, reason=reason)
 
 
-def _estimate(at, reason, clock, checks, first, last):
+def _estimate(at, reason, clock, checks, first, last, context=""):
     losses, sparse = checks
+    detail = f" {context}" if context else ""
     if any(a < last and b > first for a, b in losses):
-        return _unknown("Missing camera readings or a session change overlap the activity pattern.")
+        return _unknown("Missing camera readings or a session change overlap the activity pattern."
+                        + detail)
     count = sum(t < last and t + MINUTE > first for t in sparse)
     if count >= 5:
-        return _unknown("Five or more minutes of sparse scene readings make this change unclear.")
+        return _unknown("Five or more minutes of sparse scene readings make this change unclear."
+                        + detail)
     warning = (" Some camera readings were sparse." if count else
                " Camera coverage may be incomplete.")
     return dict(time=clock(at), reason=reason + warning)
@@ -98,33 +101,99 @@ def _bedtime(groups, start, end, clock, losses):
     return _estimate(last.end, reason, clock, losses, last.start, following)
 
 
-def _morning(groups, end, clock, losses):
+def _support_note(first, support, final, clock):
+    if len(support) == 1:
+        return f"Movement continued from {clock(first.start)} to {clock(final)}."
+    if first.sustained(30, 8):
+        return (f"Movement continued from {clock(first.start)} to {clock(first.end)}, "
+                f"followed by another stretch from {clock(support[1].start)} to {clock(final)}.")
+    return (f"Movement from {clock(first.start)} to {clock(first.end)} was followed by "
+            f"another stretch from {clock(support[1].start)} to {clock(final)}.")
+
+
+def _observations(groups, support, opening, clock, first):
+    """Keep first motion and separate periods visible beside the estimate."""
+    notes = []
+    if first is not None:
+        notes.append(f"The first motion after 7 AM was at {clock(first)}.")
+    separate = [g for g in groups if g.start >= opening and all(g is not s for s in support)]
+    for group in separate[:3]:
+        span = (f"at {clock(group.start)}" if group.start == group.end else
+                f"from {clock(group.start)} to {clock(group.end)}")
+        # Duration does not depend on person corroboration. State that separately.
+        sustained = group.end - group.start >= 30*MINUTE and group.active >= 8
+        note = (f"A {'sustained' if sustained else 'brief'} separate period "
+                f"was recorded {span}.")
+        if not group.person:
+            note += " No nearby person detection corroborated it."
+        notes.append(note)
+    if len(separate) > 3:
+        notes.append(f"{len(separate) - 3} more separate morning periods were recorded.")
+    return notes
+
+
+def _support(first, groups, cutoff):
+    """Find the least directly related evidence that can support one candidate."""
+    extended = first.sustained(30, 8)
+    if extended and first.end >= cutoff:
+        return [first], first.end
+    related = [g for g in groups if g.start > first.end and g.sustained()
+               and g.start - first.end <= REPEAT_LIMIT
+               and g.end - first.start >= 30*MINUTE]
+    qualifying = [g for g in related if g.end >= cutoff]
+    if qualifying:
+        later = min(qualifying, key=lambda g: g.end)
+        return [first, later], later.end
+    if extended:
+        later = max(related, key=lambda g: g.end, default=None)
+        return ([first, later], later.end) if later else ([first], first.end)
+    if related:
+        later = max(related, key=lambda g: g.end)
+        return [first, later], later.end
+    return None
+
+
+def _morning(groups, end, clock, losses, first_motion=None):
+    opening, cutoff = end - 3*HOUR, end + MORNING - 2*HOUR
     prior = None
     candidates = []
     for group in groups:
         if not group.sustained():
             continue
         # Ignore short excursions, but require earlier motion to establish a transition.
-        if group.start >= end - 3*HOUR and prior and group.start-prior.end >= LULL:
+        if group.start >= opening and prior and group.start-prior.end >= LULL:
             candidates.append(group)
         prior = group
-    if candidates and prior.end < end + MORNING - 2*HOUR:
-        return _unknown("The early movement was followed by over two hours without sustained activity.")
+    quiet = None
     for first in reversed(candidates):
-        later = next((g for g in groups if g.start > first.end and g.sustained()), None)
-        if first.sustained(30, 8):
-            final = first.end
-            note = f"Movement continued from {clock(first.start)} to {clock(final)}."
-        elif later and later.start - first.end <= REPEAT_LIMIT and later.end - first.start >= 30*MINUTE:
-            final = later.end
-            note = (f"Movement from {clock(first.start)} to {clock(first.end)} was followed by "
-                    f"another stretch from {clock(later.start)} to {clock(final)}.")
-        else:
+        chosen = _support(first, groups, cutoff)
+        if not chosen:
+            continue
+        support, final = chosen
+        note = _support_note(first, support, final, clock)
+        observations = _observations(groups, support, opening, clock, first_motion)
+        # Assess quiet against this candidate's own or genuinely related activity.
+        if final < cutoff:
+            if quiet is None:
+                quiet = (first, support, final)
             continue
         reason = (note + " The cameras also detected a person nearby. "
                   "There was at least an hour without sustained movement beforehand.")
-        return _estimate(first.start, reason, clock, losses, first.start-LULL, final)
-    return _unknown("No clear shift from a quieter stretch to extended or repeated movement by 8:45 AM.")
+        if observations:
+            reason += " " + " ".join(observations)
+        # Keep the first motion visible if coverage blocks this estimate.
+        return _estimate(first.start, reason, clock, losses, first.start-LULL, final,
+                         " ".join(observations))
+    if quiet:
+        first, support, final = quiet
+        reason = [_support_note(first, support, final, clock),
+                  "That early movement ended more than two hours before 8:45 AM, "
+                  "so it is too early to establish the morning start.",
+                  *_observations(groups, support, opening, clock, first_motion)]
+        return _unknown(" ".join(reason))
+    reason = ["No clear shift from a quieter stretch to extended or repeated movement by 8:45 AM.",
+              *_observations(groups, [], opening, clock, first_motion)]
+    return _unknown(" ".join(reason))
 
 
 def _arrival(rows, approach, end, clock, checks):
@@ -132,14 +201,19 @@ def _arrival(rows, approach, end, clock, checks):
     if not approach:
         return _unknown("The three-room layout was not verified for this night.")
     since, (bedroom, passage, other) = approach
-    # Use the same 04:00 boundary as morning activity. Never infer a route
-    # backwards from a bedroom sighting or from a still person's repeated hits.
+    # Accept new approaches only before the same 04:00 boundary as morning
+    # activity. An approach already underway is still validated through the
+    # full three-minute follow-up, including evidence after 04:00. Never infer
+    # a route backwards from a bedroom sighting or repeated person hits.
+    cutoff = end - 3*HOUR
+    follow = cutoff + ENTRY + MARGIN
     people, motion, labels = defaultdict(list), defaultdict(list), {}
     for row in rows:
         at, key = millis(row["at"]), row["room_id"]
-        if not since <= at < end - 3*HOUR or key not in (bedroom, passage, other):
+        if not since <= at <= follow or key not in (bedroom, passage, other):
             continue
-        labels[key] = row.get("room_label")
+        if at < cutoff:
+            labels[key] = row.get("room_label")
         if row["type"] == PERSON:
             people[key].append(at)
         elif row["type"] in MOTION:
@@ -153,16 +227,17 @@ def _arrival(rows, approach, end, clock, checks):
     # Choose the closest ordered approach to the start of a new bedroom burst.
     departures = [at for at in people[other] if nearby(motion[other], at)]
     crossings = [at for at in people[passage] if nearby(motion[passage], at)]
+    bedroom_hits = [at for at in people[bedroom] if at < cutoff]
     candidates = []
-    for i, at in enumerate(people[bedroom]):
-        if i and at - people[bedroom][i-1] <= ENTRY:
+    for i, at in enumerate(bedroom_hits):
+        if i and at - bedroom_hits[i-1] <= ENTRY:
             continue
         j = bisect_right(crossings, at - STEP) - 1
         if j < 0 or at - crossings[j] > ENTRY:
             continue
         through = crossings[j]
         k = bisect_right(departures, through - STEP) - 1
-        if k < 0 or at - departures[k] > APPROACH or (i and people[bedroom][i-1] >= departures[k]):
+        if k < 0 or at - departures[k] > APPROACH or (i and bedroom_hits[i-1] >= departures[k]):
             continue
         candidates.append((departures[k], through, at))
     if not candidates:
@@ -186,7 +261,8 @@ def _arrival(rows, approach, end, clock, checks):
     if bisect_right(people[passage], at + ENTRY) > bisect_left(people[passage], at):
         note += " Passage sightings overlapped or continued after the bedroom sighting."
     note += " The cameras cannot confirm who moved or whether they stayed."
-    return _estimate(at, note, clock, checks, departure, at + 1)
+    # Cover the whole follow-up interval, not just the entry instant.
+    return _estimate(at, note, clock, checks, departure, at + ENTRY)
 
 
 def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None, approach=None, checks=None):
@@ -196,7 +272,9 @@ def estimate(rows, start, end, now, copy=None, *, evening=True, zone=None, appro
     checks = _losses(checks if checks is not None else saved_checks(copy, start, end, zone))
     bed = (_bedtime(groups, start, end, clock, checks) if evening else
            _unknown("Earlier evening records are outside the available history."))
-    morning = (_morning(groups, end, clock, checks) if now >= end + MORNING else
+    first_motion = next((t for row in rows if row["type"] in MOTION
+                         and end <= (t := millis(row["at"])) < end + MORNING), None)
+    morning = (_morning(groups, end, clock, checks, first_motion) if now >= end + MORNING else
                _unknown("Morning activity is still being collected through 8:45 AM."))
     arrival = _arrival(rows, approach, end, clock, checks)
     return dict(bedtime=bed, arrival=arrival, start=morning)

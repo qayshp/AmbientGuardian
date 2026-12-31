@@ -116,16 +116,57 @@ async function checkRoutine(page, date, week) {
   const example = {
     bedtime: {time: "10:42 PM -0700", reason: "Motion subsided near <Study>."},
     arrival: {time: "12:18 AM -0700", reason: "Activity moved through the passage to <Study>."},
-    start: {time: "6:33 AM -0800", reason: "Repeated movement continued into the morning."}
+    start: {time: "6:33 AM -0800", reason: "Movement continued from 6:33 AM to 7:05 AM. " +
+      "A brief separate period was recorded from 4:50 AM to 4:58 AM. " +
+      "The first motion after 7 AM was at 7:05 AM."}
   };
-  const checks = await page.evaluate(({date, week, example}) => {
+  const unknown = {time: null, reason: "Movement continued from 5:00 AM to 5:30 AM. " +
+    "That early movement ended more than two hours before 8:45 AM, so it is too early to establish " +
+    "the morning start. The first motion after 7 AM was at 8:00 AM. " +
+    "A brief separate period was recorded from 8:00 AM to 8:08 AM."};
+  const covered = {time: null, reason: "Missing camera readings or a session change overlap the " +
+    "activity pattern. The first motion after 7 AM was at 7:00 AM."};
+  const longMotion = {time: null, reason: "No clear shift from a quieter stretch to extended or " +
+    "repeated movement by 8:45 AM. A sustained separate period was recorded from 4:45 AM to 7:45 AM. " +
+    "No nearby person detection corroborated it. The first motion after 7 AM was at 7:00 AM."};
+  const checks = await page.evaluate(({date, week, example, unknown, covered, longMotion}) => {
     const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
     const [first, previous] = week.rows;
-    const draw = routine => morningBriefing({...report, week: {...week, rows: [
-      {...first, routine},
+    const render = (routine, morning = "7:05 AM") => morningBriefing({...report, week: {...week, rows: [
+      {...first, morning, routine},
       {...previous, routine: {bedtime: {time: null, reason: "Evening unavailable."}, start: example.start}},
       ...week.rows.slice(2)
     ]}});
+    const draw = routine => render(routine);
+    const valid = document.createElement("div");
+    valid.replaceChildren(render(example));
+    const cardBox = valid.querySelector(".brief-routine");
+    const shown = [...valid.querySelectorAll(".week-night")][0];
+    const separate = shown.querySelector(".week-morning")?.textContent.includes("7:05 AM") &&
+      cardBox.querySelector(".routine-start")?.textContent.includes("6:33 AM") &&
+      !cardBox.querySelector(".routine-start")?.textContent.includes("7:05 AM") &&
+      cardBox.textContent.includes("confirm sleep or waking") &&
+      !/you woke|wake time/i.test(cardBox.textContent);
+    const unknownDrawn = document.createElement("div");
+    unknownDrawn.replaceChildren(render({...example, start: unknown}, "8:00 AM"));
+    const unknownCard = unknownDrawn.querySelector(".brief-routine");
+    const unknownShown = [...unknownDrawn.querySelectorAll(".week-night")][0];
+    const uncertain = unknownCard.querySelector(".routine-start")?.textContent.includes("Unknown") &&
+      unknownCard.querySelector(".routine-start-reason")?.textContent.includes(unknown.reason) &&
+      unknownShown.querySelector(".week-morning")?.textContent.includes("8:00 AM") &&
+      unknownShown.querySelector(".week-start")?.textContent === "—" &&
+      unknownShown.querySelector(".week-start-reason")?.textContent.includes(unknown.reason);
+    const paired = value => {
+      const box = document.createElement("div");
+      box.replaceChildren(render({...example, start: value}, "7:00 AM"));
+      const weekRow = [...box.querySelectorAll(".week-night")][0];
+      const cardReason = box.querySelector(".routine-start-reason")?.textContent || "";
+      const weekReason = weekRow.querySelector(".week-start-reason")?.textContent || "";
+      return cardReason.includes(value.reason) && weekReason.includes(value.reason) &&
+        weekRow.querySelector(".week-morning")?.textContent.includes("7:00 AM");
+    };
+    const coverageVisible = paired(covered);
+    const longVisible = paired(longMotion) && !longMotion.reason.includes("brief");
     const invalid = [undefined, null, {}, {...example, start: {time: "25:00", reason: "unusable"}},
       {...example, bedtime: {time: "9:22 PM", reason: 0}}];
     const omitted = invalid.every(value => {
@@ -144,9 +185,9 @@ async function checkRoutine(page, date, week) {
       old.querySelector(".routine-start")?.textContent === example.start.time &&
       old.querySelectorAll(".brief-routine input[type=time]").length === 2 &&
       !old.querySelector(".routine-arrival, .week-arrival, input[name=arrival]");
-    document.querySelector("#morning-briefing").replaceChildren(draw(example));
-    return omitted && compatible;
-  }, {date, week, example});
+    document.querySelector("#morning-briefing").replaceChildren(render(example));
+    return omitted && compatible && separate && uncertain && coverageVisible && longVisible;
+  }, {date, week, example, unknown, covered, longMotion});
   assert(checks);
   const selected = page.locator(".week-night.current");
   await card.locator(".routine-evidence summary").click();
@@ -157,6 +198,8 @@ async function checkRoutine(page, date, week) {
     assert((await card.locator(".routine-" + key + "-reason").innerText()).includes(reason));
     assert((await selected.locator(".week-" + key + "-reason").innerText()).includes(reason));
   }
+  assert.match(await selected.locator(".week-morning").innerText(), /7:05 AM/);
+  assert.match(await card.locator(".routine-start").innerText(), /6:33 AM/);
   assert.equal(await card.locator("study").count(), 0);
   // The overview's dark current-location style used to leave white text
   // in the selected night's pale panel. Check the actual expanded colors.
