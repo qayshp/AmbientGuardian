@@ -339,10 +339,14 @@ class WeekTests(unittest.TestCase):
         # Independently regenerate the old keys against the original review.
         clock = _clock(a, b, timezone.utc)
         groups = outings.periods(rows, "b", midnight, b, checks)
-        original, _ = outings.review(rows, groups, tuple(rooms), checks, clock)
-        self.assertEqual(original["items"], current["passageActivity"]["items"])
         decisions = [(t["start"], t["end"], t["status"]) for t in snapshot["story"]["trips"]]
-        self.assertEqual(outing_reviews.targets(rows, tuple(rooms), original, decisions), current["outingTargets"])
+        original, _ = outings.review(rows, groups, tuple(rooms), checks, clock,
+                                     trips=[(a, b) for a, b, _ in decisions])
+        self.assertEqual(original["items"], current["passageActivity"]["items"])
+        old_targets = outing_reviews.targets(rows, tuple(rooms), original, decisions)
+        self.assertEqual(old_targets, [item for item in current["outingTargets"]
+                                       if not item["refs"][0].startswith("motion")])
+        self.assertTrue(all(p["reviewRef"] for p in (noisy, long, partial)))
         self.assertEqual(render(snapshot, a, b, timezone.utc), saved)
         self.copies.clear()
         missing = read()

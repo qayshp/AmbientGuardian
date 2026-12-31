@@ -4,13 +4,15 @@ This layer never estimates a destination. Only the route review has access to
 the original per-check positives and can award a possible bathroom trip.
 """
 from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 
 from .history import millis
 from .retention import PHOTO_MS
 from .night_checks import INTERRUPTIONS
-from .passage import BRIEF, BRIGHT, DIM, EDGE_MOTION, MINUTE, MOTION, PERSON, Notice, _groups
+from .passage import (BRIEF, BRIGHT, DIM, EDGE_MOTION, JOIN, MAX_GAP, MIN_GAP, MINUTE,
+                      MOTION, PERSON, Notice, _groups)
 
 SEPARATE = 12 * MINUTE
 BURST = 2 * MINUTE
@@ -197,7 +199,7 @@ def outing_evidence(rows, pairs, keys, clock):
     groups = _groups(Notice(t, hall, PERSON, e["source_id"], None) for t, e in zip(times, rows)
                      if e["room_id"] == hall and e["type"] == PERSON)
     prolonged = {e.when for group in groups if group[-1].when - group[0].when > BRIEF for e in group}
-    for key, pair in pairs:
+    for index, (key, pair) in enumerate(pairs):
         left, right = pair.bursts
         before, after = pair.sightings
         a, b = left[-1][0], right[0][0]
@@ -216,6 +218,7 @@ def outing_evidence(rows, pairs, keys, clock):
             # Prefer a representative interior sighting to one at the edge.
             if room not in pause or abs(2*t-a-b) < abs(2*pause[room][0]-a-b):
                 pause[room] = (t, e)
+        extra[f"motion{index}"] = list(pause.values())
         extra.setdefault(key, []).extend(pause.values())
         stamps = {room: clock(t) for room, (t, _) in pause.items()}
         votes = [before[-1][0] if before else None, after[0][0] if after else None]
@@ -291,7 +294,65 @@ def _highlights(rows, other, clock, galleries):
     return highlights
 
 
-def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs=None):
+def distinct_events(rows):
+    ids = [e.get("id") for e in rows]
+    return all(isinstance(key, str) and key for key in ids) and len(set(ids)) == len(ids)
+
+
+def inner_key(sides):
+    """Two ordered inner sightings. Partial patterns have no cross-review identity."""
+    left, right = sides
+    if not left or not right:
+        return None
+    if ((len(left) > 1 and left[-2][0] == left[-1][0]) or
+            (len(right) > 1 and right[0][0] == right[1][0])):
+        return None  # Arrival order cannot resolve simultaneous boundary events.
+    (a, first), (b, last) = left[-1], right[0]
+    if (not first.get("id") or not last.get("id") or first["id"] == last["id"]
+            or a >= b or first.get("source_id") != last.get("source_id")):
+        return None
+    return ((first["id"], a), (last["id"], b))
+
+
+def _stamp(clock, t):
+    time, suffix = clock(t).split(" ", 1)
+    return f"{time}:{t//1000%60:02} {suffix}"
+
+
+def _trip_edges(timed, hall, clock, trips, precise):
+    """Resolve saved labels against adjacent person groups, never motion groups.
+
+    Both report writers used the last person in one short group and the first
+    in the next. Recover only these endpoints, never rerun the saved verdict.
+    """
+    if not trips:
+        return
+    groups = []
+    for t, e in timed:
+        if e["room_id"] != hall or e["type"] != PERSON:
+            continue
+        if not groups or t - groups[-1][-1][0] > JOIN:
+            groups.append([])
+        groups[-1].append((t, e))
+    candidates = defaultdict(list)
+    label = (lambda t: _stamp(clock, t)) if precise else clock
+    for left, right in pairwise(groups):
+        a, b = left[-1][0], right[0][0]
+        if (max(a - left[0][0], right[-1][0] - b) > BRIEF or not MIN_GAP <= b - a <= MAX_GAP
+                or len({e["source_id"] for _, e in left + right}) != 1):
+            continue
+        candidates[label(a), label(b)].append((left, right))
+    counts = Counter(trips)
+    for i, bounds in enumerate(trips):
+        options = candidates.get(bounds, ())
+        if counts[bounds] == len(options) == 1:
+            left, right = options[0]
+            key = inner_key((left, right))
+            if key:
+                yield f"trip{i}", key, left[-1], right[0]
+
+
+def review(rows, groups, keys, checks, clock, *, available=None, trips=(), precise=False, pairs=None):
     """Selected morning only. Return observations and separately gated photo references.
 
     A replay has no way to reconstruct repeated positives from the live check
@@ -302,7 +363,7 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
     timed = [(millis(e["at"]), e) for e in rows]
     times = [t for t, _ in timed]
     patterns, extra = outing_evidence(rows, pairs or (), keys, clock)
-    items, galleries = [], {}
+    items, galleries, exact = [], {}, {}
     for i, group in enumerate(groups):
         key = f"passage{i}"
         core = group.pair or group.bursts
@@ -311,6 +372,9 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
         across = [(t, e) for t, e in hits if e["room_id"] == other and e["type"] == PERSON]
         movements = [(t, e) for t, e in hits if e["room_id"] == other and e["type"] in MOTION]
         edges = group.sightings(require_motion=False)
+        if group.pair:
+            exact[key] = inner_key([[(t, e) for t, e in side if e["type"] == PERSON]
+                                    for side in group.pair])
         overlap = [x for x in across if edges and edges[0] <= x[0] <= edges[1]]
         near = []
         if group.pair and not across:
@@ -323,9 +387,10 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
         photos.extend(_examples(overlap or across or near or movements, 3))
         # Keep a bounded example for a conflicting room or an interior
         # sighting. Normal photo grants and expiry still apply below.
-        for t, event in _examples(extra.get(key, [])):
-            if all(photo is not event for _, photo in photos):
-                photos.append((t, event))
+        if not group.pair:
+            for t, event in _examples(extra.get(key, [])):
+                if all(photo is not event for _, photo in photos):
+                    photos.append((t, event))
         galleries[key] = sorted(photos, key=lambda x: x[0])
         limited = any(g["start"] <= last and g["end"] > first for g in checks["gaps"])
         items.append(dict(key=key, start=clock(first), end=clock(last), paired=bool(group.pair),
@@ -342,34 +407,35 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), pairs
                   account=account(groups, labels[hall], clock))
     if pairs is not None:
         detail["patterns"] = patterns
+    detail["_exact"] = exact
+    if not distinct_events(rows):
+        exact.clear()
+        return detail, {}
+    for ref, signature, first, last in _trip_edges(timed, hall, clock, trips, precise):
+        exact[ref] = signature
+        if not available:
+            continue
+        window = timed[bisect_left(times, first[0]):bisect_right(times, last[0])]
+        other_hits = [(t, e) for t, e in window if e["room_id"] == other and e["type"] in (PERSON, *MOTION)]
+        other_people = [x for x in other_hits if x[1]["type"] == PERSON]
+        galleries[ref] = [first, *_examples(other_people or other_hits), last]
     if not available:
         return detail, {}
-    # The saved decision uses the two closest sightings, sometimes before
-    # midnight or inside a longer passage period. Match those clock minutes
-    # (including explicit clock-change offsets), not an arbitrary nearby pair.
-    minutes = {clock(t): t//MINUTE*MINUTE for t, e in timed
-               if e["room_id"] == hall and e["type"] == PERSON}
-    for i, (start, end) in enumerate(trips):
-        if start not in minutes or end not in minutes:
-            continue
-        lo, hi = minutes[start], minutes[end]
-        if not 0 < hi-lo <= 21*MINUTE:
-            continue
-        window = timed[bisect_left(times, lo):bisect_left(times, hi+MINUTE)]
-        a = [x for x in window if x[0] < lo+MINUTE and x[1]["room_id"] == hall and x[1]["type"] == PERSON]
-        b = [x for x in window if x[0] >= hi and x[1]["room_id"] == hall and x[1]["type"] == PERSON]
-        other_hits = [x for x in window if a[-1][0] <= x[0] <= b[0][0] and x[1]["room_id"] == other
-                      and x[1]["type"] in (PERSON, *MOTION)]
-        other_people = [x for x in other_hits if x[1]["type"] == PERSON]
-        galleries[f"trip{i}"] = [a[-1], *_examples(other_people or other_hits), b[0]]
+    # A passage gallery may contain several patterns. Give each motion row
+    # only its own supporting sightings and representative pause evidence.
+    for i, (_, pair) in enumerate(pairs or ()):
+        ref = f"motion{i}"
+        photos = list(extra[ref])
+        for people, burst in zip(pair.sightings, pair.bursts):
+            photos.extend(_examples(people or burst, 2))
+        galleries[ref] = sorted(photos, key=lambda x: x[0])
     # Checking availability must not open JPEGs or add them to reports.
     allowed = available({event["id"] for gallery in galleries.values() for _, event in gallery})
     stills = {}
     for key, gallery in galleries.items():
         for t, event in gallery:
             if event["id"] in allowed:
-                time, suffix = clock(t).split(" ", 1)
-                stamp = f"{time}:{t//1000%60:02} {suffix}"
+                stamp = _stamp(clock, t)
                 stills.setdefault(key, []).append(dict(id=event["id"], time=stamp, expiresAt=t + PHOTO_MS,
                     room=labels[event["room_id"]], type=event["type"],
                     otherPerson=event["room_id"] == other and event["type"] == PERSON))

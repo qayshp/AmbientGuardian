@@ -128,7 +128,7 @@ class Plan:
                     expiresAt=min(p["expiresAt"] for p in self.photos))
 
 
-def plans(pairs, original, label, clock, available):
+def plans(pairs, original, label, clock, available, *, slots):
     """Bind a bounded request to one report and the exact retained example set.
 
     Recomputed on each request. Only the validated room and source from the
@@ -136,6 +136,8 @@ def plans(pairs, original, label, clock, available):
     """
     selected = []
     for index, (key, pair) in enumerate(pairs[:MAX_PAIRS]):
+        if index not in slots:
+            continue
         bursts = [_select(b, n) for b, n in zip(pair.bursts, pair.sightings, strict=True)]
         selected.append((index, key, bursts))
     keys = {e["id"] for _, _, bursts in selected for burst in bursts for _, e in burst}
@@ -155,7 +157,9 @@ def plans(pairs, original, label, clock, available):
             frames.append(side)
         if len(frames) != 2 or min(map(len, frames)) < 2:
             continue
-        raw = json.dumps([digest, index, key, frames], sort_keys=True, separators=(",", ":"))
+        # A sighting without a retained photo may have changed the reviewed
+        # pair. A pending check must still belong to this exact history slot.
+        raw = json.dumps([digest, index, key, slots[index], frames], sort_keys=True, separators=(",", ":"))
         token = sha256(raw.encode()).hexdigest()[:32]
         yield Plan(token, index, tuple(frames[0]+frames[1]), len(frames[0]))
 

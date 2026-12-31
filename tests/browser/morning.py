@@ -1,4 +1,5 @@
 """Optional paired browser smoke test. All data and keys are disposable."""
+import argparse
 from datetime import date, timedelta
 import hashlib
 import os
@@ -15,11 +16,76 @@ from hub import nightly_numbers
 from hub.dashboard import Dashboard, DashboardServer
 from hub.history import iso
 from hub.morning import window
-from hub.passage import Route
+from hub.night_checks import Point, camera_checks, review_checks
+from hub.passage import Route, analyze, describe
 from hub.retention import change_policy
+from hub.story import build
 
 
-def check():
+def seed_pair_reviews(dashboard):
+    """Two reports where sharing a group or a clock label cannot justify a join."""
+    modern = date.today() - timedelta(days=1)
+    while any(window(d)[1] - window(d)[0] != 9 * 3_600_000 for d in (modern, modern - timedelta(days=1))):
+        modern -= timedelta(days=1)
+    legacy = modern - timedelta(days=1)
+    photo = (Path(__file__).resolve().parents[1] / "fixtures" / "camera.jpg").read_bytes()
+    for day in (legacy, modern):
+        start, end = window(day)
+        at = start + 190 * 60_000  # 01:10:00
+        records = [(-30, "B", "view_brighter"), (0, "B", "motion_in_view"),
+                   (240, "B", "motion_in_view"), (241, "B", "person_detected"), (270, "B", "view_darker")]
+        if day == modern:
+            # The saved 01:11–01:14 decision begins AFTER the other-room event.
+            # The movement pattern begins before it and uses the first person event.
+            records += [(5, "B", "person_detected"), (30, "C", "person_detected"),
+                        (65, "B", "person_detected")]
+        else:
+            # Motion anchors keep both group summaries unchanged when the first
+            # sighting moves ten seconds within the same displayed minute.
+            records += [(15, "B", "person_detected"), (25, "B", "motion_in_view"),
+                        (250, "B", "motion_in_view")]
+        for i, (offset, room, kind) in enumerate(sorted(records)):
+            assert dashboard.state._timeline.archive.import_event(dict(
+                at=iso(at + offset * 1000), id=f"{day.toordinal()*100+i:024x}", type=kind,
+                source_id=str("ABC".index(room)), room="Room " + room, label="Test", direction=None), photo)
+
+        def snapshot(a, b):
+            report = dashboard.overnight(a, b)
+            points = [Point(t, person=True, scene=True) for t in range(a, b, 2000)]
+            series = {"Room " + key: points for key in "ABC"}
+            route = dashboard.morning_route, dashboard.rooms, dashboard.room_aliases
+            if day == legacy:
+                first = next(e for e in report["events"] if e["type"] == "person_detected")
+                first["at"] = iso(at + 5000)
+                review = analyze(report, a, b, *route)
+                report["passage_review"] = describe(review, a, b, sampled=True)
+                report["bathroom_review"] = review_checks(report, review, *route, series, a, b)
+            else:
+                keys, checks = camera_checks(*route, series, a, b)
+                report["bathroom_review"] = checks
+                report["story"] = build(report, a, b, keys, checks, series)
+            return report
+
+        assert dashboard.reports.check(snapshot, end + 60_000) == "ready"
+        expected = b"Possible | 1" if day == legacy else b"Trip | 1:11 AM to 1:14 AM | Possible"
+        assert expected in dashboard.reports.download(str(day))
+    return str(legacy), str(modern)
+
+
+def exercise(dashboard, *args):
+    token = secrets.token_urlsafe(32)
+    with DashboardServer(0, dashboard, token) as server:
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), str(server.server_port), *args],
+                           input=token, text=True, timeout=75, check=True)
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def check(*, pairs=False):
     with tempfile.TemporaryDirectory() as base:
         root = Path(base)
         sources = [(str(i), "http://127.0.0.1:1/v1/frame", "unused") for i in range(3)]
@@ -31,6 +97,13 @@ def check():
 
         dashboard = reopen()
         try:
+            dashboard.set_settings(dict(
+                sources=[dict(id=str(i), room="Room " + letter, label="Test " + letter,
+                              enabled=True, event_images=letter != "A") for i, letter in enumerate("ABC")],
+                rooms={"Room A": "Study", "Room B": "Main passage", "Room C": "Front room"}))
+            if pairs:
+                exercise(dashboard, "--pairs", *seed_pair_reviews(dashboard))
+                return
             yesterday = date.today() - timedelta(days=1)
             start, end = window(yesterday)
             if end - start < 9 * 3_600_000:
@@ -45,10 +118,6 @@ def check():
             # A separate night with two passage pairs and a single sighting.
             example = yesterday - timedelta(days=1)
             first, last = window(example)
-            dashboard.set_settings(dict(
-                sources=[dict(id=str(i), room="Room " + letter, label="Test " + letter,
-                              enabled=True, event_images=letter != "A") for i, letter in enumerate("ABC")],
-                rooms={"Room A": "Study", "Room B": "Main passage", "Room C": "Front room"}))
             sample = [(15, "A", "person_detected"), (1200, "B", "view_brighter"),
                       (1210, "B", "person_detected"), (1230, "B", "person_detected"),
                       (1340, "C", "person_detected"), (1510, "B", "motion_in_view"),
@@ -196,20 +265,16 @@ def check():
                                     time_basis="fixture-production", age_upper_ms=90, freshness="fresh",
                                     health="unusable_frame", error="low_contrast", scene_supported=True),
                                     poll_round=cycle)
-            token = secrets.token_urlsafe(32)
-            with DashboardServer(0, dashboard, token) as server:
-                worker = threading.Thread(target=server.serve_forever, daemon=True)
-                worker.start()
-                try:
-                    subprocess.run(["node", str(Path(__file__).with_suffix(".cjs")), str(server.server_port),
-                                    str(yesterday), str(example), digest, str(example - timedelta(days=1)), str(narrative)],
-                                   input=token, text=True, timeout=75, check=True)
-                finally:
-                    server.shutdown()
-                    worker.join()
+            exercise(dashboard, str(yesterday), str(example), digest, str(measured), str(narrative))
         finally:
             dashboard.state.close()
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pairs", action="store_true", help="Run only the two exact-pair review scenarios")
+    args = parser.parse_args()
+    if not args.pairs:
+        check()
+    if args.pairs or not os.environ.get("AG_NUMBERS"):
+        check(pairs=True)

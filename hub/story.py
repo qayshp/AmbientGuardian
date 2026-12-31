@@ -222,7 +222,7 @@ def lines(story):
     return out + ["End of review"]
 
 
-def replay(report, start, end, keys, current, original, copy):
+def replay(report, start, end, keys, current, original, copy, *, zone=None):
     """Reconstruct an older measured night only while its detailed tables match.
 
     The original was saved without the point buffer. Preserve its warnings and
@@ -245,7 +245,7 @@ def replay(report, start, end, keys, current, original, copy):
         rooms.append(dict(label=room["label"], person=int(match[1]), total=int(match[2]), scene=int(match[3])))
     if len(rooms) != 3:
         return None
-    result = build(report, start, end, keys, dict(rooms=rooms, gaps=[]), {}, replay=True)
+    result = build(report, start, end, keys, dict(rooms=rooms, gaps=[]), {}, replay=True, zone=zone)
     if all(room["person"] * 2 >= room["total"] for room in rooms):
         result["coverage"] = "Detailed camera checks cannot be reconstructed. Some activity may be missing."
     return result
