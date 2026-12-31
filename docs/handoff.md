@@ -8,6 +8,8 @@ GuardianClock is an orientation clock with optional local monitoring. The comput
 2. [Pick one task](#pick-up-the-next-task), then follow its [rehearsal](../experiments/README.md) and [setup](../CONTRIBUTING.md#host-baseline). A clean development machine needs no pilot files.
 3. Before touching private data or hardware, read [the boundaries](#rules-that-protect-the-pilot). Leave [evidence and a next step](#where-to-record-changes).
 
+For an independent morning briefing change, [start with one reproducible case](briefing-work.md#choose-one-issue). The guide separates parallel work from operator-only review and links each issue to its tests.
+
 ## Establish the current state
 
 Start from `main`. Without a checkout use `git clone https://github.com/qayshp/AmbientGuardian.git` and enter `AmbientGuardian`. In an existing checkout check `git status --short --branch`, `git worktree list` and `git log -1 --format="%h %cs %s"`. Verify the owner and repository in the remote URL privately. Substitute the intended upstream name in a fork.

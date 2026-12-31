@@ -90,7 +90,25 @@ input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: var(--teal
 .event-time { font-variant-numeric: tabular-nums; color: #40554d; }
 #activity-empty { margin-top: .8rem; color: #495f57; }
 #timeline-message { align-self: center; color: #495f57; }
-#event-preview { margin: 1rem 0; border: 1px solid var(--line); border-radius: .5rem; background: white; padding: 1rem; }
+.period-filter { grid-column: 1 / -1; }
+#period-help { max-width: 48rem; margin: -.5rem 0 1rem; }
+.activity-period { background: white; border: 1px solid var(--line); border-radius: .7rem; margin: .65rem 0; overflow-wrap: anywhere; }
+.activity-period[open] { border-color: var(--teal); }
+.activity-period summary { padding: .9rem 1rem; color: var(--teal); cursor: pointer; }
+.activity-period summary strong { font-variant-numeric: tabular-nums; }
+.activity-period summary span { display: block; margin: .15rem 0 0 1.1rem; font-size: .9rem; color: #42564e; }
+.activity-period summary .period-partial { color: #785400; }
+.activity-period[open] summary { background: #e6f2ed; border-radius: .7rem .7rem 0 0; }
+#events .activity-period ol { margin: 0 .7rem; }
+.period-photos { margin: .75rem; }
+#event-preview { grid-column: 1 / -1; min-width: 0; margin: .6rem 0 0; border: 1px solid var(--teal); border-radius: .6rem; background: #f2f8f5; padding: .75rem; overflow-anchor: none; }
+.activity-period > #event-preview { margin: 0 .65rem .6rem; }
+.preview-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .55rem; }
+.preview-actions button { padding-inline: .6rem; }
+.preview-actions button:disabled { color: #627770; border-color: #bacbc5; background: transparent; cursor: default; }
+#close-preview { margin-left: auto; }
+#preview-message:not(:empty) { padding-block: .75rem; }
+#events button[aria-expanded="true"] { background: var(--teal); color: white; }
 #preview-image { display: block; width: auto; max-width: 100%; max-height: 55vh; object-fit: contain; margin: .75rem auto 0; }
 #preview-caption { font-weight: 650; overflow-wrap: anywhere; }
 #notice, #pair-message { color: #744407; margin-top: 1rem; }
@@ -556,4 +574,9 @@ details .brief-counts dd { margin: 0; font-size: 1rem; }
   #timeline-day { grid-column: 1 / -1; }
   #events li { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .7rem; }
   #events .event-time { grid-column: 1 / -1; font-size: .9rem; }
+  #events li { padding-left: .75rem; }
+  #events li > button { padding-inline: .6rem; }
+  #event-preview { padding: .55rem; }
+  #preview-caption { font-size: .9rem; }
+  .preview-actions button { padding-inline: .35rem; font-size: .9rem; flex: 1 0 auto; }
 }

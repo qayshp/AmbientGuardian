@@ -2,6 +2,12 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 31, 2026 · Timeline review
+
+The [timeline rehearsal](../tests/browser/timeline.py) for [inline stills #141](https://github.com/qayshp/AmbientGuardian/issues/141) and [activity periods #142](https://github.com/qayshp/AmbientGuardian/issues/142) passed on Windows ARM64 with Playwright 1.66.1 in Chrome and WebKit. [Run it from a disposable environment](../CONTRIBUTING.md#browser-checks). Touch interactions at 320×568, 375×667, 390×844 and 430×932 and clicks at 1280×800 covered in-place opening, both photo directions, closing at the original row, changing filters and loading more history. The same touch-capable context was resized. This does not verify a physical phone.
+
+The simulated viewer used a real disposable dashboard, invented events and six copies of the public [Chelsea fixture](../tests/fixtures/README.md). All 203 original events and the six images were unchanged on reopen. Coverage included stale and failed requests, withdrawal of access, expiry, equal timestamps, grouping across pages and local midnight. The gateway, date policy and detection response were simulated. Chrome also exercised local settings and room changes. The morning browser rehearsal passed in Chrome. The full Python run with optional dependencies passed 495 of 497 checks, with the Windows symlink privilege case and the historical route integration skipped.
+
 ## December 29, 2026 · Recovered host rehearsals
 
 Two early checks were tied to an operator workspace. The portable versions on `8332323` plus this change use fresh, disposable inputs. No production setting or process changed.

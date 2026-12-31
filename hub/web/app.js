@@ -52,7 +52,7 @@ function clearPage() {
   ++archiveEpoch;
   page = null; pageError = null; loadingPage = false; extended = false; pageAnchor = null;
   renderedRows = []; renderedPage = null; renderedPolicy = ""; nextExpiry = Infinity;
-  el("events").replaceChildren(); closePreview();
+  closePreview(); el("events").replaceChildren();
 }
 
 function clock() { return {mono: performance.now(), wall: Date.now()}; }
@@ -121,6 +121,8 @@ function reset() {
   text("history-issue", ""); el("history-issue").hidden = true; text("timeline-range", "");
   el("timeline-room").replaceChildren(new Option("All rooms", "")); el("timeline-type").value = "";
   el("individual-sightings").checked = false;
+  el("period-gap").value = "";
+  syncPeriodControls();
   el("timeline-date").value = "";
   el("night-form").reset();
   el("morning").hidden = true;
@@ -250,14 +252,29 @@ function detectionReview(image, key, active, missing) {
   };
   return () => { clear(); frame.replaceWith(image); controls.remove(); };
 }
-let closeDetection = null;
-function closePreview() {
+let closeDetection = null, previewOrigin = null;
+function releasePhoto() {
   closeDetection?.(); closeDetection = null;
   ++previewVersion; openEvent = null;
-  el("event-preview").hidden = true;
   el("preview-image").hidden = true; el("preview-image").removeAttribute("src"); el("preview-image").alt = "";
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null; text("preview-message", ""); text("preview-caption", "");
+  el("preview-retry").hidden = true;
+}
+function closePreview(restore = false) {
+  releasePhoto();
+  const origin = previewOrigin;
+  previewOrigin = null;
+  const figure = el("event-preview");
+  figure.hidden = true;
+  // Park the single viewer outside the list before its rows are replaced.
+  el("events").before(figure);
+  if (!origin) return;
+  origin.button.setAttribute("aria-expanded", "false");
+  if (restore && origin.button.getClientRects().length) {
+    origin.button.focus({preventScroll: true});
+    window.scrollBy(0, origin.button.getBoundingClientRect().top - origin.top);
+  }
 }
 function eventName(event) {
   const name = eventNames[event.type] || "Room activity";
@@ -278,13 +295,44 @@ function roomLabel(id) {
 function eventDeviceCaption(event) {
   return roomLabel(event.room) + " · " + deviceLabel(event);
 }
-async function viewStill(event) {
+function viewStill(event, button) {
+  if (previewOrigin?.button === button) { closePreview(true); return; }
+  const top = button.getBoundingClientRect().top;
   closePreview();
+  previewOrigin = {button, top, period: button.closest(".activity-period")};
+  button.setAttribute("aria-expanded", "true");
+  const figure = el("event-preview");
+  button.after(figure);
+  figure.hidden = false;
+  el("close-preview").focus({preventScroll: true});
+  loadStill(event);
+  // Keep the tapped row in context even when it was at the bottom of a phone screen.
+  const inset = document.querySelector(".timeline-bar").getBoundingClientRect().height + 8;
+  const target = Math.max(inset, Math.min(top, window.innerHeight * .23));
+  window.scrollBy(0, button.getBoundingClientRect().top - target);
+}
+function galleryPosition() {
+  const photos = previewOrigin.period?.photos || [];
+  const index = photos.findIndex(e => e.id === openEvent);
+  return {photos, index};
+}
+function updatePhotoControls() {
+  const {photos, index} = galleryPosition();
+  const multiple = index >= 0 && photos.length > 1;
+  el("preview-prev").hidden = el("preview-next").hidden = !multiple;
+  el("preview-prev").disabled = index <= 0;
+  el("preview-next").disabled = index >= photos.length - 1;
+  const event = previewOrigin.event;
+  const label = [eventName(event), eventDeviceCaption(event), dateFormat.format(new Date(event.image_at || event.at))];
+  if (multiple) label.unshift("Photo " + (index + 1) + " of " + photos.length);
+  text("preview-caption", label.join(" · "));
+}
+async function loadStill(event) {
+  releasePhoto();
+  previewOrigin.event = event;
   const version = previewVersion;
   openEvent = event.image_id || event.id;
-  text("preview-caption", [eventName(event), eventDeviceCaption(event), dateFormat.format(new Date(event.image_at || event.at))].join(" · "));
-  el("event-preview").hidden = false;
-  el("close-preview").focus();
+  updatePhotoControls();
   text("preview-message", "Loading still…");
   try {
     const blob = await request("/api/events/" + encodeURIComponent(openEvent) + "/image", "GET", undefined, true);
@@ -300,13 +348,22 @@ async function viewStill(event) {
       !document.hidden, closePreview);
   } catch (error) {
     if (version === previewVersion && [401, 403].includes(error.status)) { reset(); return; }
-    if (version === previewVersion) text("preview-message", "Still unavailable.");
+    if (version === previewVersion) {
+      text("preview-message", "Still unavailable.");
+      el("preview-retry").hidden = false;
+    }
   }
 }
-el("close-preview").addEventListener("click", () => {
-  const id = openEvent;
-  closePreview();
-  [...el("events").querySelectorAll("button")].find(button => button.dataset.id === id)?.focus();
+el("close-preview").addEventListener("click", () => closePreview(true));
+el("preview-retry").addEventListener("click", () => loadStill(previewOrigin.event));
+for (const [id, delta] of [["preview-prev", -1], ["preview-next", 1]]) {
+  el(id).addEventListener("click", () => {
+    const {photos, index} = galleryPosition();
+    if (photos[index + delta]) loadStill(photos[index + delta]);
+  });
+}
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && previewOrigin) { event.preventDefault(); closePreview(true); }
 });
 function knownRoomIds() {
   return new Set([...Object.keys(latest.rooms || {}), ...latest.sources.map(s => s.room),
@@ -325,13 +382,13 @@ function updateRooms() {
   }
 }
 function readingHistory() {
-  return extended || !!el("timeline-date").value || window.scrollY > 8;
+  return extended || !!el("timeline-date").value || window.scrollY > 8 || !!el("events").querySelector("details[open]");
 }
 
 async function loadPage(before = null, jumpToNewest = false) {
   const epoch = ++archiveEpoch, id = session, anchor = liveSignature;
   const params = new URLSearchParams();
-  if (!el("individual-sightings").checked) params.set("group", "sightings");
+  if (!el("period-gap").value && !el("individual-sightings").checked) params.set("group", "sightings");
   if (before) params.set("before", before);
   else if (el("timeline-date").value && !jumpToNewest) {
     // Use the viewer's local day, just like the timeline headings.
@@ -455,11 +512,130 @@ function updateTimelineRows() {
   renderTimelineRows(events, updateCaptions);
 }
 
+function eventRow(event) {
+  const row = element("li"), details = element("div");
+  row.dataset.eventId = event.id;
+  const at = new Date(event.at);
+  const when = element("time", timeFormat.format(at), "event-time");
+  when.dateTime = event.at;
+  details.append(element("strong", eventName(event)), element("span", eventDeviceCaption(event), "sub event-device"));
+  if (event.count > 1) {
+    const first = new Date(event.first_at);
+    const start = dayFormat.format(first) === dayFormat.format(at) ? timeFormat.format(first) : dateFormat.format(first);
+    details.append(element("span", event.count + " sightings · First seen " + start, "sub"));
+    when.title = "Most recent sighting";
+    when.setAttribute("aria-label", "Last seen " + timeFormat.format(at));
+  }
+  row.append(when, details);
+  if (event.has_image) {
+    const button = element("button", "View still");
+    when.id = "event-time-" + event.id;
+    details.id = "event-detail-" + event.id;
+    button.setAttribute("aria-describedby", when.id + " " + details.id);
+    button.dataset.id = event.image_id || event.id;
+    button.setAttribute("aria-controls", "event-preview");
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => viewStill(event, button));
+    row.append(button);
+  }
+  return row;
+}
+
+// The timeline is newest first. Keep a separate chain for each historical room.
+// A row hidden by the server filters cannot split or bridge a period.
+function activityPeriods(events, gap) {
+  const periods = [], last = new Map();
+  for (const event of events) {
+    const room = roomId(event.room), at = new Date(event.at), day = dayFormat.format(at);
+    let group = last.get(room);
+    if (!group || group.day !== day || group.start - at > gap) {
+      group = {room, day, end: at, rows: [], photos: [], counts: new Map()};
+      last.set(room, group);
+      periods.push(group);
+    }
+    group.start = at;
+    group.rows.push(event);
+    if (event.has_image) group.photos.push(event);
+    group.counts.set(event.type, (group.counts.get(event.type) || 0) + 1);
+  }
+  // More than one room can still reach the cursor. Never treat an unfinished
+  // page as a complete account of the oldest activity.
+  if (page.next_cursor && events.length) {
+    const boundary = new Date(events[events.length - 1].at);
+    for (const group of last.values()) {
+      group.partial = group.day === dayFormat.format(boundary) && group.start - boundary <= gap;
+    }
+  }
+  return periods;
+}
+function periodSummary(group) {
+  const {start, end, counts, photos} = group;
+  const seconds = Math.floor((end - start) / 1000);
+  const span = seconds >= 60 ? Math.floor(seconds / 60) + "m " + seconds % 60 + "s" : seconds + "s";
+  const times = timeFormat.format(start) + (seconds ? " – " + timeFormat.format(end) : "");
+  const signals = {person_detected: "Person", motion_in_view: "Motion", doorway_motion: "Doorway",
+    view_brighter: "Brightened", view_darker: "Dimmed"};
+  const totals = Array.from(counts, ([type, n]) => (signals[type] || "Other") + " " + n);
+  totals.push(photos.length + (photos.length === 1 ? " photo" : " photos"));
+  const parts = [element("strong", times),
+    element("span", roomLabel(group.room) + (seconds ? " · " + span : "") + " · " +
+      group.rows.length + (group.rows.length === 1 ? " event" : " events")),
+    element("span", totals.join(" · "))];
+  if (group.partial) parts.push(element("span", "May continue on older pages", "period-partial"));
+  return parts;
+}
+function newPeriod(group) {
+  const panel = element("details", "", "activity-period");
+  panel.dataset.newest = group.rows[0].id;
+  const browse = element("button", "Browse photos", "period-photos");
+  browse.setAttribute("aria-controls", "event-preview");
+  browse.setAttribute("aria-expanded", "false");
+  browse.addEventListener("click", () => viewStill(panel.photos[0], browse));
+  panel.addEventListener("toggle", () => {
+    if (!panel.open && previewOrigin?.period === panel) closePreview();
+  });
+  panel.append(element("summary"), browse, element("ol"));
+  return panel;
+}
+function renderPeriods(events, append) {
+  const container = el("events");
+  const expanded = new Set(Array.from(container.querySelectorAll("details[open]"), d => d.dataset.newest));
+  if (!append) {
+    closePreview();
+    container.replaceChildren();
+  }
+  // Appending older records can only extend existing groups or add new ones
+  // at the end. Keep existing controls, the open photo and focus in place.
+  const panels = container.querySelectorAll(".activity-period");
+  let day, index = 0;
+  for (const group of activityPeriods(events, Number(el("period-gap").value) * 60000)) {
+    let panel = panels[index++];
+    if (!panel) {
+      if (day !== group.day) container.append(element("h2", group.day));
+      panel = newPeriod(group);
+      panel.open = expanded.has(panel.dataset.newest);
+      container.append(panel);
+    }
+    day = group.day;
+    panel.photos = group.photos;
+    panel.querySelector("summary").replaceChildren(...periodSummary(group));
+    panel.querySelector(".period-photos").hidden = !group.photos.length;
+    const list = panel.querySelector("ol");
+    for (const event of group.rows.slice(list.childElementCount)) list.append(eventRow(event));
+  }
+  if (previewOrigin) updatePhotoControls();
+}
+
 function renderTimelineRows(events, updateCaptions) {
   const container = el("events");
   const append = events.length >= renderedRows.length && renderedRows.every((row, index) => row === events[index]);
   const start = append ? renderedRows.length : 0;
   renderedRows = events;
+  if (el("period-gap").value) {
+    renderPeriods(events, append && !updateCaptions);
+    return;
+  }
+  if (!append) closePreview();
   if (append && updateCaptions) {
     container.querySelectorAll(".event-device").forEach((node, index) => {
       const caption = eventDeviceCaption(events[index]);
@@ -472,32 +648,14 @@ function renderTimelineRows(events, updateCaptions) {
   let previousDay = list?.getAttribute("aria-label");
   const focusedId = document.activeElement?.dataset.id;
   for (const event of events.slice(start)) {
-    const at = new Date(event.at), day = dayFormat.format(at);
+    const day = dayFormat.format(new Date(event.at));
     if (day !== previousDay) {
       list = document.createElement("ol");
       list.setAttribute("aria-label", day);
       groups.append(element("h2", day), list);
       previousDay = day;
     }
-    const row = document.createElement("li"), details = document.createElement("div");
-    const when = element("time", timeFormat.format(at), "event-time");
-    when.dateTime = event.at;
-    details.append(element("strong", eventName(event)), element("span", eventDeviceCaption(event), "sub event-device"));
-    if (event.count > 1) {
-      const first = new Date(event.first_at);
-      const start = dayFormat.format(first) === day ? timeFormat.format(first) : dateFormat.format(first);
-      details.append(element("span", event.count + " sightings · First seen " + start, "sub"));
-      when.title = "Most recent sighting";
-      when.setAttribute("aria-label", "Last seen " + timeFormat.format(at));
-    }
-    row.append(when, details);
-    if (event.has_image) {
-      const button = element("button", "View still");
-      button.dataset.id = event.image_id || event.id;
-      button.addEventListener("click", () => viewStill(event));
-      row.append(button);
-    }
-    list.append(row);
+    list.append(eventRow(event));
   }
   if (append) container.append(groups);
   else container.replaceChildren(groups);
@@ -505,7 +663,14 @@ function renderTimelineRows(events, updateCaptions) {
     [...container.querySelectorAll("button")].find(b => b.dataset.id === focusedId)?.focus({preventScroll:true});
   }
 }
-for (const id of ["timeline-room", "timeline-type", "individual-sightings", "timeline-date"]) el(id).addEventListener("change", () => { clearPage(); render(); });
+function syncPeriodControls() {
+  const grouped = !!el("period-gap").value;
+  el("individual-sightings").closest("label").hidden = grouped;
+  el("period-help").hidden = !grouped;
+}
+for (const id of ["timeline-room", "timeline-type", "individual-sightings", "timeline-date", "period-gap"]) {
+  el(id).addEventListener("change", () => { syncPeriodControls(); clearPage(); render(); });
+}
 el("older").addEventListener("click", () => { if (page?.next_cursor) loadPage(page.next_cursor); });
 el("newer").addEventListener("click", () => loadPage(null, true));
 el("retry-events").addEventListener("click", () => { if (pageError) loadPage(pageError.before, pageError.jumpToNewest); });
