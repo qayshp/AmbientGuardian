@@ -6,6 +6,8 @@
 
 ## Current work
 
+For the morning report, [choose a briefing assignment](briefing-work.md#choose-one-issue). Seven tasks include synthetic starting cases for independent contributors. [Source health #137](briefing-work.md#137) and [stationary detections #145](briefing-work.md#145) are reserved for local work. The issues carry the acceptance criteria.
+
 | Outcome | Next assignment or review | What still needs evidence |
 | --- | --- | --- |
 | Clock recovery · GC-01/06 | [M0C #4](https://github.com/qayshp/AmbientGuardian/issues/4) remains open after the [publication and early foreground simulations](experiments.md#december-29-2026--camera-publication-and-early-launch). The [six-process check](experiments.md#december-29-2026--interrupted-camera-recovery) covered interrupted writes and a cancelled action. Use it as a control. Distinguish actual notification delivery, durable Stop and a foreground return. | The [proposed trial](clock-return.md#smallest-reversible-trial) requires a separate operator decision. Observe display return and advancing time independently of camera delivery. |
