@@ -24,7 +24,8 @@ NO_REPLY = "No usable person checks or scene replies."
 OFF_SCHEDULE = "Incomplete sampling schedule."
 NEW_SESSION = "Camera session or timing changed."
 NO_SCENE = "Person checks available. No scene replies."
-INTERRUPTIONS = {UNMEASURED, NO_REPLY, OFF_SCHEDULE, NEW_SESSION, NO_SCENE}
+NO_SCENE_LIMITED = "Limited person checks. No scene replies."
+INTERRUPTIONS = {UNMEASURED, NO_REPLY, OFF_SCHEDULE, NEW_SESSION, NO_SCENE, NO_SCENE_LIMITED}
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +119,10 @@ def _quality(points, minute, previous):
     # Zero scene replies are a missing capability, even when person checks are
     # also limited. Keep them out of the tolerated combined sparse warning.
     if not scene:
-        return NO_SCENE if person else NO_REPLY
+        if not person:
+            return NO_REPLY
+        limited_person = len(person) < MIN_RESULTS or sparse(person, "person")
+        return NO_SCENE_LIMITED if limited_person else NO_SCENE
     good_scene = len(scene) >= MIN_RESULTS and not sparse(scene, "scene")
     if not person:
         return SCENE_ONLY if good_scene else "Few scene replies and no usable person checks."

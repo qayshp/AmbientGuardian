@@ -128,12 +128,17 @@ def _account(groups, rows, times, midnight, clock, other, other_label):
 
 
 def interruptions(checks, clock):
-    """Bound the preview to the longest missed or interrupted interval per room."""
+    """Show the longest missed or interrupted interval per reason in each room."""
     grouped = {}
     for i, room in enumerate(checks["rooms"], 1):
-        candidates = (g for g in checks["gaps"] if g["index"] == i and g["reason"] in INTERRUPTIONS)
-        gap = max(candidates, key=lambda g: g["end"] - g["start"], default=None)
-        if gap:
+        longest = {}
+        for g in checks["gaps"]:
+            if g["index"] != i or g["reason"] not in INTERRUPTIONS:
+                continue
+            gap = longest.get(g["reason"])
+            if gap is None or g["end"] - g["start"] > gap["end"] - gap["start"]:
+                longest[g["reason"]] = g
+        for gap in longest.values():
             key = gap["start"], gap["end"], gap["reason"]
             grouped.setdefault(key, []).append(room["label"])
     return " ".join(f"{_names(group)} · {clock(a)} to {clock(b)}. {why}"

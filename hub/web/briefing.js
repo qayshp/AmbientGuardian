@@ -1,5 +1,13 @@
 "use strict";
 
+// Reasons that mean a room lost usable evidence. Keep in step with INTERRUPTIONS in night_checks.py.
+function morningInterrupted(reason) {
+  return ["No checks measured.", "No usable person checks or scene replies.",
+    "Incomplete sampling schedule.", "Camera session or timing changed.",
+    "Person checks available. No scene replies.",
+    "Limited person checks. No scene replies."].includes(reason);
+}
+
 // Display verified snapshots and any dated review as text, never as markup.
 function morningBriefing(report, saveCorrection = null, showPhotos = null, saveOuting = null, direction = null,
                          saveDirections = null) {
@@ -63,9 +71,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
 
   const caution = node("div", "", "brief-caution");
   // A dark scene can still report motion and light.
-  const interrupted = gap => ["No checks measured.", "No usable person checks or scene replies.",
-    "Incomplete sampling schedule.", "Camera session or timing changed.",
-    "Person checks available. No scene replies."].includes(gap.reason);
+  const interrupted = gap => morningInterrupted(gap.reason);
   if (report.storageProblem) caution.append(node("strong", "Storage problem"), node("p", "Some records may be missing."));
   if (bathroom) {
     const {gaps, rooms} = bathroom;
@@ -1402,7 +1408,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       function metric(name, value, css) {
         metrics.append(node("dt", name), node("dd", value, css));
       }
-      if (warning) metric("Longest interruption per room", warning, "week-interruptions");
+      if (warning) metric("Longest interruption per warning and room", warning, "week-interruptions");
       if (routine) {
         for (const [key, label] of fieldsFor(routine)) {
           metric("Estimated " + label.toLowerCase(), routine[key].reason, "week-" + key + "-reason");

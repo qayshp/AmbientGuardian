@@ -8,7 +8,7 @@ from hub import outing_reviews, outings
 from hub.events import WindowTooLarge
 from hub.history import iso
 from hub.morning import DAY, render, window
-from hub.night_checks import NO_SCENE, camera_checks, saved_checks
+from hub.night_checks import NO_SCENE, NO_SCENE_LIMITED, Point, camera_checks, saved_checks
 from hub.passage import MINUTE, Route
 from hub.story import _clock, build
 from hub.week import comparison, EVENING, MORNING
@@ -276,6 +276,53 @@ class WeekTests(unittest.TestCase):
         self.assertEqual(legacy_row["startSpacing"]["minutes"], [66])
         self.assertEqual(legacy_row["periods"], 2)
         self.assertIn("median", legacy_result["summary"])
+
+    def test_adjacent_zero_scene_orders_keep_sparse_warning_and_withhold_spacing(self):
+        for i in range(4):
+            self.add(i, 135)
+            self.add(i, 201)
+        a, b = self.bounds[1]
+        key = str(self.day-DAY)
+        for sparse_first in (True, False):
+            with self.subTest(sparse_first=sparse_first):
+                sparse = a + (120 if sparse_first else 121) * MINUTE
+                healthy = a + (121 if sparse_first else 120) * MINUTE
+                series = {}
+                for room in "abc":
+                    if room == "c":
+                        series[room] = tuple(
+                            Point(slot, person=slot == sparse or healthy <= slot < healthy + MINUTE,
+                                  scene=False)
+                            if a + 120*MINUTE <= slot < a + 122*MINUTE
+                            else Point(slot, True, True)
+                            for slot in range(a, b, 2000))
+                    else:
+                        series[room] = tuple(Point(slot, True, True) for slot in range(a, b, 2000))
+                _, checks = camera_checks(Route("a", "b", 0, "c"),
+                                          {"a": "a", "b": "b", "c": "c"}, {}, series, a, b)
+                expected = [
+                    dict(index=3, start=a + 120*MINUTE, end=a + 121*MINUTE,
+                         reason=NO_SCENE_LIMITED if sparse_first else NO_SCENE),
+                    dict(index=3, start=a + 121*MINUTE, end=a + 122*MINUTE,
+                         reason=NO_SCENE if sparse_first else NO_SCENE_LIMITED)]
+                self.assertEqual(checks["gaps"], expected)
+                snapshot = dict(self.reports[a], bathroom_review=checks)
+                copy = render(snapshot, a, b, timezone.utc)
+                self.assertEqual(saved_checks(copy, a, b, timezone.utc)["gaps"], expected)
+                self.copies[key] = copy
+                result = self.week()
+                row = result["rows"][1]
+                self.assertEqual(row["coverage"], "limited")
+                self.assertEqual(row["interruptedBins"], [0])
+                self.assertNotIn("startSpacing", row)
+                self.assertEqual((row["periods"], row["bins"][1], row["bins"][5]), (2, "M", "M"))
+                self.assertIn("left out", result["summary"])
+                for gap in expected:
+                    start_clock = "12:00 AM" if gap["start"] == a + 120*MINUTE else "12:01 AM"
+                    end_clock = "12:01 AM" if gap["end"] == a + 121*MINUTE else "12:02 AM"
+                    self.assertIn(f"c · {start_clock} to {end_clock}. {gap['reason']}",
+                                  row["interruptions"])
+                self.assertEqual(row["interruptions"].count("c ·"), 2)
 
     def test_matching_hour_totals_cannot_attach_photos_to_changed_room_tables(self):
         a, b = self.bounds[0]

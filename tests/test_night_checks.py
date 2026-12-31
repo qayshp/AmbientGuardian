@@ -9,9 +9,9 @@ import unittest
 from hub.dashboard import Dashboard
 from hub.history import iso
 from hub.morning import render, window
-from hub.night_checks import (LIMITED_PERSON, NEW_SESSION, NO_REPLY, NO_SCENE, OFF_SCHEDULE,
-                              SCENE_ONLY, NightChecks, Point, _quality, camera_checks,
-                              review_checks, saved_checks)
+from hub.night_checks import (LIMITED_PERSON, NEW_SESSION, NO_REPLY, NO_SCENE, NO_SCENE_LIMITED,
+                              OFF_SCHEDULE, SCENE_ONLY, NightChecks, Point, _quality,
+                              camera_checks, review_checks, saved_checks)
 from hub.passage import BRIGHT, DIM, MINUTE, PERSON, Route, analyze, describe
 from hub.report_store import RETENTION
 from hub.rooms import RoomState
@@ -166,7 +166,7 @@ class NightChecksTests(unittest.TestCase):
                      positive=at(90) if i == 15 else None) for i in range(30)],
             key=lambda p: p.slot)
         decision = result(checks)
-        self.assertIn(dict(index=3, start=at(60), end=at(120), reason=NO_SCENE), decision["gaps"])
+        self.assertIn(dict(index=3, start=at(60), end=at(120), reason=NO_SCENE_LIMITED), decision["gaps"])
         self.assertFalse(any(g["start"] == at(60) and g["reason"] == "Limited person and scene checks."
                              for g in decision["gaps"]))
         self.assertEqual(decision["rooms"][2], dict(label="Den", total=180, person=151, scene=150))
@@ -181,7 +181,9 @@ class NightChecksTests(unittest.TestCase):
         self.assertEqual(classify(), "")
         self.assertEqual(classify(person=False, scene=False), NO_REPLY)
         self.assertEqual(classify(scene=False), NO_SCENE)
-        self.assertEqual(classify(person=lambda i: i == 15, scene=False), NO_SCENE)
+        self.assertEqual(classify(person=lambda i: i == 15, scene=False), NO_SCENE_LIMITED)
+        self.assertEqual(classify(person=lambda i: i < 15, scene=False), NO_SCENE_LIMITED)
+        self.assertEqual(classify(person=lambda i: i % 2 == 0, scene=False), NO_SCENE)
         self.assertEqual(classify(person=False), SCENE_ONLY)
         self.assertEqual(classify(scene=lambda i: i < 14), "Limited scene replies.")
         self.assertEqual(classify(person=lambda i: i < 10), LIMITED_PERSON)
@@ -198,6 +200,8 @@ class NightChecksTests(unittest.TestCase):
         resuming = slots(minute, scene=lambda i: i >= 7)
         self.assertEqual(_quality(resuming, minute, previous), "Limited scene replies.")
         self.assertEqual(_quality(slots(minute, scene=False), minute, previous), NO_SCENE)
+        self.assertEqual(_quality(slots(minute, person=lambda i: i >= 7, scene=False),
+                                 minute, previous), NO_SCENE_LIMITED)
         self.assertEqual(_quality(slots(minute, person=lambda i: i >= 7), minute, previous),
                          LIMITED_PERSON)
         self.assertEqual(_quality(slots(minute), minute, []), "")
@@ -210,17 +214,54 @@ class NightChecksTests(unittest.TestCase):
             key=lambda p: p.slot)
         _, snapshot = camera_checks(ROUTE, ROOMS, {}, checks, START, at(360))
         self.assertEqual(snapshot["gaps"],
-                         [dict(index=3, start=at(60), end=at(120), reason=NO_SCENE)])
+                         [dict(index=3, start=at(60), end=at(120), reason=NO_SCENE_LIMITED)])
         events = [dict(id="1", source_id="private-b", room_id="b", room_label="Hall",
                        at=iso(at(60)), type=PERSON)]
         report = dict(as_of_ms=at(360), history=dict(persistent=True, status="ok"),
                       events=events, bathroom_review=snapshot)
         copy = render(report, START, at(360), timezone.utc)
         self.assertIn("Room 3 | 151 of 180 person checks usable | 150 scene replies | Den", copy)
-        self.assertIn(NO_SCENE, copy)
+        self.assertIn(NO_SCENE_LIMITED, copy)
+        self.assertNotIn(NO_SCENE, copy)
         self.assertEqual(saved_checks(copy, START, at(360), timezone.utc),
                          dict(rooms=[dict(label=p["label"]) for p in snapshot["rooms"]],
                               gaps=snapshot["gaps"]))
+
+    def test_adjacent_zero_scene_orders_keep_distinct_warnings_and_sparse_person_minute(self):
+        reports, parsed = [], []
+        for sparse_first in (True, False):
+            checks = series()
+            sparse, healthy = (60, 120) if sparse_first else (120, 60)
+            checks["c"] = sorted(
+                [p for p in checks["c"] if not at(60) <= p.slot < at(180)]
+                + [Point(at(s), person=(sparse <= s < sparse + 60 and s == sparse)
+                         or healthy <= s < healthy + 60, scene=False)
+                   for s in range(60, 180, 2)],
+                key=lambda p: p.slot)
+            _, snapshot = camera_checks(ROUTE, ROOMS, {}, checks, START, at(360))
+            self.assertEqual(snapshot["gaps"], [
+                dict(index=3, start=at(60), end=at(120),
+                     reason=NO_SCENE_LIMITED if sparse_first else NO_SCENE),
+                dict(index=3, start=at(120), end=at(180),
+                     reason=NO_SCENE if sparse_first else NO_SCENE_LIMITED)])
+            events = [dict(id=str(n), source_id="private-" + room, room_id=room,
+                           room_label=ROOMS[room], at=iso(at(second)), type=signal)
+                      for n, (second, room, signal) in enumerate(sorted(BASE))]
+            report = dict(as_of_ms=at(360), history=dict(persistent=True, status="ok"),
+                          events=events, bathroom_review=snapshot)
+            copy = render(report, START, at(360), timezone.utc)
+            gaps = saved_checks(copy, START, at(360), timezone.utc)["gaps"]
+            parsed.append(gaps)
+            sparse_gap = next(g for g in gaps if g["reason"] == NO_SCENE_LIMITED)
+            self.assertEqual((sparse_gap["start"], sparse_gap["end"]),
+                             (at(sparse), at(sparse + 60)))
+            reports.append(copy)
+        self.assertEqual(parsed, [
+            [dict(index=3, start=at(60), end=at(120), reason=NO_SCENE_LIMITED),
+             dict(index=3, start=at(120), end=at(180), reason=NO_SCENE)],
+            [dict(index=3, start=at(60), end=at(120), reason=NO_SCENE),
+             dict(index=3, start=at(120), end=at(180), reason=NO_SCENE_LIMITED)]])
+        self.assertNotEqual(reports[0], reports[1])
 
     def test_labels_never_identify_route_and_collapsed_alias_fails_closed(self):
         checks = series()

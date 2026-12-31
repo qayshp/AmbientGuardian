@@ -16,8 +16,8 @@ from hub.dashboard import Dashboard, DashboardServer
 from hub.history import History, iso
 from hub.managed import HISTORY, HOST, KEY, PASSAGE, SETTINGS, SOURCES, preflight
 from hub.morning import DAY, render, window
-from hub.night_checks import (INTERRUPTIONS, LIMITED_PERSON, NO_SCENE, SCENE_ONLY, Point,
-                              camera_checks, saved_checks)
+from hub.night_checks import (INTERRUPTIONS, LIMITED_PERSON, NO_SCENE, NO_SCENE_LIMITED,
+                              SCENE_ONLY, Point, camera_checks, saved_checks)
 from hub.passage import MINUTE, Route
 from hub.retention import change_policy
 from hub.supervisor import put
@@ -52,6 +52,32 @@ def full_night(defect=False, day=FIRST, zone=UTC):
             series[key] = tuple(
                 Point(slot, person=slot == bad, scene=False)
                 if bad <= slot < bad + MINUTE else Point(slot, True, True)
+                for slot in range(start, end, 2000))
+        else:
+            series[key] = tuple(Point(slot, True, True) for slot in range(start, end, 2000))
+    _, checks = camera_checks(ROUTE, {key: key for key in keys}, {}, series, start, end)
+    report = dict(as_of_ms=end, history=dict(persistent=True, status="ok"),
+                  events=[dict(at=iso(start + minute*MINUTE), type="motion_in_view",
+                               room_id="Study", room_label="Study")
+                          for minute in (110, 122, 137, 146, 220, 267)],
+                  bathroom_review=checks)
+    return report, render(report, start, end, zone), checks, start, end
+
+
+def adjacent_night(sparse_first=True, day=FIRST, zone=UTC):
+    """Two adjacent zero-scene minutes with the sparse person minute swapped."""
+    start, end = window(day, zone)
+    keys = ("Study", "Passage", "Den")
+    sparse = start + (120 if sparse_first else 121) * MINUTE
+    healthy = start + (121 if sparse_first else 120) * MINUTE
+    series = {}
+    for key in keys:
+        if key == "Den":
+            series[key] = tuple(
+                Point(slot, person=slot == sparse or healthy <= slot < healthy + MINUTE,
+                      scene=False)
+                if start + 120 * MINUTE <= slot < start + 122 * MINUTE
+                else Point(slot, True, True)
                 for slot in range(start, end, 2000))
         else:
             series[key] = tuple(Point(slot, True, True) for slot in range(start, end, 2000))
@@ -105,8 +131,9 @@ class Measurement(unittest.TestCase):
         self.assertEqual(checks["rooms"][2],
                          dict(label="Den", total=16200, person=16171, scene=16170))
         self.assertEqual(checks["gaps"], [dict(index=3, start=start + 120*MINUTE,
-                                               end=start + 121*MINUTE, reason=NO_SCENE)])
+                                               end=start + 121*MINUTE, reason=NO_SCENE_LIMITED)])
         self.assertIn("Room 3 | 16171 of 16200 person checks usable | 16170 scene replies | Den", copy)
+        self.assertIn(NO_SCENE_LIMITED, copy)
         self.assertEqual(saved_checks(copy, start, end, UTC)["gaps"], checks["gaps"])
         self.assertEqual(n.quality(copy, start, end, UTC), "interrupted")
         self.assertEqual(n.measure(FIRST, report, copy, 1, zone=UTC),
@@ -116,6 +143,35 @@ class Measurement(unittest.TestCase):
         self.assertEqual(n.quality(healthy_copy, start, end, UTC), "ok")
         self.assertEqual(n.measure(FIRST, healthy, healthy_copy, 1, zone=UTC),
                          dict(quality="ok", periods=3, spacing=65, gap=74))
+
+    def test_adjacent_zero_scene_orders_stay_interruptions_and_preserve_sparse_minute(self):
+        copies = []
+        for sparse_first in (True, False):
+            with self.subTest(sparse_first=sparse_first):
+                report, copy, checks, start, end = adjacent_night(sparse_first=sparse_first)
+                sparse = start + (120 if sparse_first else 121) * MINUTE
+                expected = [
+                    dict(index=3, start=start + 120*MINUTE, end=start + 121*MINUTE,
+                         reason=NO_SCENE_LIMITED if sparse_first else NO_SCENE),
+                    dict(index=3, start=start + 121*MINUTE, end=start + 122*MINUTE,
+                         reason=NO_SCENE if sparse_first else NO_SCENE_LIMITED)]
+                self.assertEqual(checks["rooms"][2],
+                                 dict(label="Den", total=16200, person=16171, scene=16140))
+                self.assertEqual(checks["gaps"], expected)
+                parsed = saved_checks(copy, start, end, UTC)
+                self.assertEqual(parsed["gaps"], expected)
+                lines = [line for line in copy.splitlines() if line.startswith("Gap | 3 |")]
+                self.assertEqual([line.rsplit(" | ", 1)[-1] for line in lines],
+                                 [gap["reason"] for gap in expected])
+                sparse_gap = next(g for g in parsed["gaps"] if g["reason"] == NO_SCENE_LIMITED)
+                self.assertEqual((sparse_gap["start"], sparse_gap["end"]),
+                                 (sparse, sparse + MINUTE))
+                self.assertIn("Room 3 | 16171 of 16200 person checks usable | 16140 scene replies | Den", copy)
+                self.assertEqual(n.quality(copy, start, end, UTC), "interrupted")
+                self.assertEqual(n.measure(FIRST, report, copy, 1, zone=UTC),
+                                 dict(quality="interrupted", periods=3, spacing=None, gap=74))
+                copies.append(copy)
+        self.assertNotEqual(copies[0], copies[1])
 
     def test_legacy_combined_warning_stays_tolerated_and_ambiguous(self):
         report, _, checks, start, end = full_night(defect=True)
@@ -344,49 +400,56 @@ class Archive(unittest.TestCase):
         self.assertEqual(n.manage(h, "clear", full["revision"], LAYOUT, self.now)["count"], 0)
         self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
 
-    def test_zero_scene_night_stays_out_of_reference_and_pins_survive_reopen(self):
+    def test_zero_scene_nights_stay_out_of_reference_and_pins_survive_reopen(self):
+        pinned13 = [str(FIRST+i*DAY) for i in range(13)]
+        copies = {}
         with History(self.database) as h:
             self.version = n.open_numbers(h, FIRST, LAYOUT)
             for i in range(13):
                 self.add(h, i)
-            day = FIRST + 13*DAY
-            report, copy, checks, start, end = full_night(defect=True, day=day)
-            values = n.measure(day, report, copy, 1, zone=UTC)
-            self.assertEqual(values, dict(quality="interrupted", periods=3, spacing=None, gap=74))
-            self.version = n.append(h, str(day), values, self.version)
-            progress = n.read(h)
-            pinned13 = [str(FIRST+i*DAY) for i in range(13)]
-            self.assertEqual(progress["comparison"]["referenceDates"], pinned13)
-            selected = progress["comparison"]["selected"]
-            self.assertEqual((selected["quality"], selected["periods"], selected["spacing"], selected["gap"]),
-                             ("interrupted", 3, None, 74))
-            self.assertEqual((progress["count"], progress["last"]), (14, str(day)))
-            rows_before = progress["rows"]
+            for offset, sparse_first in enumerate((True, False)):
+                day = FIRST + (13 + offset)*DAY
+                report, copy, checks, start, end = adjacent_night(sparse_first=sparse_first, day=day)
+                values = n.measure(day, report, copy, 1, zone=UTC)
+                self.assertEqual(values, dict(quality="interrupted", periods=3, spacing=None, gap=74))
+                self.version = n.append(h, str(day), values, self.version)
+                progress = n.read(h)
+                self.assertEqual(progress["comparison"]["referenceDates"], pinned13)
+                selected = progress["comparison"]["selected"]
+                self.assertEqual((selected["quality"], selected["periods"], selected["spacing"], selected["gap"]),
+                                 ("interrupted", 3, None, 74))
+                self.assertEqual((progress["count"], progress["last"]), (14 + offset, str(day)))
+                copies[str(day)] = copy
+                self.assertEqual(copy, render(report, start, end, UTC))
+            rows_before = n.read(h)["rows"]
             self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
-            self.assertEqual(copy, render(report, start, end, UTC))
         h = self.archive()
         reopened = n.read(h)
         self.assertEqual(reopened["revision"], self.version)
         self.assertEqual(reopened["comparison"]["referenceDates"], pinned13)
         self.assertEqual(reopened["rows"], rows_before)
         self.assertEqual(reopened["status"], "active")
-        # The next qualifying date completes the reference without the interrupted night.
-        self.add(h, 14)
+        self.assertNotEqual(copies[str(FIRST+13*DAY)], copies[str(FIRST+14*DAY)])
+        # Both interrupted nights stay out; the next qualifying date completes the reference.
+        self.add(h, 15)
         final = n.read(h)
-        expected = pinned13 + [str(FIRST+14*DAY)]
+        expected = pinned13 + [str(FIRST+15*DAY)]
         self.assertEqual(final["comparison"]["referenceDates"], expected)
         self.assertEqual(final["comparison"]["reference"]["periods"],
                          dict(n=14, low=5, median=5, high=5))
         self.assertEqual(final["comparison"]["selected"]["quality"], "ok")
         # Later nights and a sustained change never move the pinned dates or edit stored rows.
-        self.add(h, 15, 8)
-        self.add(h, 16, 9)
+        self.add(h, 16, 8)
+        self.add(h, 17, 9)
         after = n.read(h)
         self.assertEqual(after["comparison"]["referenceDates"], expected)
         self.assertEqual(after["comparison"]["reference"]["periods"],
                          dict(n=14, low=5, median=5, high=5))
-        self.assertEqual(next(r for r in after["rows"] if r["date"] == str(day))["quality"],
-                         "interrupted")
+        interrupted = {r["date"]: (r["quality"], r["periods"], r["spacing"], r["gap"])
+                       for r in after["rows"] if r["date"] in {str(FIRST+13*DAY), str(FIRST+14*DAY)}}
+        self.assertEqual(interrupted,
+                         {str(FIRST+13*DAY): ("interrupted", 3, None, 74),
+                          str(FIRST+14*DAY): ("interrupted", 3, None, 74)})
         self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
 
     def test_restart_preserves_old_numbers_and_never_mixes_placements(self):
