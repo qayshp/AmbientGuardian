@@ -15,12 +15,17 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   const records = row => number(row.total) + (row.total === 1 ? " record" : " records");
   const note = value => node("p", value, "brief-note");
   const title = value => node("h3", value);
-  const section = name => {
+  const section = (name, parent = fragment) => {
     const block = node("section", "", "brief-section");
     block.append(title(name));
-    fragment.append(block);
+    parent.append(block);
     return block;
   };
+  let overviewSection = null, chartSection = null, followupSection = null, routineSection = null,
+    tripSection = null, evidenceSection = null, weekSection = null, originalSection = null;
+  const notices = [];
+  const diagnostics = node("details", "", "brief-diagnostics");
+  diagnostics.append(node("summary", "Raw totals, hourly counts and alternate groupings"));
   function fold(label, extra, css) {
     const box = node("details", "", css);
     const heading = node("summary");
@@ -120,7 +125,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   const controls = new Map();
   const assessmentSummary = node("div", "", "outing-tally");
   if (report.outingUnavailable || reviews?.unmatched) {
-    fragment.append(note(report.outingUnavailable ? "Outing reviews are unavailable. Original estimates are still shown." :
+    notices.push(note(report.outingUnavailable ? "Outing reviews are unavailable. Original estimates are still shown." :
       "Earlier reviews no longer match the saved evidence. They are left out of these counts."));
   }
   function tally() {
@@ -217,11 +222,11 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   const refreshCorrections = [];
   const shortDate = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric", timeZone: "UTC"});
   if (report.correctionUnavailable) {
-    fragment.append(note("Caregiver corrections are unavailable. Showing the original estimates."));
+    notices.push(note("Caregiver corrections are unavailable. Showing the original estimates."));
   }
   const selected = week && estimateFor(week.rows[0]);
   if (selected) {
-    const block = section("Estimated routine");
+    const block = routineSection = section("Estimated routine");
     block.classList.add("brief-routine");
     const times = node("dl", "", selected.arrival ? "routine-times with-arrival" : "routine-times");
     const evidence = fold("How these times were estimated", "", "routine-evidence");
@@ -336,7 +341,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         current.total !== assessments.length) return null;
 
     const canSave = !!saveDirections && current.directionsAvailable;
-    const block = section("Bathroom trip history");
+    const block = tripSection = section("Bathroom trip history");
     block.classList.add("trip-history");
     block.tabIndex = -1;
     const selected = node("div", "", "trip-current");
@@ -818,7 +823,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
 
   function passageReview(data) {
     if (!data.items.length && !data.highlights.length) return;
-    const block = section("Passage & room evidence");
+    const block = evidenceSection = section("Passage & room evidence");
     block.classList.add("passage-evidence");
     if (data.items.length) {
       block.append(node("p", data.room + " · Midnight to 7 AM", "passage-caption"),
@@ -886,7 +891,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   }
 
   function showOriginal() {
-    const story = section("What the cameras saw");
+    const story = originalSection = section("What the cameras saw");
     if (!total.total) {
       story.append(node("p", "No records were available for this night. Activity is unknown."));
     } else {
@@ -985,10 +990,9 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
 
   function narrative(night) {
     const range = item => item.start === item.end ? item.start : item.start + " – " + item.end;
-    const overview = section("Overnight at a glance");
-    // Keep the spoken account near the top, immediately after material warnings.
-    if (!report.storageProblem && !bathroom.gaps.some(interrupted)) caution.before(overview);
-    else caution.after(overview);
+    // Warnings and this short account stay first. The chart and follow-up
+    // come next, before routine corrections and diagnostic detail.
+    const overview = overviewSection = section("Overnight at a glance");
     overview.classList.add("brief-story");
     if (night.replay) overview.append(node("p", "Reconstructed from retained events", "brief-replay"));
     // Remove only the exact legacy suffix verified against this same night.
@@ -1068,15 +1072,15 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     }
 
     if (night.tracks.length && night.labels.length) activityChart(night);
-    if (activityReview) passageReview(activityReview);
     if (report.morning) {
-      const morning = section("Morning update");
+      const morning = followupSection = section("Morning update");
       morning.classList.add("brief-followup");
       morning.append(node("p", report.morning), note("Separate from the overnight totals."));
     }
+    if (activityReview) passageReview(activityReview);
     comparison(week);
     if (night.periods.length) {
-      const periods = section("Periods of movement");
+      const periods = section("Periods of movement", diagnostics);
       periods.append(note("A gap of 15 minutes between motion records starts a new period."));
       for (const item of night.periods) {
         const detail = fold(range(item), item.title, "brief-period-row");
@@ -1305,7 +1309,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const estimates = week.rows.some(estimateFor);
     const arrivals = week.rows.some(row => estimateFor(row)?.arrival);
     const columnsShown = arrivals ? fields : legacyFields;
-    const block = section("Last 7 nights");
+    const block = weekSection = section("Last 7 nights");
     block.classList.add("brief-week");
     const columns = node("div", "", "week-columns");
     columns.setAttribute("aria-hidden", "true");
@@ -1437,17 +1441,25 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   }
 
   function activityChart({tracks, labels}) {
-    const chart = section("Activity by room");
+    const chart = chartSection = section("Activity by room");
     chart.classList.add("brief-chart");
     const symbols = {M: "Motion", P: "Person detection", B: "Motion and person detection", L: "Light change only"};
+    const coverageLabels = {p: "Usable person checks", s: "Scene-only coverage",
+      m: "Missing replies", "?": "Unknown measurement"};
     const legend = node("div", "", "brief-legend");
+    legend.append(node("span", "Recorded signals", "brief-legend-group"));
     for (const code of ["M", "P", "L"]) {
       const item = node("span", symbols[code]);
       item.dataset.signal = code;
       legend.append(item);
     }
+    legend.append(node("span", "Check coverage", "brief-legend-group"));
+    for (const code of ["p", "s", "m", "?"]) {
+      const item = node("span", coverageLabels[code]);
+      item.dataset.coverage = code;
+      legend.append(item);
+    }
     const losses = bathroom.gaps.filter(interrupted);
-    if (losses.length) legend.append(node("span", "Interrupted checks", "brief-gap-key"));
     const begin = Date.parse(report.start.replace(" ", "T"));
     function overlaps(gap, i) {
       const start = begin + i * 900000;
@@ -1472,8 +1484,19 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     next.setAttribute("aria-label", "Next 15 minutes");
     stepper.append(prev, interval, next);
     inspector.append(stepper, readings);
-    const rows = [];
     const cutoff = "7:00 AM" + (labels.at(-1).match(/ [+-]\d{4}$/)?.[0] || "");
+    const endLabel = index => labels[index] || cutoff;
+    const rows = tracks.map(track => {
+      // Older snapshots have no per-bin check coverage: treat it as unknown.
+      const coverage = typeof track.coverage === "string" && track.coverage.length === labels.length &&
+        /^[psm?]+$/.test(track.coverage) ? track.coverage : "?".repeat(labels.length);
+      return {track, coverage, marks: []};
+    });
+    function coverageSummary(coverage) {
+      return ["p", "s", "m", "?"].map(code => [code, [...coverage].filter(value => value === code).length])
+        .filter(([, count]) => count).map(([code, count]) => coverageLabels[code].toLowerCase() +
+          " " + count + " of " + coverage.length).join(", ");
+    }
     let current;
     function inspect(i) {
       if (i < 0 || i >= labels.length || i === current) return;
@@ -1490,8 +1513,17 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       current = i;
       prev.disabled = current === 0;
       next.disabled = current === labels.length - 1;
-      interval.textContent = labels[i] + " – " + (labels[i + 1] || cutoff);
+      interval.textContent = labels[i] + " – " + endLabel(i + 1);
       readings.replaceChildren(...(lines.length ? lines : [node("p", "No signals recorded in these rooms.")]));
+      // State coverage in words as well as pattern, including empty intervals.
+      const byState = new Map();
+      for (const {track, coverage} of rows) {
+        const state = coverage[i];
+        if (!byState.has(state)) byState.set(state, []);
+        byState.get(state).push({label: track.label});
+      }
+      readings.append(node("p", "Check coverage · " + ["p", "s", "m", "?"].filter(state => byState.has(state))
+        .map(state => coverageLabels[state] + " in " + names(byState.get(state))).join("; ") + "."));
       const gaps = bathroom.rooms.filter((room, index) => losses.some(gap =>
         gap.index === index + 1 && overlaps(gap, i)));
       if (gaps.length) readings.append(node("p", "Interrupted checks in " + names(gaps) + "."));
@@ -1499,19 +1531,24 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         gap.index === index + 1 && overlaps(gap, i)));
       if (limited.length) readings.append(node("p", "Limited checks in " + names(limited) + "."));
     }
-    for (const [index, track] of tracks.entries()) {
+    for (const [index, entry] of rows.entries()) {
+      const {track, coverage} = entry;
       const row = node("button", "", "brief-track");
       row.type = "button";
       const first = track.bins.search(/[^.]/);
       row.setAttribute("aria-label", track.label + (first < 0 ? " · No signals recorded" :
-        " · Show first activity at " + labels[first]) + ". Use left and right arrow keys to explore.");
+        " · Show first activity at " + labels[first]) + " · Check coverage: " + coverageSummary(coverage) +
+        ". Use left and right arrow keys to explore.");
       const strip = node("span", "", "brief-strip");
       const marks = Array.from(track.bins, (code, i) => {
         const mark = node("span", "", "brief-bin");
         mark.dataset.signal = code;
+        // Recorded signals stay visible even inside an interrupted quarter-hour.
+        mark.dataset.coverage = coverage[i];
         if (losses.some(gap => gap.index === index + 1 && overlaps(gap, i))) mark.classList.add("check-gap");
         return mark;
       });
+      entry.marks = marks;
       strip.append(...marks);
       row.append(node("span", track.label), strip);
       row.addEventListener("click", event => {
@@ -1520,7 +1557,6 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         else inspect(Math.min(labels.length - 1, Math.max(0,
           Math.floor((event.clientX - bounds.left) / bounds.width * labels.length))));
       });
-      rows.push({track, marks});
       chart.append(row);
     }
     chart.addEventListener("keydown", event => {
@@ -1531,7 +1567,30 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     });
     prev.addEventListener("click", () => inspect(current - 1));
     next.addEventListener("click", () => inspect(current + 1));
-    chart.append(inspector, note("A blank mark means no signal was recorded. Activity could have been missed."));
+    chart.append(inspector, note("A blank mark means no signal was recorded in that quarter-hour. " +
+      "It does not confirm inactivity. Missing replies and unknown measurement leave coverage incomplete."));
+    // A readable alternative for the visual strips and their patterns.
+    const alt = node("details", "", "brief-chart-text");
+    alt.append(node("summary", "Text summary of room activity and coverage"));
+    for (const {track, coverage} of rows) {
+      const block = node("div");
+      block.append(node("strong", track.label));
+      let start = 0;
+      for (let i = 1; i <= labels.length; i++) {
+        if (i < labels.length && coverage[i] === coverage[start]) continue;
+        block.append(node("p", "Coverage · " + coverageLabels[coverage[start]] + " · " +
+          labels[start] + " to " + endLabel(i)));
+        start = i;
+      }
+      const signals = [...track.bins].map((code, i) => code === "." ? null :
+        labels[i] + " " + symbols[code].toLowerCase()).filter(Boolean);
+      block.append(node("p", signals.length ? "Recorded signals · " + signals.join("; ") + "." :
+        "Recorded signals · None recorded."));
+      alt.append(block);
+    }
+    alt.append(note("Recorded signals stay listed during missing replies or scene-only coverage. " +
+      "They are observations, not confirmation of a person or activity."));
+    chart.append(alt);
     const first = labels.findIndex((_, i) => tracks.some(row => row.bins[i] !== "."));
     inspect(Math.max(0, first));
     inspector.setAttribute("aria-live", "polite");
@@ -1539,11 +1598,11 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   }
 
   if (total.total) {
-    const totals = section("Recorded signals");
+    const totals = section("Recorded signals", diagnostics);
     totals.append(activity, note(records(total) + " across " + number(rooms.length) + (rooms.length === 1 ? " room" : " rooms")),
       counts(total), note("One person can trigger many detections. Motion and light changes can have other causes."));
 
-    const timeline = section("Activity through the night");
+    const timeline = section("Activity through the night", diagnostics);
     const controls = node("label", "Group by gaps of ");
     const select = node("select");
     select.append(new Option("5 minutes", "5"), new Option("2 minutes", "2"));
@@ -1580,7 +1639,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     displayRows();
     timeline.append(controls, summary, list, more);
 
-    const locations = section("By room");
+    const locations = section("By room", diagnostics);
     for (const row of rooms) {
       const detail = fold(row.label, records(row), "brief-room");
       // Different rooms can share a display name. Don't infer a join by name.
@@ -1595,7 +1654,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       }
       locations.append(sightings);
     }
-    const hourly = section("By hour");
+    const hourly = section("By hour", diagnostics);
     hourly.append(note("Only hours with records are shown."));
     for (const row of hours) {
       const detail = fold(hourLabel(row), records(row) + (row.person === row.total ? " · Person detections only" : ""), "brief-hour");
@@ -1607,7 +1666,14 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const time = row.label.slice(6);
     return clock(report.start.slice(-6) === report.end.slice(-6) ? time.split(" ")[0] : time);
   }
-  fragment.append(note("Saved on " + report.saved.slice(0, 10) + " at " + clock(report.saved.slice(11, 19)) +
-    " hub time. The observations cannot establish identity or sleep."));
+  // Keep the default reading order deterministic: warnings and the short
+  // account, then chart and follow-up, then corrections, review, evidence and
+  // seven-night access. Raw totals and alternate groupings stay collapsed.
+  const ordered = [period, caution, ...notices, overviewSection, originalSection, chartSection,
+    followupSection, routineSection, tripSection, evidenceSection, weekSection,
+    diagnostics.childElementCount > 1 ? diagnostics : null,
+    note("Saved on " + report.saved.slice(0, 10) + " at " + clock(report.saved.slice(11, 19)) +
+      " hub time. The observations cannot establish identity or sleep.")];
+  for (const block of ordered) if (block) fragment.append(block);
   return fragment;
 }

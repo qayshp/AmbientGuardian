@@ -127,8 +127,10 @@ def compare(day, data, reference):
     dates = {r["date"] for r in ref}
     week = [data.get(str(day-i*DAY)) for i in range(7)]
     valid = [r for r in week if r and r["quality"] == "ok" and r["date"] not in dates]
+    excluded = [dict(date=r["date"], quality=r["quality"]) for r in week
+                if r and r["quality"] != "ok" and r["date"] not in dates]
     return dict(selected=current, date=str(day), recent=distribution(valid, frozen=False), recentN=len(valid),
-                overlap=sum(bool(r and r["date"] in dates) for r in week),
+                overlap=sum(bool(r and r["date"] in dates) for r in week), excluded=excluded,
                 reference=distribution(ref, frozen=True), referenceDates=sorted(dates),
                 required=REFERENCE, minimum=MIN_SAMPLE)
 

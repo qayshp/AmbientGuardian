@@ -119,6 +119,10 @@ Feed only justified half-open spans to [measure_coverage](../hub/coverage.py) pe
 
 **Before persistence**, agree on consent and Stop behavior, eligible denominators, maximum validity, time uncertainty, replay and correction limits, retention and deletion. Avoid storing images or identity for coverage. Next, replay a scheduler outage across a restart with explicit loss reasons and check that no elapsed coverage is invented.
 
+### Room chart coverage marks
+
+For a saved night with per-quarter-hour checks, each room's quarter-hour mark shows one of four states. **Usable person checks** means no person-capability gap covered that interval. **Scene-only coverage** includes a scene-only interval or limited person checks. **Missing replies** covers unmeasured, off-schedule, changed-session or no-reply intervals. **Unknown measurement** covers rooms without check data, replay reconstructions and older snapshots without per-quarter-hour checks. If several states occur in one quarter-hour, the more restrictive state is shown. Recorded motion, person and light signals stay visible on top of the state; a missing or scene-only mark never removes an observation. The legend, keyboard inspector and text summary state the same categories in words as well as pattern and color.
+
 ## Missing checks in the morning story
 
 **Caregiver preference, December 25, 2026.** Lead with affected rooms and local times. Show observed activity next. Give possible trips with a warning and repeat the relevant warning on an affected pair. Actual time away remains unknown. If the only evidence is two counter readings, say “between these checks” and report counts. Never present those boundaries as the start and end of an outage. A dark view can return scene samples while providing no usable person checks.
@@ -237,6 +241,8 @@ The [compact comparison](../hub/nightly_numbers.py) has stricter eligibility tha
 For the two-second schedule each room needs at least 14,580 scene replies out of 16,200 nominal checks. Allow up to 27 minutes of sparse scene replies per room. Any explicit interruption, unknown warning, missing checks section or clock-change night disqualifies the date. Low contrast alone can limit person detection while motion remains available. Recorded periods and gaps on interrupted nights remain visible with a warning. Spacing is withheld. These thresholds are design choices for comparison, without field calibration.
 
 Freeze the first 14 qualifying mornings in chronological order. The recent window takes the selected and six earlier calendar dates, excluding any reference dates. Missing dates stay missing. Each metric needs four usable nights for a median, each night contributes once and the reference only appears after all 14 dates qualify. The middle half uses the medians of the lower and upper halves, excluding an odd middle value. A past morning cannot see future reference nights. These are descriptive movement measures, without a clinical threshold or inference of sleep, cycles or trips.
+
+While the reference is building, the briefing shows qualifying dates out of 14 and names the quality reasons for dates left out of the recent window. It hides the comparison table until a recent median exists and omits the empty fixed column. A night with interrupted or unknown coverage, too few scene checks, no recorded movement, a changed layout or a clock change never enters the reference.
 
 Stable room and source IDs survive renaming. A changed assignment, source set, verified layout start or method pauses comparisons. Physical camera moves without a configuration change cannot be detected automatically. Mark changes and explicitly [start a new reference](../hub/README.md#nightly-numbers-and-fixed-reference). Bump the method version when the window, cadence, grouping or quality definition changes. Keep old numbers separate.
 

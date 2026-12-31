@@ -131,7 +131,14 @@ function parseMorningSnapshot(text, date) {
       const [, values, label] = read(/^Track \| ([.MPBL]{4}(?: [.MPBL]{4})*) \| (.{1,100})$/u);
       const bins = values.replaceAll(" ", "");
       check(bins.length === labels.length && label === room.label);
-      tracks.push({label, bins});
+      // Older reports have no per-quarter-hour check coverage: unknown measurement.
+      let coverage = "?".repeat(labels.length);
+      if (peek()?.startsWith("Checks | ")) {
+        const [, codes] = read(/^Checks \| ([psm?]{4}(?: [psm?]{4})*)$/);
+        coverage = codes.replaceAll(" ", "");
+        check(coverage.length === labels.length);
+      }
+      tracks.push({label, bins, coverage});
     }
     expect("End of review");
     result.story = {summary, coverage, periods, pauses, trips, tracks, labels, replay: false};
