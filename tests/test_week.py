@@ -3,11 +3,12 @@ from datetime import date, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import json
 import unittest
+from unittest.mock import patch
 
 from hub import outing_reviews, outings, trip_history
 from hub.events import WindowTooLarge
 from hub.history import iso
-from hub.morning import DAY, render, window
+from hub.morning import DAY, matches_records, render, window
 from hub.night_checks import camera_checks
 from hub.passage import analyze, describe, BRIGHT, DIM, MINUTE, PERSON, Route
 from hub.story import _clock, build
@@ -339,9 +340,10 @@ class WeekTests(unittest.TestCase):
         # Independently regenerate the old keys against the original review.
         clock = _clock(a, b, timezone.utc)
         groups = outings.periods(rows, "b", midnight, b, checks)
-        original, _ = outings.review(rows, groups, tuple(rooms), checks, clock)
-        self.assertEqual(original["items"], current["passageActivity"]["items"])
         decisions = [(t["start"], t["end"], t["status"]) for t in snapshot["story"]["trips"]]
+        original, _ = outings.review(rows, groups, tuple(rooms), checks, clock,
+                                     trips=[(a, b) for a, b, _ in decisions])
+        self.assertEqual(original["items"], current["passageActivity"]["items"])
         self.assertEqual(outing_reviews.targets(rows, tuple(rooms), original, decisions), current["outingTargets"])
         self.assertEqual(render(snapshot, a, b, timezone.utc), saved)
         self.copies.clear()
@@ -423,7 +425,7 @@ class WeekTests(unittest.TestCase):
         self.assertEqual((row["possible"], row["review"], row["coverage"]), (1, None, "sampled"))
         parsed, legacy = _decisions({}, copy)
         self.assertTrue(legacy)
-        self.assertEqual(parsed, [("1:11 AM", "1:14 AM", "Possible")])
+        self.assertEqual(parsed, [("1:11:05 AM", "1:14:01 AM", "Possible")])
         detail = result["passageActivity"]
         self.assertNotIn("_exact", detail)
         self.assertEqual(detail["items"][0]["edges"], ["1:11 AM", "1:14 AM"])
@@ -460,6 +462,118 @@ class WeekTests(unittest.TestCase):
         decisions, legacy = _decisions(ambiguous, malformed)
         self.assertEqual((decisions, legacy), ([], True))
         self.assertEqual((ambiguous["possible"], ambiguous["review"]), (1, None))
+
+    def legacy_window(self, day, zone, minute=70, earlier=False):
+        """Use the original writer. Two motion anchors on each side keep the tables unchanged."""
+        start, end = window(day, zone)
+        base = start + (120 + minute) * MINUTE
+        rooms = dict(a="Study", b="Hall", c="Loft")
+        signals = [(-30, BRIGHT), (0, "motion_in_view"), (5, PERSON), (25, "motion_in_view"),
+                   (240, "motion_in_view"), (241, PERSON), (250, "motion_in_view"), (270, DIM)]
+        if earlier:
+            signals.insert(0, (-300, PERSON))
+        events = [dict(id=f"{i:024x}", type=kind, at=iso(base + seconds*1000), source_id="node",
+                       room_id="b", room_label="Hall") for i, (seconds, kind) in enumerate(signals)]
+        report = dict(events=events, as_of_ms=end + MORNING,
+                      history=dict(status="ok", persistent=True, retention_days=15))
+        route = analyze(report, start, end, Route("a", "b", start, "c"), rooms, {})
+        self.assertEqual(route["count"], 1)
+        checks = dict(rooms=[dict(label=name, total=100, person=100, scene=100) for name in rooms.values()],
+                      other="Loft", gaps=[], outcomes=[dict(status="Possible", note="synthetic")])
+        snapshot = dict(report, bathroom_review=checks, passage_review=describe(route, start, end, zone))
+        saved = render(snapshot, start, end, zone)
+
+        def compare(copy=saved, photos=True):
+            self.assertTrue(matches_records(copy, render(report, start, end, zone)))
+            catalogs = {}
+            result = comparison(day, lambda *_: report, lambda _: copy, lambda *_: (tuple(rooms), checks),
+                                zone=zone, selected_only=True, available=lambda ids: ids if photos else set(),
+                                catalogs=catalogs)
+            self.assertEqual(result["week"]["rows"][0]["possible"], 1)
+            return result, catalogs[str(day)]
+
+        return saved, events, base, compare
+
+    def test_legacy_shift_within_minute_cannot_move_review_photos_or_direction(self):
+        saved, events, base, compare = self.legacy_window(self.day, timezone.utc)
+        self.assertIn("Hall at 1:10:05 AM and 1:14:01 AM", saved)
+        result, original = compare()
+        target, = result["outingTargets"]
+        self.assertEqual(target["refs"], ["trip0", "passage0"])
+        self.assertEqual(original["entries"][0]["index"], 0)
+        self.assertEqual([p["id"] for p in result["stills"]["trip0"]], [events[i]["id"] for i in (2, 5)])
+        review = dict(entries={target["id"]: dict(revision=1, original="Pair", assessment="bathroom")},
+                      archive="synthetic", date=str(self.day), report=original["digest"])
+        directions = dict(side="left", entries={original["slots"][0]: "both"})
+
+        for index, seconds in ((2, 15), (5, 245)):
+            with self.subTest(index=index), patch.dict(events[index], at=iso(base + seconds*1000)):
+                changed, catalog = compare()
+                self.assertNotIn("trip0", changed.get("stills", {}))
+                items = {item["original"]: item for item in changed["outingTargets"]}
+                self.assertEqual(items["Possible"]["refs"], ["trip0"])
+                self.assertEqual(items["Pair"]["refs"], ["passage0"])
+                slots = {entry["id"]: entry["index"] for entry in catalog["entries"]}
+                self.assertIsNone(slots[items["Possible"]["id"]])
+                self.assertEqual(slots[items["Pair"]["id"]], 0)
+                reviews, _ = outing_reviews.annotate(review, catalog["outingTargets"])
+                self.assertEqual(reviews["unmatched"], 1)
+                summary = trip_history.summary(dict(catalog, outingReviews=reviews), catalog, directions, selected=True)
+                self.assertTrue(summary["stale"])
+                self.assertEqual(summary["likely"], 0)
+
+        expired, restored = compare(photos=False)
+        self.assertNotIn("stills", expired)
+        self.assertEqual(restored, original)
+        reviews, _ = outing_reviews.annotate(review, restored["outingTargets"])
+        summary = trip_history.summary(dict(restored, outingReviews=reviews), restored, directions, selected=True)
+        self.assertEqual((summary["alsoOriginal"], summary["alsoToward"]), (1, 1))
+
+    def test_legacy_unpaired_group_keeps_standalone_motion_identity_and_slot(self):
+        # On d2d9944 this synthetic case had no group target. The correction
+        # and direction therefore belonged to the standalone motion pair.
+        _, _, _, compare = self.legacy_window(self.day, timezone.utc, earlier=True)
+        result, catalog = compare()
+        self.assertFalse(result["passageActivity"]["items"][0]["paired"])
+        target, = catalog["outingTargets"]
+        self.assertEqual(target["original"], "Possible")
+        self.assertIn("trip0", target["refs"])
+        old_id = "36e7b62631484433a0e19fffb87b1f46bd5f0e4d351cd68661f79a1fff6678de"
+        old_slot = "fc91e62d85b62fb160056265e00fc4b7d3908d3655f0b7db8f4c293ff866997b"
+        self.assertEqual(target["id"], old_id)
+        self.assertEqual(catalog["slots"], {0: old_slot})
+        review = dict(entries={old_id: dict(revision=1, original="Pair", assessment="bathroom")},
+                      archive="synthetic", date=str(self.day), report=catalog["digest"])
+        reviews, _ = outing_reviews.annotate(review, catalog["outingTargets"])
+        directions = dict(side="left", entries={old_slot: "toward"})
+        summary = trip_history.summary(dict(catalog, outingReviews=reviews), catalog, directions, selected=True)
+        self.assertFalse(summary["stale"])
+        self.assertEqual((summary["alsoOriginal"], summary["alsoToward"]), (1, 1))
+
+    def test_legacy_repeated_hour_must_match_both_offsets(self):
+        try:
+            zone = ZoneInfo("America/Los_Angeles")
+        except ZoneInfoNotFoundError:
+            self.skipTest("Pacific time zone unavailable")
+        saved, _, _, compare = self.legacy_window(date(2025, 11, 2), zone, minute=118)
+        self.assertIn("Hall at 1:58:05 AM -0700 and 1:02:01 AM -0800", saved)
+        result, catalog = compare()
+        self.assertEqual(result["outingTargets"][0]["refs"], ["trip0", "passage0"])
+        self.assertEqual(catalog["entries"][0]["index"], 0)
+        for stamp, other in (("1:58:05 AM -0700", "1:58:05 AM -0800"),
+                             ("1:02:01 AM -0800", "1:02:01 AM -0700")):
+            with self.subTest(stamp=stamp):
+                changed, _ = compare(saved.replace(stamp, other))
+                self.assertNotIn("trip0", changed.get("stills", {}))
+                self.assertFalse(any(len(item["refs"]) > 1 for item in changed["outingTargets"]))
+
+    def test_duplicate_legacy_entry_number_cannot_overwrite_another_pair(self):
+        saved, _, _, compare = self.legacy_window(self.day, timezone.utc)
+        line = next(row for row in saved.splitlines() if row.startswith("1. Hall at "))
+        duplicate = saved.replace(line, line.replace("1:10:05", "1:10:15") + "\n" + line)
+        result, _ = compare(duplicate)
+        self.assertNotIn("trip0", result.get("stills", {}))
+        self.assertFalse(any(len(item["refs"]) > 1 for item in result["outingTargets"]))
 
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):

@@ -5,6 +5,7 @@ import json
 import re
 
 from .corrections import CorrectionError
+from .outings import distinct_events
 
 ASSESSMENTS = ("bathroom", "elsewhere", "incorrect", "uncertain")
 ORIGINAL = ("Possible", "Review", "Excluded", "Unresolved", "Pair")
@@ -32,7 +33,7 @@ def targets(rows, keys, detail, decisions, *, legacy=False):
     Older Pair rows keep their existing identity when they match one detail pair
     uniquely. Ambiguous minute matches stay separate so no review moves.
     """
-    if not all(e.get("id") for e in rows):
+    if not distinct_events(rows):
         return []
     proof = fingerprint(["pairs-v1", keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]])
@@ -49,16 +50,19 @@ def targets(rows, keys, detail, decisions, *, legacy=False):
     for record in paired:
         if id_counts[record["id"]] > 1:
             record["id"] = fingerprint([proof, "pair", record["data"], record["key"]])
-    edge_counts = Counter(record["edges"] for record in paired)
+    exact = detail.get("_exact", {})
+    by_pair = {}
+    for record in paired:
+        signature = exact.get(record["key"])
+        if signature is not None:
+            by_pair[signature] = None if signature in by_pair else record
     claimed = set()
     for i, (a, b, verdict) in enumerate(decisions):
         if verdict not in ORIGINAL[:-1] or counts[a, b] != 1:
             continue
-        match = None
-        if edge_counts[a, b] == 1:
-            candidate, = (record for record in paired if record["edges"] == (a, b))
-            if candidate["key"] not in claimed:
-                match = candidate
+        match = by_pair.get(exact.get(f"trip{i}"))
+        if match and (match["key"] in claimed or match["edges"] != (a, b)):
+            match = None
         if match is not None:
             claimed.add(match["key"])
             identity = match["id"] if legacy else fingerprint([proof, "trip", a, b, verdict])

@@ -33,12 +33,13 @@ class TripHistory(unittest.TestCase):
         self.store._saved = {self.day: [self.start, self.digest]}
         self.path = self.store.folder / (DIRECTION_PREFIX + self.day + ".json")
         self.corrections = self.path.with_name(OUTING_PREFIX + self.day + ".json")
-        self.rows = [dict(id="event-" + str(i), type="motion_in_view", room_id="hall", source_id="fixture",
+        self.rows = [dict(id="event-" + str(i), type="motion_in_view" if i < 4 else "person_detected",
+                          room_id="hall", source_id="fixture",
                           at=str(i)) for i in range(8)]
         self.keys = ("origin", "hall", "other")
         self.pairs = [
             (key, MotionPair(([(i, self.rows[i])], [(i + 1, self.rows[i + 1])]),
-                             ([(i, self.rows[4 + i])], []), None))
+                             ([(4 + i, self.rows[4 + i])], [(5 + i, self.rows[5 + i])]), None))
             for key, i in (("passage0", 0), ("passage1", 2))]
         self.decisions = [("1:10 AM", "1:14 AM", "Excluded")]
         self.detail = dict(items=[], patterns=[])
@@ -46,10 +47,8 @@ class TripHistory(unittest.TestCase):
             a, b = f"{n}:10 AM", f"{n}:14 AM"
             self.detail["items"].append(dict(key=key, start=a, end=b, paired=n == 1, edges=[a, b]))
             self.detail["patterns"].append(dict(key=key, motion=[[a, a], [b, b]], sightings=[a, b]))
-        edge = [["edge-left", 1], ["edge-right", 2]]
-        other = [["other-left", 3], ["other-right", 4]]
-        self.detail["_exact"] = dict(items={"passage0": {"sightings": edge}},
-                                      patterns=[{"sightings": edge}, {"sightings": other}])
+        edge = (("event-4", 4), ("event-5", 5))
+        self.detail["_exact"] = dict(trip0=edge, passage0=edge)
         self.plans = [Plan(str(i)*32, i, (dict(expiresAt=self.now + PHOTO_MS),), 1) for i in range(2)]
 
     def build(self):
@@ -134,7 +133,7 @@ class TripHistory(unittest.TestCase):
         self.assertEqual(detail["patterns"][0]["sightings"], ["1:10 AM", "1:14 AM"])
         targets = outing_reviews.targets(rows, self.keys, detail, decisions)
         self.assertEqual(targets[0]["refs"], ["trip0", "passage0"])
-        result = history.catalog(rows, self.keys, detail, decisions, pairs, clock=clock)
+        result = history.catalog(rows, self.keys, detail, decisions, pairs)
         review_item = next(item for item in result["outingTargets"] if item["refs"] == ["trip0", "passage0"])
         motion_item, = (item for item in result["outingTargets"] if item["refs"] == ["motion0"])
         self.assertEqual((review_item["original"], motion_item["original"]), ("Review", "Pair"))
@@ -159,23 +158,42 @@ class TripHistory(unittest.TestCase):
         self.assertEqual(next(entry for entry in summary["entries"]
                               if entry["id"] == motion_item["id"])["direction"], "both")
         rows[0]["source_id"] = "changed"
-        changed = history.catalog(rows, self.keys, detail, decisions, pairs, clock=clock)
+        changed = history.catalog(rows, self.keys, detail, decisions, pairs)
         stale = history.summary(ctx, changed, doc, selected=True)
         self.assertTrue(stale["stale"])
         self.assertNotIn("likelyUnmatched", stale)
         self.assertNotIn("checked", stale)
 
+    def test_no_exact_evidence_cannot_join_by_clock_or_gallery(self):
+        del self.detail["_exact"]
+        result = self.build()
+        by_ref = {tuple(item["refs"]): item["id"] for item in result["outingTargets"]}
+        self.assertEqual(set(by_ref), {("trip0",), ("passage0",), ("motion0",), ("motion1",)})
+        entries = {entry["id"]: entry["index"] for entry in result["entries"]}
+        self.assertIsNone(entries[by_ref[("trip0",)]])
+        self.assertIsNone(entries[by_ref[("passage0",)]])
+        self.assertEqual(entries[by_ref[("motion0",)]], 0)
+
+    def test_duplicate_or_missing_ids_cannot_create_review_targets_or_direction_slots(self):
+        for ident in (None, self.rows[5]["id"]):
+            with self.subTest(ident=ident), patch.dict(self.rows[4], id=ident):
+                self.assertEqual(outing_reviews.targets(self.rows, self.keys, self.detail, self.decisions), [])
+                result = self.build()
+                self.assertEqual(result["outingTargets"], [])
+                self.assertEqual(result["slots"], {})
+                self.assertTrue(result["incomplete"])
+
     def test_overlapping_pairs_and_equal_displayed_times_use_exact_evidence(self):
-        rows = [dict(id=f"row{i}", at=str(i), type="motion_in_view", room_id="hall", source_id="fixture")
-                for i in range(4)]
-        sig_a, sig_b = [["a1", 1], ["a2", 2]], [["b1", 3], ["b2", 4]]
-        events = {ident: dict(id=ident) for ident in ("a1", "a2", "b1", "b2")}
+        sig_a, sig_b = (("a1", 1), ("a2", 2)), (("b1", 3), ("b2", 4))
+        rows = [dict(id=ident, at=str(when), type="person_detected", room_id="hall", source_id="fixture")
+                for ident, when in (*sig_a, *sig_b)]
+        events = {event["id"]: event for event in rows}
 
         def pair(key, sig):
             sides = tuple([(when, events[ident])] for ident, when in sig)
             return key, MotionPair(sides, sides, None)
 
-        def detail(second_start, second_edges, second_sig):
+        def detail(second_start, second_edges):
             ends = ["1:12 AM", "1:13 AM" if second_start == "1:11 AM" else "1:12 AM"]
             return dict(items=[
                 dict(key="passage0", start="1:10 AM", end=ends[0], paired=True, edges=["1:10 AM", ends[0]]),
@@ -184,10 +202,10 @@ class TripHistory(unittest.TestCase):
                                sightings=["1:10 AM", ends[0]]),
                           dict(key="passage1", motion=[[second_start, second_start], [ends[1], ends[1]]],
                                sightings=second_edges)],
-                _exact=dict(items={"passage0": {"sightings": sig_a}, "passage1": {"sightings": second_sig}},
-                            patterns=[{"sightings": sig_a}, {"sightings": second_sig}]))
+                _exact=dict(passage0=sig_a, passage1=sig_b))
 
-        overlapping = detail("1:11 AM", ["1:11 AM", "1:13 AM"], sig_b)
+        overlapping = detail("1:11 AM", ["1:11 AM", "1:13 AM"])
+        overlapping["_exact"].update(trip0=sig_a, trip1=sig_b)
         decisions = [("1:10 AM", "1:12 AM", "Review"), ("1:11 AM", "1:13 AM", "Possible")]
         pairs = [pair("passage0", sig_a), pair("passage0", sig_b)]
         result = history.catalog(rows, self.keys, overlapping, decisions, pairs)
@@ -197,7 +215,8 @@ class TripHistory(unittest.TestCase):
                          [("Review", 0), ("Possible", 1)])
         self.assertNotEqual(result["outingTargets"][0]["id"], result["outingTargets"][1]["id"])
 
-        equal_times = detail("1:10 AM", ["1:10 AM", "1:12 AM"], sig_b)
+        equal_times = detail("1:10 AM", ["1:10 AM", "1:12 AM"])
+        equal_times["_exact"]["trip0"] = None
         decisions = [("1:10 AM", "1:12 AM", "Review")]
         pairs = [pair("passage0", sig_a), pair("passage1", sig_b)]
         result = history.catalog(rows, self.keys, equal_times, decisions, pairs)
@@ -250,8 +269,8 @@ class TripHistory(unittest.TestCase):
         self.read(edit=self.answer(items[0], "bathroom"))
         h, _ = self.read(change=self.submit())
         self.assertEqual((h["likely"], h["alsoOriginal"], h["likelyChecked"], h["alsoToward"]), (1, 1, 1, 1))
-        self.detail["_exact"]["patterns"][0]["sightings"] = [["edge-left", 9], ["edge-right", 9]]
-        self.detail["patterns"][0]["sightings"] = ["2:10 AM", "2:14 AM"]
+        # Same displayed clock labels, changed exact boundary.
+        self.pairs[0][1].sightings[0][0] = (3, self.rows[4])
         h, _ = self.read()
         self.assertIsNone(next(e for e in h["entries"] if e["id"] == items[0]["id"])["index"])
         self.assertTrue(h["stale"])

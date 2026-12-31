@@ -6,7 +6,7 @@ from unittest.mock import patch
 from hub.history import iso
 from hub.morning import window
 from hub.night_checks import NEW_SESSION, Point
-from hub.outings import account, periods, review
+from hub.outings import account, matched_pairs, periods, review
 from hub.passage import MINUTE, PERSON
 from hub.story import _clock, build
 
@@ -60,7 +60,47 @@ class OutingsTests(unittest.TestCase):
         self.assertEqual(len(photos["lighting"]), 4)
         self.assertEqual(len(photos["sightings"]), 3)
         self.assertEqual([x["count"] for x in detail["highlights"]], [3, 3])
-        self.assertEqual(review(rows, group(rows), KEYS, checks, clock), (detail, {}))
+        self.assertEqual(review(rows, group(rows), KEYS, checks, clock,
+                                trips=[("12:02 AM", "12:09 AM")]), (detail, {}))
+
+    def test_exact_photos_keep_same_minute_motion_and_route_evidence_separate(self):
+        # A second person event is outside the 45s motion margin but still
+        # in the first person group. The competing detection lies between them.
+        rows = [event(120), event(125, PERSON), event(150, PERSON, "other"),
+                event(175, PERSON), event(360), event(361, PERSON)]
+        checks = dict(rooms=[dict(label=k.title()) for k in KEYS], gaps=[])
+        clock = _clock(START, END, timezone.utc)
+
+        def read():
+            groups = group(rows)
+            pairs = matched_pairs(rows, "hall", MID, END, checks, groups)
+            return review(rows, groups, KEYS, checks, clock, available=lambda ids: ids, pairs=pairs,
+                          trips=[("12:02 AM", "12:06 AM")])
+
+        detail, photos = read()
+        self.assertEqual(detail["items"][0]["edges"], detail["patterns"][0]["sightings"])
+        self.assertEqual([x["id"] for x in photos["trip0"]], [rows[i]["id"] for i in (3, 5)])
+        self.assertEqual([x["id"] for x in photos["motion0"]], [rows[i]["id"] for i in (1, 2, 3, 5)])
+        self.assertFalse(any(x["otherPerson"] for x in photos["trip0"]))
+        # Two distinct records at an identical boundary have no unique order.
+        rows.insert(4, dict(rows[3], id="simultaneous"))
+        detail, photos = read()
+        self.assertNotIn("trip0", photos)
+        self.assertIsNone(detail["_exact"]["passage0"])
+        self.assertIn("motion0", photos)
+
+    def test_disjoint_motion_galleries_in_one_passage_period(self):
+        # The two movement periods are 13 minutes apart. One intervening
+        # person event bridges them only for the combined passage gallery.
+        rows = (burst(120) + burst(360) + [event(720, PERSON)] + burst(1140) + burst(1380))
+        checks = dict(rooms=[dict(label=k.title()) for k in KEYS], gaps=[])
+        groups = group(rows)
+        pairs = matched_pairs(rows, "hall", MID, END, checks, groups)
+        self.assertEqual([key for key, _ in pairs], ["passage0", "passage0"])
+        _, photos = review(rows, groups, KEYS, checks, _clock(START, END, timezone.utc),
+                           available=lambda ids: ids, pairs=pairs)
+        self.assertEqual([p["id"] for p in photos["motion0"]], [rows[i]["id"] for i in (1, 3)])
+        self.assertEqual([p["id"] for p in photos["motion1"]], [rows[i]["id"] for i in (6, 8)])
 
     def test_ignores_other_rooms_and_light_and_keeps_boundary_events(self):
         rows = burst(10) + burst(311) + burst(1032) + burst(1190)

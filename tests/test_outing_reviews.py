@@ -28,10 +28,13 @@ class Assessments(unittest.TestCase):
         self.store.folder.mkdir()
         self.store._file(self.day).write_bytes(self.data)
         self.store._saved = {self.day: [self.start, self.digest]}
-        self.events = [dict(id="secret-event", type="person_detected", room_id="hall", at="sample")]
+        self.events = [dict(id=name, type="person_detected", room_id="hall", at=str(i))
+                       for i, name in enumerate(("secret-event", "second-event"), 1)]
+        edges = (("secret-event", 1), ("second-event", 2))
         self.detail = dict(items=[dict(key="passage0", paired=True, edges=["1:15 AM", "1:20 AM"]),
                                   dict(key="passage1", paired=True, edges=[]),
-                                  dict(key="passage2", paired=False, edges=[])])
+                                  dict(key="passage2", paired=False, edges=[])],
+                           _exact=dict(trip0=edges, passage0=edges))
         self.trips = [("1:15 AM", "1:20 AM", "Excluded")]
 
     def context(self, change=None):
@@ -84,6 +87,7 @@ class Assessments(unittest.TestCase):
             self.rows(self.change(first, "incorrect"))
         self.trips = [("1:15 AM -0700", "1:20 AM -0700", "Review"),
                       ("1:15 AM -0800", "1:20 AM -0800", "Possible")]
+        self.detail["_exact"].clear()
         self.assertNotEqual(self.rows()[0]["id"], self.rows()[1]["id"])
         self.trips = [self.trips[0], self.trips[0]]
         self.assertFalse(any("trip0" in x["refs"] for x in self.rows()))

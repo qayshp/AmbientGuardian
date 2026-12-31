@@ -1,16 +1,15 @@
 """Join existing reviews to movement sequences. No persistence during a photo check."""
 from base64 import urlsafe_b64encode
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 import hmac
 import re
 import secrets
 
 from .corrections import CorrectionError
 from .direction import MAX_PAIRS
-from .history import millis
 from .outing_reviews import DIGEST, MAX_ITEMS, fingerprint, targets
-from .passage import BRIEF, JOIN, MAX_GAP, MIN_GAP, PERSON
+from .outings import distinct_events, inner_key
 
 
 def _order(entry):
@@ -22,100 +21,7 @@ def _order(entry):
             - (offset.total_seconds() // 60 if offset else 0))
 
 
-def _signature(sides):
-    """Exact ordered inner event IDs and timestamps, or None when incomplete."""
-    if not isinstance(sides, (list, tuple)) or len(sides) != 2:
-        return None
-    out = []
-    for item in sides:
-        if not isinstance(item, (list, tuple)) or len(item) != 2:
-            return None
-        ident, when = item
-        if not isinstance(ident, str) or not ident or not isinstance(when, int) or isinstance(when, bool):
-            return None
-        out.append((ident, when))
-    return tuple(out)
-
-
-def _pair_signature(pair):
-    sides = []
-    for values, position in ((pair.sightings[0], -1), (pair.sightings[1], 0)):
-        if not values:
-            return None
-        when, event = values[position]
-        ident = event.get("id") if isinstance(event, dict) else None
-        if not isinstance(ident, str) or not ident or not isinstance(when, int) or isinstance(when, bool):
-            return None
-        sides.append([ident, when])
-    return _signature(sides)
-
-
-def _detail_evidence(detail):
-    exact = detail.get("_exact") if isinstance(detail.get("_exact"), dict) else {}
-    raw_items = exact.get("items") if isinstance(exact.get("items"), dict) else {}
-    item_sigs = {key: _signature(value.get("sightings") if isinstance(value, dict) else None)
-                 for key, value in raw_items.items()}
-    raw_patterns = exact.get("patterns") if isinstance(exact.get("patterns"), list) else []
-    pattern_sigs = [_signature(value.get("sightings") if isinstance(value, dict) else None)
-                    for value in raw_patterns]
-    return item_sigs, pattern_sigs
-
-
-def _utc_clock(ms):
-    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%I:%M %p").lstrip("0")
-
-
-def _resolve_decisions(rows, keys, detail, decisions, clock, item_sigs):
-    """Resolve displayed boundaries to one exact person-event pair when possible."""
-    registry = defaultdict(set)
-    for pair in detail.get("items", []):
-        if not isinstance(pair, dict) or not pair.get("paired"):
-            continue
-        edges = pair.get("edges")
-        sig = item_sigs.get(pair.get("key"))
-        if sig is None or not isinstance(edges, (list, tuple)) or len(edges) != 2:
-            continue
-        if all(isinstance(value, str) for value in edges):
-            registry[(edges[0], edges[1])].add(sig)
-    try:
-        hall = keys[1]
-        people = []
-        for event in rows:
-            if event.get("room_id") != hall or event.get("type") != PERSON:
-                continue
-            ident = event.get("id")
-            if not isinstance(ident, str) or not ident:
-                continue
-            people.append((millis(event["at"]), event))
-        people.sort(key=lambda item: item[0])
-        groups = []
-        for when, event in people:
-            if not groups or when - groups[-1][-1][0] > JOIN:
-                groups.append([])
-            groups[-1].append((when, event))
-        for left, right in zip(groups, groups[1:]):
-            a, b = left[0][0], left[-1][0]
-            c, d = right[0][0], right[-1][0]
-            if max(b - a, d - c) > BRIEF or not MIN_GAP <= c - b <= MAX_GAP:
-                continue
-            sig = ((left[-1][1]["id"], b), (right[0][1]["id"], c))
-            labels = (clock(b), clock(c))
-            if all(isinstance(value, str) for value in labels):
-                registry[labels].add(sig)
-    except (ValueError, TypeError, KeyError, OverflowError, IndexError):
-        pass
-    counts = Counter((a, b) for a, b, _ in decisions)
-    result = []
-    for a, b, _ in decisions:
-        if not isinstance(a, str) or not isinstance(b, str) or counts[a, b] != 1:
-            result.append(None)
-            continue
-        candidates = registry.get((a, b), set())
-        result.append(next(iter(candidates)) if len(candidates) == 1 else None)
-    return result
-
-
-def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False, clock=None):
+def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False):
     """Preserve old review IDs. A direction sequence is evidence, not a second vote.
 
     Attach a motion pattern only when its exact inner sightings match one candidate.
@@ -134,36 +40,16 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False,
             start, end = group["start"], group["end"]
         entries[item["id"]] = dict(id=item["id"], start=start, end=end, index=None,
                                    replay=replay and ref.startswith("trip"))
-    clock = clock or _utc_clock
-    item_sigs, pattern_sigs = _detail_evidence(detail)
-    decision_sigs = _resolve_decisions(rows, keys, detail, decisions, clock, item_sigs)
-    signatures = {}
-    for item in items:
-        refs = []
-        for ref in item["refs"]:
-            if ref.startswith("trip"):
-                sig = decision_sigs[int(ref[4:])]
-            else:
-                sig = item_sigs.get(ref)
-            if sig is not None:
-                refs.append(sig)
-        signatures[item["id"]] = refs[0] if len(refs) == len(item["refs"]) and len(set(refs)) == 1 else None
-    pair_sigs = []
-    for index, (key, pair) in enumerate(pairs):
-        derived = _pair_signature(pair)
-        exact = pattern_sigs[index] if index < len(pattern_sigs) else None
-        pair_sigs.append(None if derived is not None and exact is not None and derived != exact
-                         else derived or exact)
-    sig_counts = Counter(sig for sig in pair_sigs if sig is not None)
+    exact = detail.get("_exact", {})
+    pair_sigs = [inner_key(pair.sightings) for _, pair in pairs]
+    sig_counts = Counter(pair_sigs)
     sig_items = defaultdict(list)
     for item in items:
-        sig = signatures[item["id"]]
+        sig = exact.get(item["refs"][0])
         if sig is not None:
-            sig_items[sig].append(item["id"])
-    by_id = {item["id"]: item for item in items}
-    bound = set()
+            sig_items[sig].append(item)
     slots = {}
-    complete = all(e.get("id") for e in rows)
+    complete = distinct_events(rows)
     proof = fingerprint(["motion-v1", keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]]) if complete else None
     for index, ((key, pair), pattern) in enumerate(zip(pairs, detail["patterns"], strict=True)):
@@ -172,23 +58,25 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False,
         # These are the two individual bursts, even when several sequences share a gallery.
         identity = fingerprint([proof, [[e["id"] for _, e in b] for b in pair.bursts],
                                 [[e["id"] for _, e in b] for b in pair.sightings], pair.trail])
-        item = None
         sig = pair_sigs[index]
-        if sig is not None and sig_counts[sig] == 1:
-            candidates = sig_items.get(sig, [])
-            if len(candidates) == 1 and candidates[0] not in bound:
-                item = by_id.get(candidates[0])
-        if item is None:
+        candidates = sig_items.get(sig, [])
+        if sig_counts[sig] == 1 and len(candidates) == 1:
+            item = candidates[0]
+            # Earlier hubs exposed no trip refs for legacy Pair reports. A
+            # standalone motion was already editable under its own ID and slot.
+            if legacy and len(item["refs"]) == 1 and item["refs"][0].startswith("trip"):
+                entry = entries.pop(item["id"])
+                entry["id"] = item["id"] = identity
+                entries[identity] = entry
+        else:
             if len(items) >= MAX_ITEMS or identity in entries:
                 continue
             item = dict(id=identity, original="Pair", refs=[f"motion{index}"])
             items.append(item)
-            by_id[item["id"]] = item
             motion = pattern["motion"]
             entries[identity] = dict(id=identity, start=motion[0][0], end=motion[1][1],
                                      replay=False, index=None)
         entries[item["id"]]["index"] = index
-        bound.add(item["id"])
         slots[index] = fingerprint(["direction-v1", item["id"], identity])
     return dict(outingTargets=items, entries=sorted(entries.values(), key=_order), slots=slots,
                 incomplete=len(slots) != len(pairs) or len(items) >= MAX_ITEMS)
