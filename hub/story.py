@@ -7,7 +7,7 @@ import re
 from statistics import median
 
 from .history import millis
-from .night_checks import INTERRUPTIONS
+from .night_checks import INTERRUPTIONS, SCENE_ONLY
 from . import outings
 from .passage import BRIGHT, DIM, MINUTE, MOTION, PERSON, _label
 from .route_review import assess
@@ -127,8 +127,7 @@ def _account(groups, rows, times, midnight, clock, other, other_label):
     return " ".join(text)
 
 
-def interruptions(checks, clock):
-    """Bound the preview to the longest missed or interrupted interval per room."""
+def _interruption_groups(checks):
     grouped = {}
     for i, room in enumerate(checks["rooms"], 1):
         candidates = (g for g in checks["gaps"] if g["index"] == i and g["reason"] in INTERRUPTIONS)
@@ -136,8 +135,56 @@ def interruptions(checks, clock):
         if gap:
             key = gap["start"], gap["end"], gap["reason"]
             grouped.setdefault(key, []).append(room["label"])
+    return grouped
+
+
+def interruptions(checks, clock):
+    """Bound the preview to the longest missed or interrupted interval per room."""
     return " ".join(f"{_names(group)} · {clock(a)} to {clock(b)}. {why}"
-                    for (a, b, why), group in sorted(grouped.items()))
+                    for (a, b, why), group in sorted(_interruption_groups(checks).items()))
+
+
+def primary_interruption(checks, clock):
+    """Lead with the longest missed or interrupted interval, then its earliest start."""
+    grouped = _interruption_groups(checks)
+    if not grouped:
+        return ""
+    (a, b, why), group = min(grouped.items(),
+                             key=lambda item: (-(item[0][1] - item[0][0]),) + item[0])
+    return f"{_names(group)} · {clock(a)} to {clock(b)} ({_duration(b - a)}). {why}"
+
+
+def gap_coverage(checks, start, end, clock):
+    """Say what each room's checks covered during a quiet interval."""
+    if not checks or end <= start:
+        return ""
+    parts = []
+    for i, room in enumerate(checks["rooms"], 1):
+        gaps = sorted((g for g in checks["gaps"]
+                       if g["index"] == i and g["start"] < end and g["end"] > start),
+                      key=lambda g: (g["start"], g["end"]))
+        if not gaps:
+            parts.append(f"{room['label']} had no flagged interruption in person and scene checks")
+            continue
+        for reason in dict.fromkeys(g["reason"] for g in gaps):
+            spans = []
+            for g in gaps:
+                if g["reason"] != reason:
+                    continue
+                a, b = max(g["start"], start), min(g["end"], end)
+                if spans and a <= spans[-1][1]:
+                    spans[-1] = spans[-1][0], max(spans[-1][1], b)
+                else:
+                    spans.append((a, b))
+            if reason in INTERRUPTIONS:
+                what = "missing or interrupted checks"
+            elif reason == SCENE_ONLY:
+                what = "scene replies only (person detection unavailable)"
+            else:
+                what = f"limited checks ({reason})"
+            for a, b in spans:
+                parts.append(f"{room['label']} had {what} from {clock(a)} to {clock(b)}")
+    return "; ".join(parts)
 
 
 def _coverage(checks):
@@ -183,6 +230,9 @@ def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
     trips = []
     midnight = start + 120*MINUTE
     summary = _account(groups, rows, times, midnight, clock, keys[2], labels[2])
+    timing = movement_timing(rows, start)
+    longest = timing["longest"]
+    gap_note = "" if replay or not longest else gap_coverage(checks, longest[1], longest[2], clock)
     if healthy:
         # A reconstruction lacks per-check evidence. Do not recompute or change
         # the saved estimate. The dated context supplies observational detail.
@@ -193,7 +243,7 @@ def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
         for item in assess(rows, keys, labels, None if replay else checks, series, clock, paired_edges=edges):
             trips.append(dict(start=clock(item["first"]), end=clock(item["last"]),
                               status=item["status"], note=item["note"]))
-    return dict(summary=summary,
+    return dict(summary=summary, interruption=primary_interruption(checks, clock), gapCoverage=gap_note,
                 coverage=_coverage(checks), periods=periods, pauses=pauses, trips=trips,
                 tracks=tracks, labels=ticks, replay=replay)
 
@@ -256,10 +306,12 @@ def followup(report, start, end, zone=None):
     if report["history"].get("status") != "ok":
         return "The archive reported a problem. Morning activity is unknown."
     clock = _clock(start, end, zone)
-    rows = report["events"]
     until = min(report["as_of_ms"], end)
     if until <= start:
         return ""
+    # Never include observations after the reading time on the same window.
+    rows = [row for row in report["events"]
+            if start <= millis(row["at"]) < end and millis(row["at"]) <= until]
     span = f"{clock(start)} to {clock(until)}"
     if not rows:
         return f"{span} · No records were available. Activity is unknown."

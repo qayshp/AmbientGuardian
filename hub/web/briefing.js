@@ -63,9 +63,10 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
 
   const caution = node("div", "", "brief-caution");
   // A dark scene can still report motion and light.
-  const interrupted = gap => ["No checks measured.", "No usable person checks or scene replies.",
+  const interruptedReason = why => ["No checks measured.", "No usable person checks or scene replies.",
     "Incomplete sampling schedule.", "Camera session or timing changed.",
-    "Person checks available. No scene replies."].includes(gap.reason);
+    "Person checks available. No scene replies."].includes(why);
+  const interrupted = gap => interruptedReason(gap.reason);
   if (report.storageProblem) caution.append(node("strong", "Storage problem"), node("p", "Some records may be missing."));
   if (bathroom) {
     const {gaps, rooms} = bathroom;
@@ -739,7 +740,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       activityReview.room + " · Midnight to 7 AM");
     measure("Bathroom trips", possible ? number(possible) + " possible" : "Unknown", "Saved estimate · 10 PM to 7 AM");
     lead.append(list);
+    lead.append(note("These count different things: movement periods group motion anywhere in all rooms " +
+      "(midnight to 7 AM); possible outings count two-burst passage patterns (midnight to 7 AM); " +
+      "bathroom trips use the saved route estimate (10 PM to 7 AM)."));
     if (row.interruptions) lead.append(note("Interrupted checks. Counts cover only the recorded portions."));
+    const counts = [row.periods, data?.starts.length, possible].filter(n => typeof n === "number");
+    if (counts.length > 1 && new Set(counts).size > 1) lead.append(note(
+      "The counts differ because each uses a different signal and window. None replaces another."));
     if (data?.starts.length) {
       const start = data.starts[0], last = data.starts.at(-1);
       lead.append(node("p", data.starts.length === 1 ? "Passage motion began at " + start + "." :
@@ -997,7 +1004,96 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const suffix = activityReview?.account;
     const summary = suffix && outingCounts(row) && night.summary.endsWith(" " + suffix) ?
       night.summary.slice(0, -suffix.length).trimEnd() : night.summary;
-    overview.append(node("p", summary));
+    const opening = node("div", "", "brief-opening");
+    const namesOf = values => new Intl.ListFormat("en", {type: "conjunction"}).format([...new Set(values.filter(Boolean))]);
+    const duration = ms => {
+      const total = Math.round(ms / 60000), hours = Math.floor(total / 60), minutes = total % 60;
+      return (hours ? hours + " hr " : "") + minutes + " min";
+    };
+    // Map host wall times onto the overnight clock starting at 22:00.
+    function nightMinutes(label) {
+      const match = /^(\d{1,2}):(\d\d) ([AP])M(?: [+-]\d{4})?$/.exec(String(label).trim());
+      if (!match) return NaN;
+      const h = Number(match[1]) % 12 + (match[3] === "P" ? 12 : 0);
+      return (h * 60 + Number(match[2]) - 22 * 60 + 1440) % 1440;
+    }
+    function coverageForGap() {
+      if (typeof row?.gapCoverage === "string" && row.gapCoverage) return row.gapCoverage;
+      if (!row?.gapRange || !bathroom?.gaps?.length) return "";
+      const [first, last] = row.gapRange.split(" – ");
+      const a = nightMinutes(first), b = nightMinutes(last);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return "";
+      const parts = [];
+      for (const [i, room] of bathroom.rooms.entries()) {
+        const gaps = bathroom.gaps.filter(g => g.index === i + 1 && g.from < g.until);
+        const overlapping = gaps.filter(g => {
+          const ga = nightMinutes(clock(g.first)), gb = nightMinutes(clock(g.last));
+          return Number.isFinite(ga) && Number.isFinite(gb) && ga < b && gb > a;
+        });
+        if (!overlapping.length) {
+          parts.push(room.label + " had no flagged interruption in person and scene checks");
+          continue;
+        }
+        for (const reason of [...new Set(overlapping.map(g => g.reason))]) {
+          const matching = overlapping.filter(g => g.reason === reason);
+          const spans = [...new Set(matching.map(g => clock(g.first) + " to " + clock(g.last)))];
+          const what = interruptedReason(reason) ? "missing or interrupted checks" :
+            reason === "Scene replies only. Person detection unavailable." ?
+              "scene replies only (person detection unavailable)" : "limited checks (" + reason + ")";
+          parts.push(room.label + " had " + what + " from " + spans.join(" and "));
+        }
+      }
+      return parts.join("; ");
+    }
+    const disruption = (bathroom?.gaps || []).filter(g => interruptedReason(g.reason) &&
+      Number.isFinite(g.from) && Number.isFinite(g.until));
+    if (disruption.length) {
+      const lead = disruption.reduce((best, g) => {
+        const delta = g.until - g.from, prior = best.until - best.from;
+        return delta > prior || (delta === prior && g.from < best.from) ? g : best;
+      });
+      const rooms = namesOf(disruption.filter(g => g.from === lead.from && g.until === lead.until &&
+        g.reason === lead.reason).map(g => bathroom.rooms[g.index - 1]?.label));
+      opening.append(node("p", "Most consequential interruption: " + (rooms ? rooms + " · " : "") +
+        clock(lead.first) + " to " + clock(lead.last) + " (" + duration(lead.until - lead.from) + "). " +
+        lead.reason, "brief-opening-lead"));
+    }
+    const periods = Array.isArray(night.periods) ? night.periods : [];
+    const started = periods.filter(p => {
+      const at = nightMinutes(p.start);
+      return Number.isFinite(at) && at >= 120 && at < 540;
+    });
+    const observed = [];
+    if (started.length) {
+      const count = Number.isInteger(row?.periods) ? row.periods : started.length;
+      const listed = started.slice(0, 4).map(p => p.start + (p.title ? " in " + p.title : ""));
+      const more = started.length - listed.length;
+      observed.push(count + (count === 1 ? " movement period" : " movement periods") + " after midnight" +
+        (listed.length ? ": " + listed.join("; ") + (more ? "; and " + more + " more" : "") : "") + ".");
+    }
+    const outingsData = outingCounts(row);
+    if (outingsData?.starts.length) observed.push(outingsData.starts.length + " possible passage " +
+      (outingsData.starts.length === 1 ? "outing" : "outings") + " after midnight (motion began at " +
+      outingsData.starts.join(", ") + ").");
+    else if (outingsData && row?.saved && row.state === "records") observed.push(
+      "No clear passage pair established a possible outing after midnight.");
+    if (row?.gap) {
+      let line = "Longest gap between motion records: " + row.gap +
+        (row.gapRange ? ", from " + row.gapRange.replace(" – ", " to ") : "") + ".";
+      const coverage = coverageForGap();
+      if (coverage) line += " During that interval, " + coverage + ".";
+      line += " A quiet stretch cannot establish sleep, absence or safety.";
+      observed.push(line);
+    }
+    for (const line of observed) opening.append(node("p", line));
+    if (report.morning) opening.append(note("Morning observations are separate from the overnight window and cover " +
+      String(report.morning).split(" · ")[0] + " only."));
+    if (opening.childElementCount) {
+      overview.append(opening, node("p", summary, "brief-summary"));
+    } else {
+      opening.append(node("p", summary));
+      overview.append(opening);
+    }
     const possible = night.trips.filter(t => t.status === "Possible");
     if (activityReview) overview.append(measures(row, possible.length));
 
@@ -1067,13 +1163,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       }
     }
 
-    if (night.tracks.length && night.labels.length) activityChart(night);
-    if (activityReview) passageReview(activityReview);
     if (report.morning) {
       const morning = section("Morning update");
       morning.classList.add("brief-followup");
       morning.append(node("p", report.morning), note("Separate from the overnight totals."));
     }
+    if (night.tracks.length && night.labels.length) activityChart(night);
+    if (activityReview) passageReview(activityReview);
     comparison(week);
     if (night.periods.length) {
       const periods = section("Periods of movement");

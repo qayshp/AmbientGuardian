@@ -10,8 +10,9 @@ from unittest.mock import patch
 from hub.dashboard import Dashboard
 from hub.history import iso
 from hub.morning import window
+from hub.night_checks import SCENE_ONLY
 from hub.passage import Route
-from hub.story import build
+from hub.story import build, followup, lines, movement_timing
 
 
 class StoryTests(unittest.TestCase):
@@ -128,6 +129,95 @@ class StoryTests(unittest.TestCase):
         self.assertEqual(story["tracks"][2]["bins"][1], "P")
         self.assertIn("Loft", story["summary"])
         self.assertNotIn("slept", story["summary"])
+
+    def test_opening_leads_with_interruption_and_qualifies_the_quiet_gap(self):
+        midnight = self.start + 120 * 60_000
+        for offset, room in [(10, "a"), (25, "b"), (120, "a")]:
+            self.add(midnight + offset * 60_000, room)
+        rooms = [dict(label="Study", total=16200, person=16200, scene=16200),
+                 dict(label="Hall", total=16200, person=0, scene=16200),
+                 dict(label="Loft", total=16200, person=16200, scene=16200)]
+        interrupted = dict(rooms=rooms, gaps=[
+            dict(index=1, start=midnight + 60 * 60_000, end=midnight + 80 * 60_000,
+                 reason="No usable person checks or scene replies."),
+            dict(index=2, start=midnight + 60 * 60_000, end=midnight + 80 * 60_000,
+                 reason=SCENE_ONLY)])
+        report = self.dash.overnight(self.start, self.end)
+        timing = movement_timing(report["events"], self.start)
+        self.assertEqual(len(timing["starts"]), 3)
+        self.assertEqual(timing["gap"], 95)
+        story = build(report, self.start, self.end, ("a", "b", "c"), interrupted, {})
+        self.assertIn("Study · 1:00 AM to 1:20 AM (20 min)", story["interruption"])
+        self.assertIn("Study had missing or interrupted checks from 1:00 AM to 1:20 AM", story["gapCoverage"])
+        self.assertIn("Hall had scene replies only (person detection unavailable) from 1:00 AM to 1:20 AM",
+                      story["gapCoverage"])
+        self.assertIn("Loft had no flagged interruption in person and scene checks", story["gapCoverage"])
+        # The saved narrative text stays separate from the dated opening account.
+        self.assertNotIn("Most consequential interruption", story["summary"])
+        saved = "\n".join(lines(story))
+        self.assertIn("Summary | " + story["summary"], saved)
+        self.assertNotIn("Most consequential interruption", saved)
+        # A scene-only room is qualified without becoming an interruption.
+        scene_only = build(report, self.start, self.end, ("a", "b", "c"),
+                           dict(rooms=rooms, gaps=[interrupted["gaps"][1]]), {})
+        self.assertEqual(scene_only["interruption"], "")
+        self.assertIn("Hall had scene replies only", scene_only["gapCoverage"])
+        self.assertIn("Study had no flagged interruption", scene_only["gapCoverage"])
+        # Fully sampled checks qualify the same interval without a warning.
+        sampled = build(report, self.start, self.end, ("a", "b", "c"), dict(rooms=rooms, gaps=[]), {})
+        self.assertEqual(sampled["interruption"], "")
+        self.assertIn("Study had no flagged interruption", sampled["gapCoverage"])
+        self.assertEqual(len(sampled["gapCoverage"].split("; ")), 3)
+        # An empty night keeps its unknown status and invents no opening claims.
+        empty = build(dict(history=dict(status="ok"), events=[]), self.start, self.end,
+                      ("a", "b", "c"), dict(rooms=rooms, gaps=[]), {})
+        self.assertIn("No records were available", empty["summary"])
+        self.assertEqual((empty["interruption"], empty["gapCoverage"]), ("", ""))
+
+    def test_dated_context_supplies_gap_coverage_without_changing_download(self):
+        midnight = self.start + 120 * 60_000
+        for offset, room in [(10, "a"), (25, "b"), (120, "a")]:
+            self.add(midnight + offset * 60_000, room)
+        checks = dict(
+            rooms=[dict(label="Study", total=16200, person=16200, scene=16200),
+                   dict(label="Hall", total=16200, person=0, scene=16200),
+                   dict(label="Loft", total=16200, person=16200, scene=16200)],
+            gaps=[dict(index=1, start=midnight + 60 * 60_000, end=midnight + 80 * 60_000,
+                       reason="No usable person checks or scene replies."),
+                  dict(index=2, start=midnight + 60 * 60_000, end=midnight + 80 * 60_000,
+                       reason=SCENE_ONLY)])
+        def snapshot(a, b):
+            report = self.dash.morning_snapshot(a, b)
+            report["bathroom_review"] = checks
+            report["story"] = build(report, a, b, ("a", "b", "c"), checks, {})
+            return report
+        writer = self.dash.reports
+        self.assertEqual(writer.check(snapshot, self.end + 60_000), "ready")
+        saved = writer.download(str(self.day))
+        context = self.dash.morning_context(str(self.day))
+        row = context["week"]["rows"][0]
+        self.assertEqual(row["periods"], 3)
+        self.assertEqual(row["gap"], "1 hr 35 min")
+        self.assertIn("12:25 AM – 2:00 AM", row["gapRange"])
+        self.assertIn("Study · 1:00 AM to 1:20 AM", row["interruptions"])
+        self.assertIn("Study had missing or interrupted checks", row["gapCoverage"])
+        self.assertIn("Hall had scene replies only (person detection unavailable)", row["gapCoverage"])
+        self.assertNotIn("story", context)
+        self.assertEqual(writer.download(str(self.day)), saved)
+
+    def test_followup_uses_only_observations_available_at_viewing_time(self):
+        events = [dict(room_id="a", room_label="Study", type="motion_in_view",
+                       at=iso(self.end + 5 * 60_000), id="1", source_id="a"),
+                  dict(room_id="c", room_label="Loft", type="motion_in_view",
+                       at=iso(self.end + 20 * 60_000), id="2", source_id="c"),
+                  dict(room_id="b", room_label="Hall", type="motion_in_view",
+                       at=iso(self.end + 50 * 60_000), id="3", source_id="b")]
+        report = dict(events=events, as_of_ms=self.end + 20 * 60_000, history=dict(status="ok"))
+        text = followup(report, self.end, self.end + 105 * 60_000)
+        self.assertIn("7:00 AM to 7:20 AM", text)
+        self.assertIn("First motion in Study at 7:05 AM", text)
+        self.assertIn("latest motion in this window was in Loft at 7:20 AM", text)
+        self.assertNotIn("Hall", text)
 
     def test_signal_only_and_degraded_are_not_destination_estimates(self):
         report = dict(history=dict(status="degraded"), events=[

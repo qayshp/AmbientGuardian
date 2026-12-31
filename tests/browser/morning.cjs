@@ -245,6 +245,44 @@ async function checkWeek(page, base, narrative, supplement) {
     document.querySelector(".brief-story").append(sample);
     return sample.textContent.includes("45 min");
   }, {date: narrative, week: supplement.week}));
+  // Exercise the opening account with the documented synthetic case:
+  // motion at 00:10, 00:25 and 02:00, a Study interruption and scene-only Hall.
+  assert(await page.evaluate(({date, week}) => {
+    const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
+    const current = week.rows[0];
+    const row = {...current, interruptions: "Study · 1:00 AM to 1:20 AM. No usable person checks or scene replies.",
+      periods: 3, gap: "1 hr 35 min", gapRange: "12:25 AM – 2:00 AM",
+      startSpacing: {minutes: [15, 95], medianMinutes: 55, starts: ["12:10 AM", "12:25 AM", "2:00 AM"]}};
+    delete row.gapCoverage;
+    const fixture = {...report,
+      story: {...report.story, periods: [
+        {start: "12:10 AM", end: "12:10 AM", title: "Study", note: "", motion: 1},
+        {start: "12:25 AM", end: "12:25 AM", title: "Hall", note: "", motion: 1},
+        {start: "2:00 AM", end: "2:00 AM", title: "Study", note: "", motion: 1}],
+        pauses: [{start: "12:10 AM", end: "12:25 AM", duration: "15 min"},
+          {start: "12:25 AM", end: "2:00 AM", duration: "1 hr 35 min"}]},
+      bathroom: {...report.bathroom, rooms: [{label: "Study"}, {label: "Hall"}, {label: "Loft"}],
+        gaps: [
+          {index: 1, first: "01:00", last: "01:20", from: Date.parse(date + "T01:00:00Z"),
+            until: Date.parse(date + "T01:20:00Z"), reason: "No usable person checks or scene replies."},
+          {index: 2, first: "01:00", last: "01:20", from: Date.parse(date + "T01:00:00Z"),
+            until: Date.parse(date + "T01:20:00Z"), reason: "Scene replies only. Person detection unavailable."}]},
+      morning: "7:00 AM to 7:20 AM · First motion in Study at 7:05 AM.",
+      week: {...week, rows: [row, ...week.rows.slice(1)]}};
+    const view = morningBriefing(fixture);
+    const opening = view.querySelector(".brief-opening")?.textContent || "";
+    const lead = opening.indexOf("Most consequential interruption: Study · 1:00 AM to 1:20 AM");
+    return lead === 0 && opening.includes("3 movement periods after midnight") &&
+      /12:10 AM in Study/.test(opening) && /12:25 AM in Hall/.test(opening) &&
+      /Longest gap between motion records: 1 hr 35 min, from 12:25 AM to 2:00 AM/.test(opening) &&
+      /Study had missing or interrupted checks from 1:00 AM to 1:20 AM/.test(opening) &&
+      /Hall had scene replies only \(person detection unavailable\) from 1:00 AM to 1:20 AM/.test(opening) &&
+      /Loft had no flagged interruption in person and scene checks/.test(opening) &&
+      /quiet stretch cannot establish sleep, absence or safety/.test(opening) &&
+      /cover 7:00 AM to 7:20 AM only/.test(opening) &&
+      !!view.querySelector(".brief-followup") &&
+      view.querySelector(".passage-lead").textContent.includes("different signal and window");
+  }, {date: narrative, week: supplement.week}));
   const timing = page.locator(".brief-story .movement-spacing");
   await timing.locator("summary").click();
   assert.match(await timing.innerText(), /1:10 AM → 1:50 AM/);
@@ -643,6 +681,12 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(await page.locator(".routine-edit").count(), 0, "Viewer without a correction grant");
   assert.equal(await page.locator(".outing-review select").count(), 0, "Viewer without an outing grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
+  assert.match(await page.locator(".brief-opening").innerText(), /Most consequential interruption:/);
+  assert.match(await page.locator(".brief-opening").innerText(),
+    /movement periods after midnight|No records were available/);
+  assert.match(await page.locator(".brief-opening").innerText(), /Longest gap between motion records:/);
+  assert.match(await page.locator(".passage-lead").innerText(),
+    /movement periods group motion anywhere.*possible outings count two-burst passage patterns.*saved route estimate/s);
   assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
   assert.equal(await page.locator(".brief-track").count(), 3);
   assert.equal(await page.locator(".brief-track .brief-bin.check-gap").count(), 6);
