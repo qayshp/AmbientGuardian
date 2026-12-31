@@ -81,6 +81,8 @@ Compare scroll distance to the chart and review controls before and after at 320
 
 ## 147
 
+**Status · December 31, 2026.** Implemented on the `fix/147-morning-passage-review` branch for synthetic review. [Early-morning limits and implementation](coverage.md#early-morning-passage-review) and [morning passage tests](../tests/test_morning_passage.py) describe the accepted behavior. No deployment or real household review was performed.
+
 **[P2 · Separate morning passage review](https://github.com/qayshp/AmbientGuardian/issues/147).** Extend [`comparison`](../hub/week.py) and [`followup`](../hub/story.py) using existing events. [`NightChecks.begin`](../hub/night_checks.py) stops collecting at 07:00. [`motion_pairs`](../hub/outings.py) returns an empty list without checks. Treat this as unavailable. Never pass invented empty gap lists to unlock the estimator. Surface observed patterns separately with contrary evidence, photo availability and reasons support is insufficient. Show actual bounds through the earlier of the observation cutoff and 08:45.
 
 Proposed ownership follows the first burst. A 06:58–07:03 sequence appears as crossing the boundary, with context and no new overnight count or duplicate morning lead. A new start exactly at 07:00 belongs to morning. Exclude 08:45 and leave an unfinished 08:44 sequence unresolved. Test a clock-change date, partial data, unavailable records and a gap. Only show a measured zero with sufficient evidence.

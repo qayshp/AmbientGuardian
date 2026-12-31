@@ -644,6 +644,16 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(await page.locator(".outing-review select").count(), 0, "Viewer without an outing grant");
   assert.match(await page.locator(".brief-trip-summary").innerText(), /1 passage to review/);
   assert.match(await page.locator(".brief-followup").innerText(), /First motion in Study at 7:05 AM/);
+  const morningSection = page.locator(".morning-passage");
+  assert.equal(await morningSection.count(), 1);
+  assert.match(await morningSection.innerText(), /Early-morning passage review.*7:00 AM to 8:45 AM/s);
+  assert.match(await morningSection.innerText(), /Separate from overnight totals/);
+  assert.match(await morningSection.innerText(), /Worth reviewing · Checks unavailable/);
+  assert.match(await morningSection.innerText(), /No possible trip count is estimated/);
+  assert.match(await morningSection.innerText(), /Camera checks are unavailable in this window/);
+  assert.equal(await morningSection.locator(".morning-passage-row").count(), 1);
+  assert.match(await page.locator(".morning-passage").innerText(), /Qualifying evidence.*7:20 AM.*7:24 AM/s);
+  assert.equal(await morningSection.locator(".outing-review select").count(), 0);
   assert.equal(await page.locator(".brief-track").count(), 3);
   assert.equal(await page.locator(".brief-track .brief-bin.check-gap").count(), 6);
   assert.match(await page.locator(".brief-caution").innerText(), /dashboard restart/);

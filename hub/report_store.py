@@ -26,6 +26,10 @@ OUTING_PREFIX = ".guardian-outing-corrections-"
 OUTING_STAGE = ".writing-outings"
 DIRECTION_PREFIX = ".guardian-trip-directions-"
 DIRECTION_STAGE = ".writing-directions"
+MORNING_OUTING_PREFIX = ".guardian-morning-outing-corrections-"
+MORNING_OUTING_STAGE = ".writing-morning-outings"
+MORNING_DIRECTION_PREFIX = ".guardian-morning-trip-directions-"
+MORNING_DIRECTION_STAGE = ".writing-morning-directions"
 MAX_TEXT = 2 * 1024 * 1024
 ERRORS = (OSError, ValueError, TypeError, KeyError, OverflowError, sqlite3.Error)
 
@@ -178,22 +182,32 @@ class MorningReports:
         self.corrections(None, now_ms)
         return status
 
-    def _outing_document(self, path, key, start):
+    def _outing_document(self, path, key, start, window="night"):
         doc = json.loads(_read(path, OUTING_LIMIT), object_pairs_hook=unique_fields)
-        outing_reviews.validate_file(doc, self.scope, key, start)
+        outing_reviews.validate_file(doc, self.scope, key, start, window=window)
         return doc
 
-    def _direction_document(self, path, key, start):
+    def _direction_document(self, path, key, start, window="night"):
         doc = json.loads(_read(path, 4096), object_pairs_hook=unique_fields)
-        trip_history.validate_file(doc, self.scope, key, start)
+        trip_history.validate_file(doc, self.scope, key, start, window=window)
         return doc
 
     def _retire_outings(self, now, *, inspect_only=False):
         """A bad correction must not block expiry of separate direction records or vice versa."""
-        try:
-            self._retire_reviews(now, inspect_only, OUTING_PREFIX, OUTING_STAGE, self._outing_document)
-        finally:
-            self._retire_reviews(now, inspect_only, DIRECTION_PREFIX, DIRECTION_STAGE, self._direction_document)
+        errors = []
+        for prefix, staging, read in (
+                (OUTING_PREFIX, OUTING_STAGE, self._outing_document),
+                (MORNING_OUTING_PREFIX, MORNING_OUTING_STAGE,
+                 lambda path, key, start: self._outing_document(path, key, start, "morning")),
+                (DIRECTION_PREFIX, DIRECTION_STAGE, self._direction_document),
+                (MORNING_DIRECTION_PREFIX, MORNING_DIRECTION_STAGE,
+                 lambda path, key, start: self._direction_document(path, key, start, "morning"))):
+            try:
+                self._retire_reviews(now, inspect_only, prefix, staging, read)
+            except (*ERRORS, RecursionError):
+                errors.append(prefix)
+        if errors:
+            raise ValueError("Check managed outing records")
 
     def _retire_reviews(self, now, inspect_only, prefix, staging, read):
         if not self.folder.exists():
@@ -223,10 +237,21 @@ class MorningReports:
 
     def outings(self, context, now, change=None):
         """Do not attach reviews to changed reports or grant access to any photo."""
-        items = context.pop("outingTargets", [])
+        self._outings(context, now, change, window_kind="night")
+
+    def morning_outings(self, context, now, change=None):
+        self._outings(context, now, change, window_kind="morning")
+
+    def _outings(self, context, now, change, *, window_kind):
+        morning = window_kind == "morning"
+        target_key = "morningOutingTargets" if morning else "outingTargets"
+        review_key = "morningOutingReviews" if morning else "outingReviews"
+        prefix = MORNING_OUTING_PREFIX if morning else OUTING_PREFIX
+        stage = MORNING_OUTING_STAGE if morning else OUTING_STAGE
+        items = context.pop(target_key, [])
         key, digest = context["date"], context["digest"]
         if change is not None:
-            outing_reviews.validate(key, change)
+            outing_reviews.validate(key, change, window=window_kind)
         try:
             with self._edit_lock:
                 _check(self.folder, folder=True)
@@ -235,10 +260,14 @@ class MorningReports:
                     if change is not None:
                         raise CorrectionError(404)
                     return
-                path = self.folder / (OUTING_PREFIX + key + ".json")
+                path = self.folder / (prefix + key + ".json")
                 exists = path.exists() or path.is_symlink()
-                doc = self._outing_document(path, key, start) if exists else dict(
-                    format=1, archive=self.scope, date=key, start=start, report=digest, entries={})
+                if exists:
+                    doc = self._outing_document(path, key, start, window_kind)
+                else:
+                    doc = dict(format=1, archive=self.scope, date=key, start=start, report=digest, entries={})
+                    if morning:
+                        doc["window"] = "morning"
                 if doc["report"] != digest:
                     raise ValueError("Different saved report")
                 result, changed = outing_reviews.annotate(doc, items, change)
@@ -248,32 +277,43 @@ class MorningReports:
                     if not text or hashlib.sha256(text).hexdigest() != digest:
                         raise CorrectionError(409)
                 if changed:
-                    outing_reviews.validate_file(doc, self.scope, key, start)
+                    outing_reviews.validate_file(doc, self.scope, key, start, window=window_kind)
                     data = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("ascii")
                     if len(data) > OUTING_LIMIT:
                         raise ValueError("Too many outing corrections")
-                    _write(path, data, replace=exists, staging=OUTING_STAGE)
+                    _write(path, data, replace=exists, staging=stage)
                 if items or result["unmatched"]:
-                    context["outingReviews"] = result
+                    if morning and review_key in context:
+                        prior = context[review_key]
+                        merged = prior["items"] + result["items"]
+                        result = dict(items=merged, unmatched=prior["unmatched"] + result["unmatched"])
+                    context[review_key] = result
         except CorrectionError:
             raise
         except (*ERRORS, RecursionError) as exc:
             if change is not None:
                 raise CorrectionError(503) from exc
-            context["outingUnavailable"] = True
+            context["morningOutingUnavailable" if morning else "outingUnavailable"] = True
 
-    def _directions(self, entry, now, change, plans):
+    def _directions(self, entry, now, change, plans, *, window_kind="night"):
+        morning = window_kind == "morning"
         key, digest = entry["date"], entry["digest"]
+        prefix = MORNING_DIRECTION_PREFIX if morning else DIRECTION_PREFIX
+        stage = MORNING_DIRECTION_STAGE if morning else DIRECTION_STAGE
         with self._edit_lock:
             _check(self.folder, folder=True)
             start, end = window(_day(key), self.zone)
             if start <= cutoff(now, self.annual_since) or end > now:
                 raise CorrectionError(404)
-            path = self.folder / (DIRECTION_PREFIX + key + ".json")
+            path = self.folder / (prefix + key + ".json")
             exists = path.exists() or path.is_symlink()
-            doc = self._direction_document(path, key, start) if exists else dict(
-                format=1, archive=self.scope, date=key, start=start, report=digest, revision=0,
-                side=None, entries={})
+            if exists:
+                doc = self._direction_document(path, key, start, window_kind)
+            else:
+                doc = dict(format=1, archive=self.scope, date=key, start=start, report=digest, revision=0,
+                           side=None, entries={})
+                if morning:
+                    doc["window"] = "morning"
             if doc["report"] != digest:
                 raise ValueError("Different saved report")
             if change is not None:
@@ -281,9 +321,9 @@ class MorningReports:
                 if not text or hashlib.sha256(text).hexdigest() != digest:
                     raise CorrectionError(409)
                 trip_history.update(doc, entry["slots"], change, plans, max(now, int(time.time() * 1000)))
-                trip_history.validate_file(doc, self.scope, key, start)
+                trip_history.validate_file(doc, self.scope, key, start, window=window_kind)
                 data = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("ascii")
-                _write(path, data, replace=exists, staging=DIRECTION_STAGE)
+                _write(path, data, replace=exists, staging=stage)
             return doc
 
     def trip_history(self, context, catalogs, now, *, images, change=None, plans=()):
@@ -316,6 +356,35 @@ class MorningReports:
             summaries.append(row)
         if summaries:
             context["tripHistory"] = summaries
+
+    def morning_trip_history(self, context, catalogs, now, *, images, change=None, plans=()):
+        """Separate, window-specific direction history for the selected morning."""
+        selected = context["date"]
+        if change is not None:
+            if not images:
+                raise CorrectionError(403)
+            if selected not in catalogs:
+                raise CorrectionError(409)
+        summaries = []
+        for day, entry in catalogs.items():
+            if day != selected:
+                continue
+            doc = None
+            if images:
+                try:
+                    doc = self._directions(entry, now, change, plans, window_kind="morning")
+                except CorrectionError:
+                    if change is not None:
+                        raise
+                except (*ERRORS, RecursionError) as exc:
+                    if change is not None:
+                        raise CorrectionError(503) from exc
+            row = trip_history.summary(context, entry, doc, selected=True, reviews_key="morningOutingReviews",
+                                       unavailable_key="morningOutingUnavailable")
+            row["directionsAvailable"] = doc is not None
+            summaries.append(row)
+        if summaries:
+            context["morningTripHistory"] = summaries
 
     def corrections(self, context, now, change=None):
         """Clean up on the report cycle. Reads never write or repair private files."""
