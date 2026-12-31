@@ -247,6 +247,67 @@ class RoutineTests(TestCase):
         self.assertIn("A brief separate period was recorded from 4:30 AM to 4:38 AM.", start["reason"])
         self.assertNotRegex(start["reason"].lower(), r"\bwoke\b|\bwake time\b")
 
+    def test_morning_uses_all_directly_related_support_without_chaining(self):
+        # The first repeat must not hide a later period directly related to 05:00.
+        self.run_of_motion(240, 8)    # 02:00-02:08 earlier context
+        self.run_of_motion(420, 30)   # 05:00-05:30
+        self.run_of_motion(470, 8)    # 05:50-05:58
+        self.run_of_motion(498, 30)   # 06:18-06:48, 48 minutes after 05:30
+        start = self.routine()["start"]
+        self.assertEqual(start["time"], "5:00 AM")
+        self.assertIn("Movement continued from 5:00 AM to 5:30 AM, followed by another stretch "
+                      "from 6:18 AM to 6:48 AM.", start["reason"])
+        self.assertIn("A brief separate period was recorded from 5:50 AM to 5:58 AM.",
+                      start["reason"])
+        # A chain through an intermediate repeat cannot make 07:10 support 05:00.
+        self.rows.clear()
+        self.run_of_motion(240, 8)
+        self.run_of_motion(420, 30)   # 05:00-05:30
+        self.run_of_motion(480, 8)    # 06:00-06:08, related to 05:00
+        self.run_of_motion(550, 18)   # 07:10-07:28, 100 minutes after 05:30
+        start = self.routine()["start"]
+        self.assertIsNone(start["time"])
+        self.assertNotIn("followed by another stretch from 7:10 AM", start["reason"])
+        self.assertIn("A brief separate period was recorded from 7:10 AM to 7:28 AM.",
+                      start["reason"])
+
+    def test_morning_uses_only_evidence_coverage_and_repeat_does_not_extend_it(self):
+        self.run_of_motion(240, 8)    # 02:00-02:08 earlier context
+        self.run_of_motion(500, 30)   # 06:20-06:50 sufficient on its own
+        self.run_of_motion(560, 8)    # 07:20-07:28 later repeat
+        gap = "Gap | 1 | 06:55 to 06:56 | No usable person checks or scene replies.\n"
+        start = self.routine(gaps=gap)["start"]
+        self.assertEqual(start["time"], "6:20 AM")
+        self.assertIn("Movement continued from 6:20 AM to 6:50 AM.", start["reason"])
+        self.assertIn("A brief separate period was recorded from 7:20 AM to 7:28 AM.",
+                      start["reason"])
+        # The supporting period still needs coverage.
+        blocked = self.routine(gaps="Gap | 1 | 06:40 to 06:41 | "
+                                          "No usable person checks or scene replies.\n")["start"]
+        self.assertIsNone(blocked["time"])
+        self.assertIn("The first motion after 7 AM was at 7:20 AM.", blocked["reason"])
+
+    def test_morning_coverage_loss_keeps_first_motion_visible(self):
+        self.run_of_motion(240, 8)
+        self.run_of_motion(522, 34)   # 06:42-07:16
+        start = self.routine(gaps="Gap | 1 | 06:55 to 06:56 | "
+                                   "No usable person checks or scene replies.\n")["start"]
+        self.assertIsNone(start["time"])
+        self.assertIn("Missing camera readings or a session change overlap the activity pattern.",
+                      start["reason"])
+        self.assertIn("The first motion after 7 AM was at 7:00 AM.", start["reason"])
+
+    def test_morning_uncorroborated_duration_is_not_described_as_brief(self):
+        for t in range(405, 586):     # 04:45-07:45 uncorroborated motion
+            self.add(t)
+        start = self.routine()["start"]
+        self.assertIsNone(start["time"])
+        self.assertIn("A sustained separate period was recorded from 4:45 AM to 7:45 AM.",
+                      start["reason"])
+        self.assertIn("No nearby person detection corroborated it.", start["reason"])
+        self.assertNotIn("brief", start["reason"].lower())
+        self.assertIn("The first motion after 7 AM was at 7:00 AM.", start["reason"])
+
     def test_arrival_before_four_checks_follow_up_including_after_cutoff(self):
         # Control: an ordinary late approach before the cutoff is accepted.
         self.approach(357)  # C 03:57, B 03:58, A 03:59

@@ -64,13 +64,16 @@ def _unknown(reason):
     return dict(time=None, reason=reason)
 
 
-def _estimate(at, reason, clock, checks, first, last):
+def _estimate(at, reason, clock, checks, first, last, context=""):
     losses, sparse = checks
+    detail = f" {context}" if context else ""
     if any(a < last and b > first for a, b in losses):
-        return _unknown("Missing camera readings or a session change overlap the activity pattern.")
+        return _unknown("Missing camera readings or a session change overlap the activity pattern."
+                        + detail)
     count = sum(t < last and t + MINUTE > first for t in sparse)
     if count >= 5:
-        return _unknown("Five or more minutes of sparse scene readings make this change unclear.")
+        return _unknown("Five or more minutes of sparse scene readings make this change unclear."
+                        + detail)
     warning = (" Some camera readings were sparse." if count else
                " Camera coverage may be incomplete.")
     return dict(time=clock(at), reason=reason + warning)
@@ -109,7 +112,7 @@ def _support_note(first, support, final, clock):
 
 
 def _observations(groups, support, opening, clock, first):
-    """Keep first motion and separate brief periods visible beside the estimate."""
+    """Keep first motion and separate periods visible beside the estimate."""
     notes = []
     if first is not None:
         notes.append(f"The first motion after 7 AM was at {clock(first)}.")
@@ -117,13 +120,37 @@ def _observations(groups, support, opening, clock, first):
     for group in separate[:3]:
         span = (f"at {clock(group.start)}" if group.start == group.end else
                 f"from {clock(group.start)} to {clock(group.end)}")
-        if group.sustained(30, 8):
-            notes.append(f"Separate sustained movement ran {span}.")
-        else:
-            notes.append(f"A brief separate period was recorded {span}.")
+        # Duration does not depend on person corroboration. State that separately.
+        sustained = group.end - group.start >= 30*MINUTE and group.active >= 8
+        note = (f"A {'sustained' if sustained else 'brief'} separate period "
+                f"was recorded {span}.")
+        if not group.person:
+            note += " No nearby person detection corroborated it."
+        notes.append(note)
     if len(separate) > 3:
         notes.append(f"{len(separate) - 3} more separate morning periods were recorded.")
     return notes
+
+
+def _support(first, groups, cutoff):
+    """Find the least directly related evidence that can support one candidate."""
+    extended = first.sustained(30, 8)
+    if extended and first.end >= cutoff:
+        return [first], first.end
+    related = [g for g in groups if g.start > first.end and g.sustained()
+               and g.start - first.end <= REPEAT_LIMIT
+               and g.end - first.start >= 30*MINUTE]
+    qualifying = [g for g in related if g.end >= cutoff]
+    if qualifying:
+        later = min(qualifying, key=lambda g: g.end)
+        return [first, later], later.end
+    if extended:
+        later = max(related, key=lambda g: g.end, default=None)
+        return ([first, later], later.end) if later else ([first], first.end)
+    if related:
+        later = max(related, key=lambda g: g.end)
+        return [first, later], later.end
+    return None
 
 
 def _morning(groups, end, clock, losses, first_motion=None):
@@ -139,18 +166,10 @@ def _morning(groups, end, clock, losses, first_motion=None):
         prior = group
     quiet = None
     for first in reversed(candidates):
-        later = next((g for g in groups if g.start > first.end and g.sustained()), None)
-        related = (later is not None and later.start - first.end <= REPEAT_LIMIT
-                   and later.end - first.start >= 30*MINUTE)
-        extended = first.sustained(30, 8)
-        if extended and related:
-            support, final = [first, later], later.end
-        elif extended:
-            support, final = [first], first.end
-        elif related:
-            support, final = [first, later], later.end
-        else:
+        chosen = _support(first, groups, cutoff)
+        if not chosen:
             continue
+        support, final = chosen
         note = _support_note(first, support, final, clock)
         observations = _observations(groups, support, opening, clock, first_motion)
         # Assess quiet against this candidate's own or genuinely related activity.
@@ -162,7 +181,9 @@ def _morning(groups, end, clock, losses, first_motion=None):
                   "There was at least an hour without sustained movement beforehand.")
         if observations:
             reason += " " + " ".join(observations)
-        return _estimate(first.start, reason, clock, losses, first.start-LULL, final)
+        # Keep the first motion visible if coverage blocks this estimate.
+        return _estimate(first.start, reason, clock, losses, first.start-LULL, final,
+                         " ".join(observations))
     if quiet:
         first, support, final = quiet
         reason = [_support_note(first, support, final, clock),

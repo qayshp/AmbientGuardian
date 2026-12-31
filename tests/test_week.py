@@ -6,7 +6,7 @@ import unittest
 
 from hub import outing_reviews, outings
 from hub.events import WindowTooLarge
-from hub.history import iso
+from hub.history import iso, millis
 from hub.morning import DAY, render, window
 from hub.night_checks import camera_checks
 from hub.passage import MINUTE, Route
@@ -417,6 +417,79 @@ class WeekTests(unittest.TestCase):
         self.assertIn("The first motion after 7 AM was at 7:00 AM.", reason)
         self.assertIn("A brief separate period was recorded from 4:30 AM to 4:38 AM.", reason)
         self.assertNotRegex(reason.lower(), r"\bwoke\b|\bwake time\b")
+
+    def test_week_morning_uses_all_directly_related_support_without_chaining(self):
+        def run(first, span):
+            for t in range(first, first + span + 1, 2):
+                self.add(0, t)
+            self.add(0, first + 2, "person_detected")
+        for first, span in ((240, 8), (420, 30), (470, 8), (498, 30)):
+            run(first, span)
+        row = self.week()["rows"][0]
+        start = row["routine"]["start"]
+        self.assertEqual(start["time"], "5:00 AM")
+        self.assertIn("Movement continued from 5:00 AM to 5:30 AM, followed by another stretch "
+                      "from 6:18 AM to 6:48 AM.", start["reason"])
+        self.assertIn("A brief separate period was recorded from 5:50 AM to 5:58 AM.",
+                      start["reason"])
+
+    def test_week_morning_uses_only_supporting_coverage(self):
+        def run(first, span):
+            for t in range(first, first + span + 1, 2):
+                self.add(0, t)
+            self.add(0, first + 2, "person_detected")
+        run(240, 8)
+        run(500, 30)   # 06:20-06:50
+        run(560, 8)    # 07:20-07:28 later repeat
+        a, b = self.bounds[0]
+        checks = dict(rooms=[dict(label=k, person=99, total=120, scene=110) for k in "abc"],
+                      other="c", outcomes=[], gaps=[dict(index=1, start=a+535*MINUTE,
+                                                         end=a+536*MINUTE,
+                                                         reason="No usable person checks or scene replies.")])
+        night = [e for e in self.reports[a]["events"] if a <= millis(e["at"]) < b]
+        snapshot = dict(self.reports[a], events=night, bathroom_review=checks)
+        self.copies[str(self.day)] = render(snapshot, a, b, timezone.utc)
+        row = self.week()["rows"][0]
+        start = row["routine"]["start"]
+        self.assertEqual(start["time"], "6:20 AM")
+        self.assertIn("A brief separate period was recorded from 7:20 AM to 7:28 AM.",
+                      start["reason"])
+
+    def test_week_morning_coverage_loss_keeps_first_motion(self):
+        def run(first, span):
+            for t in range(first, first + span + 1, 2):
+                self.add(0, t)
+            self.add(0, first + 2, "person_detected")
+        run(240, 8)
+        run(522, 34)   # 06:42-07:16
+        a, b = self.bounds[0]
+        checks = dict(rooms=[dict(label=k, person=99, total=120, scene=110) for k in "abc"],
+                      other="c", outcomes=[], gaps=[dict(index=1, start=a+535*MINUTE,
+                                                         end=a+536*MINUTE,
+                                                         reason="No usable person checks or scene replies.")])
+        night = [e for e in self.reports[a]["events"] if a <= millis(e["at"]) < b]
+        snapshot = dict(self.reports[a], events=night, bathroom_review=checks)
+        self.copies[str(self.day)] = render(snapshot, a, b, timezone.utc)
+        row = self.week()["rows"][0]
+        self.assertEqual(row["morning"], "7:00 AM")
+        start = row["routine"]["start"]
+        self.assertIsNone(start["time"])
+        self.assertIn("Missing camera readings or a session change overlap the activity pattern.",
+                      start["reason"])
+        self.assertIn("The first motion after 7 AM was at 7:00 AM.", start["reason"])
+
+    def test_week_morning_uncorroborated_duration_is_not_brief(self):
+        for t in range(405, 586):     # 04:45-07:45 uncorroborated motion
+            self.add(0, t)
+        row = self.week()["rows"][0]
+        self.assertEqual(row["morning"], "7:00 AM")
+        start = row["routine"]["start"]
+        self.assertIsNone(start["time"])
+        self.assertIn("A sustained separate period was recorded from 4:45 AM to 7:45 AM.",
+                      start["reason"])
+        self.assertIn("No nearby person detection corroborated it.", start["reason"])
+        self.assertNotIn("brief", start["reason"].lower())
+        self.assertIn("The first motion after 7 AM was at 7:00 AM.", start["reason"])
 
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):
