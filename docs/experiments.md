@@ -2,6 +2,15 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 31, 2026 · Camera availability notices
+
+[PR #158](https://github.com/qayshp/AmbientGuardian/pull/158) implemented [#149](https://github.com/qayshp/AmbientGuardian/issues/149) following separate operator approval. The tree merged at `e452757` matched [tested revision `3b6457e`](https://github.com/qayshp/AmbientGuardian/actions/runs/53007680287). Linux, Windows and the isolated companion package passed.
+
+- **Simulation.** Twenty notice tests passed, including simultaneous interruptions, repeated frames, stale snapshots, a restart, loss during the hold, endpoint removal, independent switches, ambiguous provider response and intercepted encrypted requests. The complete Windows suite passed 509 tests with two skips for symlink privileges and an optional historical route integration. The Chrome morning rehearsal, a separate phone-sized WebKit control check and the scripted and declarative notification simulation passed. The new [camera suite](../tests/test_camera_notice.py) and [worker test](../tests/browser/camera-push.cjs) require no real subscription.
+- **Installation.** Verified the previous inventory, rehearsed switching, restoring and rejecting a mismatched file on disposable copies and checked the approved device and camera mappings with delivery blocked. The viewer alone restarted. The viewer server, notice modules and two notification scripts came from `3b6457e`. The existing dashboard interface remained at `9249a82` and the writer and loopback interface at `7bbea6a`. The served scripts matched and a reader without the notice grant could not access subscription controls.
+- **Activation.** The separate named-room preference was enabled for the approved enrollment. Confirmed the active observer, advancing counters for each approved source, healthy archive, unchanged report inventory, unchanged morning enrollment and same-day provider acceptance record. No camera was deliberately interrupted and no real test push was sent. A worker check is different from a delivery test.
+- **Next evidence.** On the next naturally qualifying outage, distinguish the local claim, provider response, phone display and tap. Check restoration separately. Keep incident times, room names and private settings out of public evidence. [Timing and limitations](coverage.md#optional-camera-notices) · [Operations and rollback](../hub/README.md#camera-alerts).
+
 ## December 31, 2026 · Camera updates
 
 [PR #150](https://github.com/qayshp/AmbientGuardian/pull/150) for [#137](https://github.com/qayshp/AmbientGuardian/issues/137) passed [Linux, Windows and packaging](https://github.com/qayshp/AmbientGuardian/actions/runs/52948281600). The merged tree at `83a3404` matched `9249a82`. The [camera panel](../hub/README.md#sample-quality) reads existing diagnostics. Saved coverage and collector behavior are unchanged.
