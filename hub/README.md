@@ -56,6 +56,12 @@ The demo moves a colored rectangle across the public Chelsea cat photograph and 
 
 ### Sample quality
 
+Open **Camera updates** above Room overview, Event timeline or a morning briefing. It covers all devices even when the timeline is filtered. The header names cameras missing updates, shows elapsed time during a gap and briefly calls out a gap ending. Expand it for the last accepted update in your local time zone, retry information and the most recent recovery. If two devices share a room, the summary includes the device names. A working connection, a frozen image or a different camera reporting cannot end a gap.
+
+**Delayed** means one or two missed checks. **Updates unavailable** means at least three. A device with no usable reply this session has no known start time for the loss. **Motion and light only** can mean the view is too dark to check for people. **Disabled** means excluded in settings. A local Stop can look like a connection failure. Check the device before assuming a cause. The [timing rules](../docs/coverage.md#camera-updates) describe how to read these estimates.
+
+An older briefing still describes the saved night. The separately dated header answers what is happening **now**. Camera alerts remain a [proposal](../docs/coverage.md#optional-camera-notices). The morning reminder is unchanged.
+
 **Waiting for the next camera check** means a previously usable result expired. A working camera can show this between replies. **Current location unknown** stays in place if conflicting detections expire one at a time. Only a new unambiguous hub result can name a current room. **Last seen** keeps its original time.
 
 For a slow source, compare [usable checks and current results](../docs/coverage.md#usable-checks-and-current-readings) before changing settings. The optional [timing breakdown](../docs/coverage.md#where-a-frame-spends-its-two-seconds) measures stages on the local hub without another camera request.

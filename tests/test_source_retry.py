@@ -85,6 +85,66 @@ class RetryTests(unittest.TestCase):
         self.assertEqual((health["recoveries"], health["backoff"], health["last_reply_s"]), (1, 1, .5))
         self.assertIsNone(health["retry_in_s"])
 
+    def test_stalled_source_scene_recovery_and_repeat_preserve_peer_and_history(self):
+        clock = self.enterContext(patch("hub.dashboard.time.monotonic", return_value=0))
+        wall = self.enterContext(patch("hub.dashboard.time.time", return_value=1_719_999_999))
+        peer = ("b", "http://127.0.0.1:23002/v1/frame", "test-peer")
+        server = Dashboard([self.source, peer], self.folder / "pair", False)
+        self.addCleanup(server.state.close)
+        cameras = {"a": self.camera, "b": Mock()}
+        first = dict(health="ok", freshness="fresh", age_upper_ms=300, time_basis="fixture-production",
+                     session="fixture", sequence=1, capture_elapsed_ms=1000, person_visible=True, scene_supported=True)
+
+        def sample(at, reply, *, peer_visible=False):
+            clock.return_value = at + 1  # The first frame postdates startup.
+            wall.return_value = 1_720_000_000 + at
+            cameras["a"].dashboard_sample.return_value = reply, None
+            cameras["b"].dashboard_sample.return_value = dict(
+                first, sequence=at + 1, capture_elapsed_ms=(at + 1) * 1000, person_visible=peer_visible), None
+            n, revisions = server.state.begin_round(cameras)
+            for source in server.sources:
+                server.sample(source, cameras, revisions[source[0]], n, self.stop)
+            clock.return_value += .5
+            result = server.snapshot()
+            self.assertEqual(result["source_health"]["b"]["last_reply_s"], .5)
+            return result
+
+        initial = sample(0, first)
+        failure = dict(health="source_unreachable", freshness="unknown")
+        sample(3, failure)
+        delayed = sample(4, failure)["source_health"]["a"]
+        self.assertFalse(delayed["gap"])
+        self.assertEqual((delayed["consecutive"], delayed["retry_in_s"]), (2, .5))
+        self.assertEqual(self.camera.dashboard_sample.call_count, 2)
+        # A network reply with the old frame cannot end the interruption.
+        gap = sample(18, first, peer_visible=True)
+        health = gap["source_health"]["a"]
+        self.assertTrue(health["gap"])
+        self.assertEqual((health["consecutive"], health["last_reply_s"]), (3, 18.5))
+        self.assertEqual(gap["current"]["room"], server.settings["b"]["room"])
+        self.assertEqual([event["source_id"] for event in gap["events"]], ["b", "a"])
+        self.assertEqual(gap["events"][1:], initial["events"])
+
+        scene = dict(first, sequence=2, capture_elapsed_ms=21000, health="unusable_frame",
+                     error="low_contrast", person_visible=None)
+        recovered = sample(20, scene)
+        self.assertFalse(recovered["source_health"]["a"]["gap"])
+        self.assertEqual(recovered["sources"][0]["status"], "unknown")
+        self.assertTrue(recovered["sources"][0]["scene_supported"])
+        self.assertIsNone(recovered["current"]["room"])
+        repeat = sample(22, scene)
+        health = repeat["source_health"]["a"]
+        self.assertEqual((health["consecutive"], health["recoveries"], health["last_reply_s"]), (1, 1, 2.5))
+        self.assertEqual(health["last_recovery_s"], 2.5)
+        self.assertIsNone(repeat["sources"][0]["scene_supported"])
+        disabled = server.set_settings({"sources": [dict(item, id=key, enabled=key != "a")
+                                                    for key, item in server.settings.items()]})
+        self.assertEqual(disabled["sources"][0]["status"], "disabled")
+        self.assertNotIn("a", disabled["source_health"])
+        self.assertEqual(disabled["source_health"]["b"], repeat["source_health"]["b"])
+        self.assertEqual(disabled["events"], gap["events"])
+        self.assertEqual(disabled["last_seen"]["at"], gap["last_seen"]["at"])
+
     def test_slow_post_request_pairing_check_cannot_extend_a_sighting(self):
         binding = Mock(spec=Binding)
         self.server.bindings["a"] = binding
