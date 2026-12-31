@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from hub.history import iso
 from hub.morning import group_records, render, window
+from hub.night_checks import NO_SCENE
 
 MORNING = date(2026, 1, 4)
 START, END = window(MORNING, timezone.utc)
@@ -92,6 +93,22 @@ process.stdout.write(JSON.stringify(parseMorningSnapshot(input, process.argv[1])
         self.assertIsNone(self.parse(text.replace("3 records", "4 records")))
         self.assertIsNone(self.parse(text, date(2026, 1, 5)))
         self.assertIsNone(self.parse(text + "Unknown new section\n"))
+
+    def test_zero_scene_gap_is_preserved_by_browser_parser(self):
+        checks = dict(rooms=[dict(label="Study", person=1, total=16200, scene=0),
+                             dict(label="Hall", person=16200, total=16200, scene=16200),
+                             dict(label="Den", person=16200, total=16200, scene=16200)],
+                      other="Den", outcomes=[],
+                      gaps=[dict(index=1, start=START + 120*60_000, end=START + 121*60_000,
+                                 reason=NO_SCENE)])
+        snapshot = report([event(START + 10*60_000)])
+        snapshot["bathroom_review"] = checks
+        snapshot["passage_review"] = {"reason": "No passage records. Trip count and time away are unknown."}
+        data = self.parse(render(snapshot, START, END, timezone.utc))
+        self.assertIsNotNone(data)
+        self.assertEqual(data["bathroom"]["rooms"][0]["scene"], 0)
+        self.assertEqual(data["bathroom"]["gaps"][0]["reason"], NO_SCENE)
+        self.assertEqual(data["bathroom"]["gaps"][0]["index"], 1)
 
     def test_missing_coverage_and_no_activity_inferences(self):
         empty = report([])

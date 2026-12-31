@@ -16,7 +16,8 @@ from hub.dashboard import Dashboard, DashboardServer
 from hub.history import History, iso
 from hub.managed import HISTORY, HOST, KEY, PASSAGE, SETTINGS, SOURCES, preflight
 from hub.morning import DAY, render, window
-from hub.night_checks import INTERRUPTIONS, LIMITED_PERSON, SCENE_ONLY
+from hub.night_checks import (INTERRUPTIONS, LIMITED_PERSON, NO_SCENE, SCENE_ONLY, Point,
+                              camera_checks, saved_checks)
 from hub.passage import MINUTE, Route
 from hub.retention import change_policy
 from hub.supervisor import put
@@ -38,6 +39,29 @@ def synthetic(minutes=(110, 122, 137, 146, 220, 267), day=FIRST, zone=UTC):
                   bathroom_review=dict(rooms=[dict(label="Demo", total=16200, person=0, scene=16200)
                                               for _ in range(3)], gaps=[], other="Demo", outcomes=[]))
     return report, start, end
+
+
+def full_night(defect=False, day=FIRST, zone=UTC):
+    """Comparison fixture: a complete 22:00-07:00 schedule for three rooms."""
+    start, end = window(day, zone)
+    keys = ("Study", "Passage", "Den")
+    series = {}
+    for key in keys:
+        if defect and key == "Den":
+            bad = start + 120 * MINUTE
+            series[key] = tuple(
+                Point(slot, person=slot == bad, scene=False)
+                if bad <= slot < bad + MINUTE else Point(slot, True, True)
+                for slot in range(start, end, 2000))
+        else:
+            series[key] = tuple(Point(slot, True, True) for slot in range(start, end, 2000))
+    _, checks = camera_checks(ROUTE, {key: key for key in keys}, {}, series, start, end)
+    report = dict(as_of_ms=end, history=dict(persistent=True, status="ok"),
+                  events=[dict(at=iso(start + minute*MINUTE), type="motion_in_view",
+                               room_id="Study", room_label="Study")
+                          for minute in (110, 122, 137, 146, 220, 267)],
+                  bathroom_review=checks)
+    return report, render(report, start, end, zone), checks, start, end
 
 
 class Measurement(unittest.TestCase):
@@ -75,6 +99,33 @@ class Measurement(unittest.TestCase):
         self.assertEqual(self.sample()["quality"], "ok")
         self.checks["rooms"][2]["scene"] -= 1
         self.assertEqual(self.sample()["quality"], "coverage")
+
+    def test_zero_scene_minute_with_limited_person_interrupts_qualifying_night(self):
+        report, copy, checks, start, end = full_night(defect=True)
+        self.assertEqual(checks["rooms"][2],
+                         dict(label="Den", total=16200, person=16171, scene=16170))
+        self.assertEqual(checks["gaps"], [dict(index=3, start=start + 120*MINUTE,
+                                               end=start + 121*MINUTE, reason=NO_SCENE)])
+        self.assertIn("Room 3 | 16171 of 16200 person checks usable | 16170 scene replies | Den", copy)
+        self.assertEqual(saved_checks(copy, start, end, UTC)["gaps"], checks["gaps"])
+        self.assertEqual(n.quality(copy, start, end, UTC), "interrupted")
+        self.assertEqual(n.measure(FIRST, report, copy, 1, zone=UTC),
+                         dict(quality="interrupted", periods=3, spacing=None, gap=74))
+        healthy, healthy_copy, healthy_checks, *_ = full_night(defect=False)
+        self.assertEqual(healthy_checks["gaps"], [])
+        self.assertEqual(n.quality(healthy_copy, start, end, UTC), "ok")
+        self.assertEqual(n.measure(FIRST, healthy, healthy_copy, 1, zone=UTC),
+                         dict(quality="ok", periods=3, spacing=65, gap=74))
+
+    def test_legacy_combined_warning_stays_tolerated_and_ambiguous(self):
+        report, _, checks, start, end = full_night(defect=True)
+        legacy = dict(report, bathroom_review=dict(checks, gaps=[
+            dict(gap, reason="Limited person and scene checks.") for gap in checks["gaps"]]))
+        copy = render(legacy, start, end, UTC)
+        self.assertIn("Limited person and scene checks.", copy)
+        self.assertEqual(n.quality(copy, start, end, UTC), "ok")
+        self.assertEqual(n.measure(FIRST, legacy, copy, 1, zone=UTC),
+                         dict(quality="ok", periods=3, spacing=65, gap=74))
 
     def test_interruptions_and_new_unknown_reasons_never_qualify(self):
         gap = dict(index=2, start=self.start, end=self.start+MINUTE, reason="Different checks.")
@@ -291,6 +342,51 @@ class Archive(unittest.TestCase):
         self.assertEqual(full["comparison"]["referenceDates"], pinned)
         self.assertIsNone(n.read(h, FIRST+n.REFERENCE*DAY)["comparison"]["selected"])
         self.assertEqual(n.manage(h, "clear", full["revision"], LAYOUT, self.now)["count"], 0)
+        self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
+
+    def test_zero_scene_night_stays_out_of_reference_and_pins_survive_reopen(self):
+        with History(self.database) as h:
+            self.version = n.open_numbers(h, FIRST, LAYOUT)
+            for i in range(13):
+                self.add(h, i)
+            day = FIRST + 13*DAY
+            report, copy, checks, start, end = full_night(defect=True, day=day)
+            values = n.measure(day, report, copy, 1, zone=UTC)
+            self.assertEqual(values, dict(quality="interrupted", periods=3, spacing=None, gap=74))
+            self.version = n.append(h, str(day), values, self.version)
+            progress = n.read(h)
+            pinned13 = [str(FIRST+i*DAY) for i in range(13)]
+            self.assertEqual(progress["comparison"]["referenceDates"], pinned13)
+            selected = progress["comparison"]["selected"]
+            self.assertEqual((selected["quality"], selected["periods"], selected["spacing"], selected["gap"]),
+                             ("interrupted", 3, None, 74))
+            self.assertEqual((progress["count"], progress["last"]), (14, str(day)))
+            rows_before = progress["rows"]
+            self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
+            self.assertEqual(copy, render(report, start, end, UTC))
+        h = self.archive()
+        reopened = n.read(h)
+        self.assertEqual(reopened["revision"], self.version)
+        self.assertEqual(reopened["comparison"]["referenceDates"], pinned13)
+        self.assertEqual(reopened["rows"], rows_before)
+        self.assertEqual(reopened["status"], "active")
+        # The next qualifying date completes the reference without the interrupted night.
+        self.add(h, 14)
+        final = n.read(h)
+        expected = pinned13 + [str(FIRST+14*DAY)]
+        self.assertEqual(final["comparison"]["referenceDates"], expected)
+        self.assertEqual(final["comparison"]["reference"]["periods"],
+                         dict(n=14, low=5, median=5, high=5))
+        self.assertEqual(final["comparison"]["selected"]["quality"], "ok")
+        # Later nights and a sustained change never move the pinned dates or edit stored rows.
+        self.add(h, 15, 8)
+        self.add(h, 16, 9)
+        after = n.read(h)
+        self.assertEqual(after["comparison"]["referenceDates"], expected)
+        self.assertEqual(after["comparison"]["reference"]["periods"],
+                         dict(n=14, low=5, median=5, high=5))
+        self.assertEqual(next(r for r in after["rows"] if r["date"] == str(day))["quality"],
+                         "interrupted")
         self.assertEqual(h.scalar("SELECT count(*) FROM events"), 1)
 
     def test_restart_preserves_old_numbers_and_never_mixes_placements(self):

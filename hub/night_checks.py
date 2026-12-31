@@ -115,16 +115,17 @@ def _quality(points, minute, previous):
         return OFF_SCHEDULE
     person = [p.slot for p in points if p.person]
     scene = [p.slot for p in points if p.scene]
+    # Zero scene replies are a missing capability, even when person checks are
+    # also limited. Keep them out of the tolerated combined sparse warning.
+    if not scene:
+        return NO_SCENE if person else NO_REPLY
     good_scene = len(scene) >= MIN_RESULTS and not sparse(scene, "scene")
     if not person:
-        if good_scene:
-            return SCENE_ONLY
-        return ("Few scene replies and no usable person checks." if scene else
-                NO_REPLY)
+        return SCENE_ONLY if good_scene else "Few scene replies and no usable person checks."
     if len(person) < MIN_RESULTS or sparse(person, "person"):
         return LIMITED_PERSON if good_scene else "Limited person and scene checks."
     if not good_scene:
-        return "Limited scene replies." if scene else NO_SCENE
+        return "Limited scene replies."
     return ""
 
 
