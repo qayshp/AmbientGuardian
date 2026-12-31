@@ -6,7 +6,7 @@ from unittest.mock import patch
 from hub.history import iso
 from hub.morning import window
 from hub.night_checks import NEW_SESSION, Point
-from hub.outings import account, periods, review
+from hub.outings import account, matched_pairs, periods, reconcile, review
 from hub.passage import MINUTE, PERSON
 from hub.story import _clock, build
 
@@ -126,3 +126,49 @@ class OutingsTests(unittest.TestCase):
         self.assertEqual(status(samples), ["Excluded"])
         samples["other"][150] = Point(MID+300000, True, True, changed=True)
         self.assertEqual(status(samples), ["Unresolved"])
+
+    def test_reconciliation_places_other_room_evidence_around_the_sighting_interval(self):
+        rows = sorted(burst(120)+burst(540)+[event(50, PERSON, "other"),
+                      event(300, PERSON, "other"), event(600, PERSON, "other")], key=lambda e: e["at"])
+        checks = dict(rooms=[dict(label=k.title()) for k in KEYS], gaps=[])
+        groups = group(rows)
+        pairs = matched_pairs(rows, "hall", MID, END, checks, groups)
+        clock = _clock(START, END, timezone.utc)
+        decisions = [(clock(MID+121_000), clock(MID+541_000), "Review")]
+        detail, _ = review(rows, groups, KEYS, checks, clock, pairs=pairs,
+                           decisions=decisions, window=(MID, END))
+        pattern, = detail["patterns"]
+        self.assertEqual(pattern["pause"]["durationMs"], 420_000)
+        self.assertEqual(pattern["interval"]["durationMs"], 420_000)
+        self.assertEqual(pattern["interval"]["inclusive"], True)
+        self.assertEqual(pattern["evidence"]["counts"], dict(before=1, within=1, after=1))
+        self.assertEqual([e["role"] for e in pattern["evidence"]["within"]], ["other"])
+        self.assertEqual(pattern["evidence"]["within"][0]["kind"], "person")
+        self.assertFalse(pattern["evidence"]["before"][0]["inPause"])
+        self.assertFalse(pattern["evidence"]["after"][0]["inPause"])
+        rec = detail["reconciliation"]
+        self.assertEqual(rec["totals"]["matched"], 1)
+        self.assertEqual(rec["candidates"][0]["decision"]["status"], "Review")
+        self.assertEqual(rec["decisions"][0]["candidateIndex"], 0)
+
+    def test_unavailable_coverage_is_not_a_measured_zero(self):
+        rows = burst(120)+burst(540)
+        groups = group(rows)
+        clock = _clock(START, END, timezone.utc)
+        checks = dict(rooms=[dict(label=k.title()) for k in KEYS], gaps=[])
+        pairs = matched_pairs(rows, "hall", MID, END, checks, groups)
+        unsupported = review(rows, groups, KEYS, checks, clock, pairs=pairs,
+                             decisions=[], window=(MID, END))[0]["reconciliation"]
+        self.assertTrue(unsupported["available"])
+        self.assertEqual(unsupported["totals"]["candidates"], 1)
+        self.assertEqual(unsupported["totals"]["matched"], 0)
+        self.assertEqual(unsupported["totals"]["decisions"], 0)
+        self.assertEqual(unsupported["candidates"][0]["reasons"][0]["code"], "no_saved_decision")
+        unavailable = reconcile(rows, groups, KEYS, None, clock,
+                                decisions=[(clock(MID+121_000), clock(MID+541_000), "Review")],
+                                window=(MID, END))
+        self.assertFalse(unavailable["available"])
+        self.assertEqual(unavailable["totals"]["candidates"], 0)
+        self.assertEqual(unavailable["totals"]["matched"], 0)
+        self.assertEqual(unavailable["totals"]["decisionsWithoutCandidate"], 1)
+        self.assertEqual(unavailable["decisions"][0]["reasons"][0]["code"], "unavailable")
