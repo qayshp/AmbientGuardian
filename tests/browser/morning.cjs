@@ -767,7 +767,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   }, {date: narrative, context: supplement}));
   await page.locator(".review-jump").click();
   assert(await page.locator(".passage-evidence").evaluate(el => el === document.activeElement));
-  const possibleOuting = page.locator(".passage-evidence-row").nth(1);
+  const possibleOuting = page.locator(".passage-evidence-row.passage-pattern").nth(1);
   await possibleOuting.locator("summary").click();
   assert.match(await possibleOuting.innerText(), /Possible outing.*both bursts.*during the pause/s);
   assert.equal(await possibleOuting.locator(".review-photos").count(), 1);
@@ -987,7 +987,89 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   console.log("PASS dated read-only links, missing and invalid mornings, access withdrawal, retry and settings suppression");
 }
 
-async function checkCorrections(browser, base, token, date) {
+async function checkPair(page, base, date, format, expire) {
+  const endpoint = base + "api/mornings/" + date;
+  const initial = page.waitForResponse(endpoint + "/context");
+  await page.goto(base + "#morning=" + date);
+  const context = await (await initial).json();
+  const legacy = format === "legacy";
+  const saved = page.locator(legacy ? ".brief-pair" : ".brief-trip");
+  const motion = page.locator(".passage-pattern");
+  const selected = page.locator(".trip-current");
+  await selected.waitFor();
+  assert.match(await selected.innerText(), /1 possible.*Not yet reviewed.*2 unreviewed/s);
+  const text = await page.locator("#morning-text").textContent();
+  const original = context.outingReviews.items.find(item => item.refs.includes("trip0"));
+  const movement = context.tripHistory[0].entries.find(item => item.index === 0);
+  assert.notEqual(original.id, movement.id);
+  await saved.locator("summary").click();
+  await motion.locator("summary").click();
+  const gallery = page.locator(".review-gallery");
+  async function checkGallery(row, caption) {
+    await row.locator(".review-photos").click();
+    await gallery.locator("img[src]").waitFor();
+    assert.match(await gallery.innerText(), caption);
+    await gallery.getByText("Close").click();
+  }
+  if (legacy) {
+    assert.match(text, /1:10:05 AM/);
+    assert.equal(await saved.locator(".review-photos").count(), 0);
+    await checkGallery(motion, /1:10:15 AM.*Main passage/);
+  } else {
+    await checkGallery(saved, /1:11:05 AM.*Main passage/);
+    await checkGallery(motion, /1:10:30 AM.*Front room/);
+    assert.doesNotMatch(await motion.innerText(), /No person detection in Front room/);
+  }
+  async function write(row, id, assessment) {
+    if (assessment) await row.locator("select").selectOption(assessment);
+    const response = page.waitForResponse(endpoint + "/outing");
+    await row.getByText(assessment ? "Save review" : "Clear review").click();
+    assert.equal((await response).request().postDataJSON().outing, id);
+    await row.getByText(assessment ? /Review saved/ : /Review cleared/).waitFor();
+  }
+  assert.match(await motion.locator("summary").innerText(), /1:10 AM.*1:14 AM.*Possible outing/s);
+  await write(saved, original.id, "bathroom");
+  assert.match(await saved.locator("summary").innerText(), /Likely bathroom/);
+  assert.doesNotMatch(await motion.locator("summary").innerText(), /Possible bathroom trip|Caregiver/);
+  assert.equal(await motion.locator("select").inputValue(), "");
+  await write(motion, movement.id, "uncertain");
+  await page.locator(".direction-run").click();
+  await page.locator(".direction-save").waitFor({timeout: 24000});
+  assert.match(await selected.innerText(), /Not saved/);
+  const rows = page.locator(".trip-entry");
+  const linked = rows.filter({hasText: "Caregiver · Likely bathroom"});
+  const independent = rows.filter({hasText: "Caregiver · Uncertain"});
+  await page.locator(".direction-row summary").click();
+  await page.getByText("Review this trip").click();
+  assert.equal(await independent.locator("select").inputValue(), "uncertain");
+  assert(await independent.evaluate(el => el.open));
+  assert.equal(await linked.locator(".review-photos").count(), legacy ? 0 : 1);
+  await page.locator(".direction-save").click();
+  await page.locator(".trip-status").filter({hasText: /Directions saved/}).waitFor();
+  assert.match(await selected.innerText(), /Direction agreement unavailable for 1 likely trip/);
+  // The original snapshot and both assessments survive a context without stills.
+  expire();
+  await page.reload();
+  await selected.waitFor();
+  assert.equal(await page.locator("#morning-text").textContent(), text);
+  assert.equal(await page.locator(".review-photos, .direction-run").count(), 0);
+  assert.match(await selected.innerText(), /1 likely.*0 unreviewed.*1 uncertain.*Direction agreement unavailable/s);
+  await page.locator(".trip-list > summary").click();
+  assert.match(await linked.locator(".trip-verdict").textContent(), /Direction agreement unavailable/);
+  assert.match(await independent.locator(".trip-verdict").textContent(), /Saved direction/);
+  await motion.locator("summary").click();
+  await write(motion, movement.id, null);
+  assert.match(await saved.locator("summary").innerText(), /Likely bathroom/);
+  await saved.locator("summary").click();
+  await write(saved, original.id, null);
+  assert.match(await selected.innerText(), /Not yet reviewed.*2 unreviewed/s);
+  await page.locator(".trip-remove").click();
+  await page.locator(".trip-confirm").click();
+  await page.getByText("Saved directions cleared.").waitFor();
+  console.log("PASS " + format + " exact-pair evidence, separate edits, direction, reload without photos and clearing");
+}
+
+async function checkCorrections(browser, base, token, date, pairFormat = null) {
   // Only simulate the viewer proxy. Use the disposable dashboard's real
   // archive, version checks and context responses, including across tabs.
   const context = await browser.newContext({viewport: {width: 390, height: 844}, locale: "en-US"});
@@ -995,12 +1077,14 @@ async function checkCorrections(browser, base, token, date) {
   const endpoint = base + "api/mornings/" + date + "/correction";
   const outingEndpoint = base + "api/mornings/" + date + "/outing";
   const directionEndpoint = base + "api/mornings/" + date + "/directions";
-  let directionWrites = 0;
+  let directionWrites = 0, expired = false;
   const errors = [];
   context.on("page", p => p.on("pageerror", error => errors.push(error.message)));
   await context.route("**/*", async route => {
     const req = route.request(), headers = req.headers();
     const api = req.url().startsWith(base + "api/");
+    // WebKit routes the local image blob through the simulated viewer too.
+    if (req.resourceType() === "image" && req.url().startsWith("blob:" + base)) return route.continue();
     const write = req.method() === "POST" && [endpoint, outingEndpoint, directionEndpoint].includes(req.url()) &&
       headers.origin === new URL(base).origin && headers["content-type"] === "application/json";
     if (!req.url().startsWith(base) || (req.method() !== "GET" && !write) ||
@@ -1009,6 +1093,15 @@ async function checkCorrections(browser, base, token, date) {
       return route.abort();
     }
     if (write && req.url() === directionEndpoint) directionWrites++;
+    if (expired && req.url().endsWith("/context")) {
+      // Simulate only photo expiry. Keep the actual persisted review and direction response.
+      const response = await route.fetch({headers: {...headers, authorization: "Bearer " + token,
+        "X-Guardian-Still-Index": "1"}});
+      const json = await response.json();
+      delete json.stills;
+      delete json.directionChecks;
+      return route.fulfill({response, json});
+    }
     if (api) return route.continue({headers: {...headers, authorization: "Bearer " + token,
       ...(write && req.url() !== endpoint ? {"X-Guardian-Outing-Editor": "1"} : {}),
       ...(req.url().endsWith("/context") || req.url().includes("/direction/") || req.url() === directionEndpoint ?
@@ -1019,6 +1112,12 @@ async function checkCorrections(browser, base, token, date) {
       '<html lang="en" data-tailnet-viewer data-routine-editor data-outing-editor>');
     await route.fulfill({response, body});
   });
+  if (pairFormat) {
+    await checkPair(await context.newPage(), base, date, pairFormat, () => { expired = true; });
+    assert.deepEqual(errors, []);
+    await context.close();
+    return;
+  }
   const open = async () => {
     const p = await context.newPage();
     await p.goto(base + "#morning=" + date);
@@ -1407,14 +1506,20 @@ async function checkNumbers(browser, base, token, date) {
 }
 
 async function check() {
-  const [port, ending, starting, digest, exampleStart, narrative] = process.argv.slice(2);
+  const [port, ...args] = process.argv.slice(2);
+  const [ending, starting, digest, exampleStart, narrative] = args;
   const base = "http://localhost:" + port + "/";
   const token = fs.readFileSync(0, "utf8");
-  if (process.env.AG_NUMBERS) {
+  if (ending === "--pairs" || process.env.AG_NUMBERS) {
     const browser = process.env.AG_GALLERY_WEBKIT ? await require("playwright").webkit.launch({headless: true})
       : await chromium.launch({channel: process.env.AG_BROWSER || "chrome", headless: true});
-    try { await checkNumbers(browser, base, token, narrative); }
-    finally { await browser.close(); }
+    try {
+      if (ending === "--pairs") {
+        const [, legacyDate, modernDate] = args;
+        await checkCorrections(browser, base, token, modernDate, "modern");
+        await checkCorrections(browser, base, token, legacyDate, "legacy");
+      } else await checkNumbers(browser, base, token, narrative);
+    } finally { await browser.close(); }
     return;
   }
   if (process.env.AG_GALLERY_WEBKIT) {

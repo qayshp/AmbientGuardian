@@ -116,7 +116,28 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
   const reviews = report.outingReviews;
   const assessments = activityReview && Array.isArray(reviews?.items) && reviews.items.every(x =>
     validTag(x?.id) && validTag(x.version) && (x.assessment === null || Object.hasOwn(answers, x.assessment)) &&
-    Array.isArray(x.refs) && x.refs.every(key => /^(trip|passage|motion)\d+$/.test(key))) ? reviews.items : [];
+    Array.isArray(x.refs) && x.refs.length && x.refs.every(key => /^(trip|passage|motion)\d+$/.test(key))) ? reviews.items : [];
+  // Only the catalog can identify the same pair across a motion pattern,
+  // a saved decision and a passage group. A group key merely locates a period.
+  const byRef = new Map();
+  for (const item of assessments) {
+    for (const ref of item.refs) byRef.set(ref, byRef.has(ref) ? null : item);
+  }
+  function decision(ref) {
+    if (!ref?.startsWith("trip")) return;
+    const index = Number(ref.slice(4));
+    return report.story ? report.story.trips[index] : bathroom?.outcomes[index];
+  }
+  const patterns = outingCounts(week?.rows[0]) ? activityReview.patterns : [];
+  const motionRefs = new Map();
+  for (const [index, pattern] of patterns.entries()) {
+    const ref = pattern.reviewRef;
+    if (typeof ref !== "string" || !(decision(ref) || ref === pattern.key || ref === "motion" + index)) continue;
+    // Only the first reference is canonical. Never join one assessment
+    // through both its decision and its secondary group reference.
+    if (byRef.has(ref) && byRef.get(ref)?.refs[0] !== ref) continue;
+    motionRefs.set(ref, motionRefs.has(ref) ? null : index);
+  }
   const controls = new Map();
   const assessmentSummary = node("div", "", "outing-tally");
   if (report.outingUnavailable || reviews?.unmatched) {
@@ -127,24 +148,24 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     tripView?.refresh();
     const done = assessments.filter(item => item.assessment);
     if (!done.length) {
-      assessmentSummary.hidden = !saveOuting;
-      assessmentSummary.textContent = tripView ?
+      assessmentSummary.textContent = "Not yet reviewed · " + assessments.length + " unreviewed";
+      if (saveOuting) assessmentSummary.append(note(tripView ?
         "Use Bathroom trip history to review individual trips. The original estimate stays visible." :
-        "Open a pair to add your own review. The original estimate stays visible.";
+        "Open a pair to add your own review. The original estimate stays visible."));
       return;
     }
-    assessmentSummary.hidden = false;
     const parts = [];
     for (const [key, label] of Object.entries(answers)) {
       const count = done.filter(item => item.assessment === key).length;
-      if (count) parts.push(label + " " + count);
+      if (count || key === "bathroom" || key === "uncertain") parts.push(label + " " + count);
     }
+    parts.push((assessments.length - done.length) + " unreviewed");
     assessmentSummary.replaceChildren(node("strong", "Caregiver review · " + done.length + " of " +
       assessments.length + " reviewed"), node("p", parts.join(" · ")),
       note("These labels are separate from the camera estimate. The same pair counts once."));
   }
   function outingForm(detail, ref) {
-    const item = assessments.find(x => x.refs.includes(ref));
+    const item = byRef.get(ref);
     if (!item || (!saveOuting && !item.assessment)) return;
     const box = node("div", "", "outing-review");
     const badge = node("small", "", "outing-label");
@@ -194,8 +215,9 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       for (const apply of peers) apply("Saving…", true);
       try {
         const changed = await saveOuting({date, outing: item.id, version: item.version, assessment});
-        if (changed?.id !== item.id || changed?.original !== item.original || !validTag(changed.version) ||
-            changed.assessment !== assessment) throw new Error();
+        if (changed?.id !== item.id || changed.original !== item.original || !validTag(changed.version) ||
+            !Array.isArray(changed.refs) || changed.refs.length !== item.refs.length ||
+            !changed.refs.every((ref, i) => ref === item.refs[i]) || changed.assessment !== assessment) throw new Error();
         Object.assign(item, {version: changed.version, assessment});
         tally();
         for (const apply of peers) apply(assessment ? "Review saved. Original unchanged." : "Review cleared.", false, true);
@@ -334,8 +356,9 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       (row.directionsAvailable ? validTag(row.version) : row.version == null && !row.side) &&
       Array.isArray(row.entries) && row.total === row.entries.length && new Set(row.entries.map(e => e?.id)).size === row.total &&
       row.entries.every(e => items.has(e?.id) && typeof e.start === "string" && typeof e.end === "string" &&
-        (e.index === null || (Number.isInteger(e.index) && activityReview.patterns?.[e.index])) &&
-        (e.direction == null || Object.hasOwn(labels, e.direction)));
+        (e.index === null || (Number.isInteger(e.index) && motionRefs.get(patterns[e.index]?.reviewRef) === e.index &&
+          byRef.get(patterns[e.index].reviewRef)?.id === e.id)) &&
+        (e.direction == null || (e.index !== null && row.side && !row.stale && Object.hasOwn(labels, e.direction))));
     if (!days.every(valid) || !current || !matches(current) || current.unavailable ||
         current.total !== assessments.length) return null;
 
@@ -372,7 +395,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         if (r.likelyChecked) parts.push("Direction supported " + r.alsoToward + " of " + r.likelyChecked + " checked");
         if (r.likelyUnmatched) parts.push("Direction agreement unavailable for " + r.likelyUnmatched +
           (r.likelyUnmatched === 1 ? " likely trip" : " likely trips"));
-        if (!r.likelyChecked && !r.likelyUnmatched) parts.push("None in the saved photo check");
+        if (r.likelyUnchecked) parts.push(r.likelyUnchecked + " outside the saved photo check");
       }
       if (parts.length) parent.append(note("Trips you marked likely · " + parts.join(" · ")));
     }
@@ -392,9 +415,9 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     }
     block.append(trend);
     const originalLabels = {Possible: "Possible bathroom trip", Excluded: "Excluded", Review: "Worth reviewing",
-      Unresolved: "Unresolved", Pair: "Outside the original estimate"};
+      Unresolved: "Unresolved", Pair: "No original decision linked"};
     for (const entry of current.entries) {
-      const item = items.get(entry.id), pattern = activityReview.patterns?.[entry.index];
+      const item = items.get(entry.id), pattern = patterns[entry.index];
       const time = pattern ? pattern.motion[0][0] + " – " + pattern.motion[1][1] : entry.start + " – " + entry.end;
       const title = (entry.replay ? "Reconstructed · " : "") + originalLabels[item.original];
       const detail = fold(time, title, "trip-entry");
@@ -403,7 +426,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       if (pattern) editors.set(entry.index, detail);
       detail.append(saved);
       const notes = item.refs.find(ref => ref.startsWith("trip"));
-      const reason = notes && report.story?.trips[Number(notes.slice(4))]?.note;
+      const reason = decision(notes)?.note;
       if (notes && time !== entry.start + " – " + entry.end) {
         detail.append(note("Paired sightings at " + entry.start + " and " + entry.end + "."));
       }
@@ -416,8 +439,13 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           detail.append(note("Also detected during the pause in " + other.join(" and ") + "."));
         }
       }
-      const photo = [...item.refs, pattern?.key].find(ref => report.stills?.[ref]?.length);
-      if (photo) photoButton(detail, photo, time, item.original === "Excluded" || pattern?.elsewhere);
+      // The containing passage may show different sightings, even within one
+      // minute. Do not borrow its photos after the exact gallery expires.
+      const photo = notes || (pattern ? "motion" + entry.index : item.refs[0]);
+      if (photo.startsWith("passage") && report.stills?.[photo]?.length) {
+        detail.append(note("Group photos may include activity before or after these sightings."));
+      }
+      photoButton(detail, photo, time, notes ? item.original === "Excluded" : pattern?.elsewhere);
       outingForm(detail, item.refs[0]);
       list.append(detail);
     }
@@ -446,6 +474,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       current.alsoOriginal = marked.filter(x => !x.replay && items.get(x.id).original === "Possible").length;
       current.likelyChecked = marked.filter(x => x.direction).length;
       current.likelyUnmatched = marked.filter(x => x.index === null).length;
+      current.likelyUnchecked = current.likely - current.likelyChecked - current.likelyUnmatched;
       current.alsoToward = marked.filter(x => ["both", "toward", "limited", "limited_return"].includes(x.direction)).length;
       current.uncertain = assessments.filter(x => x.assessment === "uncertain").length;
       current.unreviewed = assessments.filter(x => !x.assessment).length;
@@ -471,7 +500,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         current.unreviewed + " unreviewed";
       for (const entry of current.entries) {
         controls.get(entry.id).textContent = entry.direction ? "Saved direction · " + labels[entry.direction] :
-          entry.index === null ? "Outside the direction check." :
+          entry.index === null ? "Direction agreement unavailable. No exact motion pair linked." :
             current.directionsAvailable ? "No matching direction saved." : "Saved directions unavailable.";
       }
       grid.replaceChildren();
@@ -532,7 +561,8 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       try {
         const row = await saveDirections({date, side, receipts, version: current.version});
         if (!matches(row) || !row.directionsAvailable || row.side !== side || row.stale || row.version === current.version ||
-            row.total !== current.total || (side && row.checked !== receipts.length)) throw new Error();
+            row.total !== current.total || (side && row.checked !== receipts.length) ||
+            !row.entries.every(e => current.entries.some(old => old.id === e.id && old.index === e.index))) throw new Error();
         current = row;
         refresh();
         manageState();
@@ -549,7 +579,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     }
     refresh();
     manageState();
-    return {refresh, canSave,
+    return {refresh, canSave, canReview: index => editors.has(index),
       discard() { offerButton = offerMessage = null; },
       jump(index) {
         const detail = editors.get(index);
@@ -681,7 +711,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           button.onclick = () => { if (fresh() && direction.active()) showPhotos(photos, 0); };
           row.append(button);
         }
-        if (tripView && saveOuting) {
+        if (tripView?.canReview(r.index) && saveOuting) {
           const edit = node("button", "Review this trip", "trip-jump");
           edit.type = "button";
           edit.onclick = () => tripView.jump(r.index);
@@ -836,50 +866,56 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           "Each needs a person detection within 45 seconds of motion. Someone can stay in view during the pause. " +
           "The times don’t measure time away. Photos open only when selected."));
     }
-    const patterns = outingCounts(week?.rows[0]) ? data.patterns : [];
+    const verdicts = {Possible: "Possible bathroom trip", Excluded: "Excluded from bathroom estimate",
+      Unresolved: "Unresolved route", Review: "Worth reviewing"};
+    const verdict = match => (report.story?.replay ? "Reconstructed · " : "") + verdicts[match.status];
     for (const item of data.items) {
-      const matches = patterns.filter(p => p.key === item.key);
-      const counted = matches.filter(p => p.sightings.every(Boolean)).length;
-      const first = matches.length === 1 ? matches[0].motion[0][0] : item.start;
-      const last = matches.length === 1 ? matches[0].motion[1][1] : item.end;
-      const times = first === last ? first : first + " – " + last;
-      const match = report.story?.trips.find(t => t.start === item.edges[0] && t.end === item.edges[1]);
-      const verdicts = {Possible: "Possible bathroom trip", Excluded: "Excluded from bathroom estimate",
-        Unresolved: "Unresolved route", Review: "Worth reviewing"};
-      const label = counted ? (counted === 1 ? "Possible outing" : counted + " possible outings") :
-        matches.length ? "Partial evidence" : item.interrupted ? "Interrupted checks" : "Other passage activity";
-      const verdict = match ? verdicts[match.status] : item.between ? data.other + " detection between sightings" :
-        counted ? "Destination unclear" : "";
-      const detail = fold(times, label + (verdict ? " · " + verdict : ""), "passage-evidence-row");
-      for (const p of matches) motionEvidence(detail, p, data);
-      if (!matches.length) {
-        detail.append(node("p", (item.bursts.length === 1 ? "Activity began at " : "Bursts began at ") +
-          item.bursts.join(" · ") + "."));
-        if (item.paired) detail.append(note("The original review grouped these signals together. " +
-          "This pair is outside the new outing count."));
-        if (item.trail) detail.append(note("A separate motion signal at " + item.trail + " is outside the pair."));
-      } else if (!counted) {
-        detail.append(note("Evidence was uneven across the two bursts. This pattern stays outside the outing count."));
+      // A period can contain several motion pairs and an independent
+      // assessment of different sightings. Give each pair its own controls.
+      let hasMotion = false;
+      for (const [index, p] of patterns.entries()) {
+        if (p.key !== item.key) continue;
+        hasMotion = true;
+        const ref = motionRefs.get(p.reviewRef) === index ? p.reviewRef : null;
+        const match = decision(ref);
+        const counted = p.sightings.every(Boolean);
+        const times = p.motion[0][0] + " – " + p.motion[1][1];
+        const label = counted ? "Possible outing" : "Partial evidence";
+        const detail = fold(times, label + " · " + (match ? verdict(match) : "Destination unclear"),
+          "passage-evidence-row passage-pattern");
+        motionEvidence(detail, p, data);
+        if (!counted) detail.append(note("Evidence was uneven across the two bursts. This pattern stays outside the outing count."));
+        if (match) detail.append(node("p", match.note));
+        if (item.limited) detail.append(note("Camera checks were limited in the surrounding period. See coverage above."));
+        photoButton(detail, "motion" + index, data.room + " " + times, !!p.elsewhere);
+        outingForm(detail, ref);
+        block.append(detail);
       }
-      if (item.otherSighting && !matches.some(p => p.elsewhere === item.otherSighting)) {
+      const target = byRef.get(item.key);
+      if (hasMotion && (!target || target.refs.some(ref => Number.isInteger(motionRefs.get(ref))))) continue;
+      const ref = target?.refs.find(key => key.startsWith("trip"));
+      const match = decision(ref);
+      const [first, last] = item.edges.length === 2 ? item.edges : [item.start, item.end];
+      const times = first === last ? first : first + " – " + last;
+      const label = item.interrupted ? "Interrupted checks" : "Other passage activity";
+      const result = match ? verdict(match) : item.between ? data.other + " detection between sightings" : "";
+      const detail = fold(times, label + (result ? " · " + result : ""), "passage-evidence-row");
+      detail.append(node("p", (item.bursts.length === 1 ? "Activity began at " : "Bursts began at ") +
+        item.bursts.join(" · ") + "."));
+      if (item.paired) detail.append(note("This pair is separate from the motion-based outing count."));
+      if (item.trail) detail.append(note("A separate motion signal at " + item.trail + " is outside the pair."));
+      if (item.otherSighting) {
         detail.append(node("p", data.other + " detected a person at " + item.otherSighting +
-          (item.between ? " between passage sightings." : " during this period.")));
+          (item.between ? " between passage sightings." : " in the wider period.")));
       } else if (item.nearby) detail.append(node("p", data.other + " detected a person at " + item.nearby +
         ", close to this period but outside it."));
       else if (item.otherMotion) detail.append(node("p", data.other + " also recorded movement."));
       if (match) detail.append(node("p", match.note));
       if (item.limited) detail.append(note("Camera checks were limited during this period. See coverage above."));
-      photoButton(detail, item.key, data.room + " " + times, item.between || matches.some(p => p.elsewhere));
-      if ((counted || (matches.length && tripView)) && !item.paired && saveOuting) {
-        if (tripView) {
-          for (const p of matches) {
-            const jump = node("button", "Review trip at " + p.motion[0][0], "trip-jump");
-            jump.type = "button";
-            jump.onclick = () => tripView.jump(data.patterns.indexOf(p));
-            detail.append(jump);
-          }
-        } else detail.append(note("This pattern is for viewing only. Caregiver reviews attach to the original pairs."));
+      if (!ref && item.paired && report.stills?.[item.key]?.length) {
+        detail.append(note("Group photos may include activity before or after these sightings."));
       }
+      photoButton(detail, ref || item.key, data.room + " " + times, item.between);
       outingForm(detail, item.key);
       block.append(detail);
     }
@@ -952,6 +988,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
         estimate.append(node("p", labels.join(" · ")));
       }
       story.append(estimate);
+      if (assessments.length) { tally(); story.append(assessmentSummary); }
     }
     if (!passage || passage.reason) {
       story.append(note(passage?.reason || "This snapshot has no passage review. Trip count and time away are unknown."));
@@ -977,7 +1014,11 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
           pair.gap + " between sightings" + (outcome ? " · " + outcome.status : ""), "brief-pair");
         detail.append(node("p", pair.observed));
         if (pair.context) detail.append(node("p", pair.context));
-        if (outcome) detail.append(node("p", outcome.note, "brief-decision"));
+        if (outcome) {
+          detail.append(node("p", outcome.note, "brief-decision"));
+          if (activityReview) photoButton(detail, "trip" + i, pair.title, outcome.status === "Excluded");
+          outingForm(detail, "trip" + i);
+        }
         story.append(detail);
       }
       if (passage.single.length) {
@@ -1008,7 +1049,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
     const summary = suffix && outingCounts(row) && night.summary.endsWith(" " + suffix) ?
       night.summary.slice(0, -suffix.length).trimEnd() : night.summary;
     overview.append(node("p", summary));
-    const possible = night.trips.filter(t => t.status === "Possible");
+    const possible = night.replay ? [] : night.trips.filter(t => t.status === "Possible");
     if (activityReview) overview.append(measures(row, possible.length));
 
     const timing = startSpacing(row);
@@ -1068,7 +1109,7 @@ function morningBriefing(report, saveCorrection = null, showPhotos = null, saveO
       const verdict = {Possible: "Possible bathroom trip", Review: "Worth reviewing · Limited evidence",
         Excluded: "Excluded · Person detected in " + bathroom.other, Unresolved: "Unresolved"};
       for (const [i, item] of night.trips.entries()) {
-        const detail = fold(range(item), verdict[item.status], "brief-trip");
+        const detail = fold(range(item), (night.replay ? "Reconstructed · " : "") + verdict[item.status], "brief-trip");
         detail.dataset.status = item.status;
         detail.append(node("p", item.note), note("These times show two observations. They cannot measure time away."));
         if (activityReview) photoButton(detail, "trip" + i, range(item), item.status === "Excluded");
