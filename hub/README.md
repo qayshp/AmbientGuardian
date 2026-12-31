@@ -44,6 +44,10 @@ The hub records a person notice on the first qualifying positive for a source se
 
 The timeline groups consecutive person notices from the same device and room when each is within two minutes of the previous one. A group shows its first and last detection times and its count. Any intervening event, including one hidden by a filter, or a longer gap starts a new group. **View still** opens the newest available original image in the group. Select **Show individual sightings** for every timestamp and available still. Grouping also applies to earlier history. The count represents saved notices. The range alone cannot establish continuous presence or identity.
 
+**To scan a busy day**, choose a room and set **Timeline view** to **Activity periods · 2 min gap** or **5 min gap**. Start with five minutes for a broad search and try two to separate nearby bursts. Open a period to see its events or tap **Browse photos**. **Next** goes to an older available photo in that period. **Previous** goes newer. In either view, **View still** opens beneath the selected entry. **Close still** or Escape returns to that entry. Only the selected still loads. If a request fails, retry in place.
+
+Periods use individual events matching the filters, newest first, separately for each historical room and local calendar day. Consecutive matches exactly at the gap stay together. Hidden events neither split nor connect them. Repeated stationary sightings can extend a period. The span runs from the earliest to latest loaded event. **May continue on older pages** means **Load older events** could extend that period. The timeline view does not change stored events, overnight estimates, retention or permissions.
+
 Localized movement and sustained brightening or dimming of the view each keep their own entries. Curtains, pets and camera auto-exposure can also change the scene. Direction of travel and who caused a change require further evidence.
 
 ![Public fixture rehearsal showing a motion event, its matching still, and the time and room for four recent events.](activity-public.png)

@@ -71,16 +71,30 @@
           <option value="doorway_motion">Doorway movement</option>
         </select></label>
         <label id="timeline-day" hidden>Through date<input type="date" id="timeline-date"></label>
+        <label class="period-filter">Timeline view
+          <select id="period-gap" aria-describedby="period-help">
+            <option value="">Events</option>
+            <option value="2">Activity periods · 2 min gap</option>
+            <option value="5">Activity periods · 5 min gap</option>
+          </select>
+        </label>
         <label class="toggle"><input type="checkbox" id="individual-sightings">Show individual sightings</label>
       </div>
+      <p id="period-help" class="sub" hidden>Open a period to browse photos or see every event. Matching signals in each room stay together up to the selected gap. Repeated sightings can extend a period even without movement.</p>
       <div class="timeline-bar">
         <p id="timeline-range" class="sub"></p>
         <button type="button" id="newer" hidden>Back to newest</button>
       </div>
-      <figure id="event-preview" hidden>
-        <div class="section-title"><figcaption id="preview-caption"></figcaption><button type="button" id="close-preview">Close still</button></div>
+      <figure id="event-preview" hidden aria-labelledby="preview-caption">
+        <figcaption id="preview-caption" aria-live="polite"></figcaption>
+        <div class="preview-actions">
+          <button type="button" id="preview-prev">Previous</button>
+          <button type="button" id="preview-next">Next</button>
+          <button type="button" id="close-preview">Close still</button>
+        </div>
         <img id="preview-image" alt="" hidden>
         <p id="preview-message" role="status"></p>
+        <button type="button" id="preview-retry" hidden>Retry</button>
       </figure>
       <p id="activity-empty" role="status"></p>
       <div id="events"></div>
