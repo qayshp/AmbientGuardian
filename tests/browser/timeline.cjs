@@ -133,6 +133,7 @@ async function viewer(context, origin, key, state, errors) {
       if (state.expired) json.history.photo_retention_days = 1;
       if (!state.access) for (const source of json.sources) source.event_images = false;
       if (state.newEvent) json.events = [state.newEvent];
+      if (state.health) state.health(json);
       return route.fulfill({response, json});
     }
     if (pathname.endsWith("/review")) {
@@ -224,6 +225,68 @@ async function closeAt(page, button, top, keyboard = false) {
   assert(await button.evaluate(node => document.activeElement === node), "Focus must return to the opener");
   const returned = await topOf(button);
   assert(Math.abs(returned - top) < 4, "Opener moved from " + top + " to " + returned);
+}
+
+async function checkHealth(context, origin, key) {
+  const errors = [], health = {last_reply_s: 635, consecutive: 4, gap: true, retry_in_s: 19};
+  const reading = {enabled: true, status: "unknown", age_s: null, scene_supported: null};
+  const state = {access: true, merged: false, health(json) {
+    const [a, b] = json.sources;
+    json.history.as_of_ms = Date.parse("2026-04-05T00:01:30Z");
+    a.room = "alpha"; b.room = "beta";
+    json.rooms.alpha = "Study"; json.rooms.beta = "Library";
+    if (state.merged) json.room_aliases = {...json.room_aliases, beta: "alpha"};
+    Object.assign(a, reading);
+    Object.assign(b, {status: "negative", scene_supported: true, age_s: .1});
+    json.source_health = {[a.id]: health, [b.id]: {gap: false, consecutive: 0, last_reply_s: .1}};
+  }};
+  const page = await viewer(context, origin, key, state, errors);
+  const panel = page.locator("#camera-status"), summary = panel.locator("summary");
+  const card = panel.locator("#camera-rooms > div").first();
+  await summary.click();
+  assert.match(await summary.innerText(), /Study · No update for 10 min/);
+  assert.match(await card.innerText(), /Apr 4, 2026.*11:50:55 PM (UTC|GMT)/);
+  assert.match(await card.innerText(), /4 missed checks.*Retry in about.*Cause unknown/);
+  assert.match(await panel.locator("#camera-rooms > div").last().innerText(), /Library[\s\S]*Reporting/);
+  assert.equal(await page.locator("#camera-context").isVisible(), false);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({width, height});
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.AG_QA_DIR && [320, 390, 1280].includes(width)) {
+      await panel.screenshot({path: process.env.AG_QA_DIR + "/camera-" + width + ".png"});
+    }
+  }
+  await page.locator('a[href="#overview"]').click();
+  await page.locator("#sources tr").first().waitFor();
+  assert.match(await summary.innerText(), /Study · No update/);
+  state.merged = true;
+  await summary.filter({hasText: "Study (Moved camera) · No update"}).waitFor();
+  const expect = async value => card.locator("b").filter({hasText: value}).waitFor();
+  Object.assign(health, {gap: false, consecutive: 0, last_reply_s: .1, last_recovery_s: .1, last_gap_checks: 5});
+  Object.assign(reading, {scene_supported: true, age_s: .1, reason: "Low contrast"});
+  await expect("Restored · Motion and light only");
+  assert.match(await summary.innerText(), /Gap ended · Study \(Moved camera\)/);
+  assert.match(await card.innerText(), /Person detection unavailable.*Low contrast/);
+  assert.match(await card.innerText(), /Last gap ended .*5 missed checks/);
+  Object.assign(health, {consecutive: 1, last_reply_s: 2.5, retry_in_s: null});
+  Object.assign(reading, {scene_supported: null, age_s: null});
+  await expect("Delayed");
+  assert.match(await summary.innerText(), /Waiting on Study \(Moved camera\)/);
+  assert.doesNotMatch(await panel.innerText(), /Restored|Gap ended/);
+  assert.equal(await page.locator(".sample-return").count(), 0);
+  Object.assign(health, {last_reply_s: null, consecutive: 3, gap: true, last_recovery_s: null});
+  await expect("Never reported");
+  assert.match(await card.innerText(), /Duration unknown/);
+  reading.enabled = false;
+  await expect("Disabled");
+  assert.doesNotMatch(await summary.innerText(), /Study/);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.locator("#viewer-retry").waitFor();
+  assert.equal(await page.locator("#camera-rooms").textContent(), "");
+  assert.equal(await page.locator("#camera-summary").textContent(), "");
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log("PASS camera gap across midnight, independent peer, scene recovery, renewed loss, exclusion and reset");
 }
 
 async function checkViewer(context, origin, key) {
@@ -444,6 +507,7 @@ async function run() {
     const options = {viewport: {width: 390, height: 844}, serviceWorkers: "block", locale: "en-US", timezoneId: "UTC"};
     const origin = "http://localhost:" + port;
     if (!viewerOnly) await check(await browser.newContext(options), origin, key);
+    await checkHealth(await browser.newContext({...options, hasTouch: true, isMobile: true}), origin, key);
     const context = await browser.newContext({...options, hasTouch: true, isMobile: true});
     await checkViewer(context, origin, key);
   } finally {
