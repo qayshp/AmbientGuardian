@@ -416,6 +416,19 @@ class Viewer(BaseHTTPRequestHandler):
         self.respond(status, data, mime)
 
 
+def camera_sample(key, worker):
+    """Bind health to the same verified household worker across the loopback read."""
+    before = read(worker)
+    status, data = fetch("/api/state", JSON, False, key, worker)
+    after = read(worker)
+    identity = [before["pid"], before["created"]]
+    if (status != 200 or before["kind"] != "household" or after["kind"] != "household"
+            or identity != [after["pid"], after["created"]]):
+        raise ValueError("Collector changed or unavailable")
+    state = json.loads(data)
+    return identity, {k: state[k] for k in ("demo", "rooms", "sources", "source_health", "sample_checks")}
+
+
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     request_queue_size = 12
@@ -470,6 +483,8 @@ if __name__ == "__main__":
 
             viewer.notice = MorningNotice(args.morning_notices, args.policy, whois, available)
             threading.Thread(target=viewer.notice.run, args=(stop,), daemon=True).start()
+            threading.Thread(target=viewer.notice.camera.run, daemon=True,
+                             args=(stop, lambda: camera_sample(args.key, args.worker))).start()
         try:
             viewer.serve_forever()
         finally:
