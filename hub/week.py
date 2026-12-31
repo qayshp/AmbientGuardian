@@ -12,7 +12,7 @@ from .morning import DAY, matches_records, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
 from .passage import MINUTE, MOTION
 from .routine import EVENING, MORNING, estimate
-from .story import QUARTER, _clock, _duration, followup, interruptions, movement_timing, replay
+from .story import QUARTER, _clock, _duration, followup, gap_coverage, interruptions, movement_timing, replay
 
 UNAVAILABLE = (OSError, ValueError, OverflowError, sqlite3.Error)  # includes WindowTooLarge
 
@@ -153,7 +153,12 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
             starts = _night(row, report, start, end, zone)
             checks = saved_checks(copy, start, end, zone)
             if checks:
-                detail = interruptions(checks, _clock(start, end, zone))
+                clock = _clock(start, end, zone)
+                detail = interruptions(checks, clock)
+                if row.get("gap"):
+                    longest = movement_timing(night, start)["longest"]
+                    if longest:
+                        row["gapCoverage"] = gap_coverage(checks, longest[1], longest[2], clock)
                 if detail:
                     row["interruptions"] = detail
                     # The visible starts are still useful. A missing start can

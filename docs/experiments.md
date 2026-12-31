@@ -2,6 +2,16 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 31, 2026 · Opening account
+
+[#139](https://github.com/qayshp/AmbientGuardian/issues/139) on `3182467` plus this change adds the dated opening narrative. The saved text, download bytes, original decisions, corrections and [seven-night comparison](../hub/week.py) stay separate and unchanged. The opening leads with the longest missed or interrupted check interval by room and local time, lists post-midnight movement periods, possible outings and the longest movement gap in order, and qualifies that gap with the saved checks overlapping the same interval. Scene-only replies qualify coverage without becoming an interruption. The morning follow-up stays in its own section and includes only observations before the viewing time.
+
+- [Synthetic regressions](../tests/test_story.py) cover motion at 00:10, 00:25 and 02:00 (three starts and a 95-minute gap), a 01:00–01:20 Study interruption, scene-only Hall coverage, a fully sampled night, an empty night and a 07:20 viewing cutoff. The dated context carries the same qualification and the download stays byte-identical. On Linux with Python 3.12 and the pinned host requirements, `python -m unittest discover -s tests -v` passed 501 tests with two optional skips: the viewer environment and the historical route integration.
+- `python tools/check_docs.py` checked 54 Markdown files and 1358 relative links with no failures. Node syntax checks passed for the browser files. A temporary jsdom check exercised the documented synthetic opening with and without the server coverage field.
+- The full [browser rehearsal](../tests/browser/morning.py) could not start here because the available headless browser lacked system libraries such as `libglib-2.0.so.0`. [Browser assertions](../tests/browser/morning.cjs) are added for the real fixture and the synthetic opening, including phone-width overflow checks. A maintainer or an approved workstation should run the rehearsal and confirm the opening at 320 and 390 pixels. No physical phone was tested.
+
+Remaining uncertainty: real use of the opening at phone width, contrast and screen-reader labels were not observed. The opening stays presentation-only and does not change thresholds, coverage labels or saved reports.
+
 ## December 31, 2026 · Camera updates
 
 [PR #150](https://github.com/qayshp/AmbientGuardian/pull/150) for [#137](https://github.com/qayshp/AmbientGuardian/issues/137) passed [Linux, Windows and packaging](https://github.com/qayshp/AmbientGuardian/actions/runs/52948281600). The merged tree at `83a3404` matched `9249a82`. The [camera panel](../hub/README.md#sample-quality) reads existing diagnostics. Saved coverage and collector behavior are unchanged.
