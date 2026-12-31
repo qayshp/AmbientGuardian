@@ -944,6 +944,7 @@ let clearDirections = null;
 function openGallery(photos, current, initial = 0) {
   if (!current() || document.hidden || !photos.length) return;
   closeGallery?.();
+  const opener = document.activeElement;
   const box = element("dialog", "", "review-gallery");
   box.setAttribute("aria-label", "Retained event photos");
   const close = element("button", "Close");
@@ -978,6 +979,8 @@ function openGallery(photos, current, initial = 0) {
     clear();
     box.close();
     box.remove();
+    // Return to the control that opened the photo without moving the briefing.
+    if (opener?.isConnected && typeof opener.focus === "function") opener.focus({preventScroll: true});
   }
   async function display(i) {
     clear();

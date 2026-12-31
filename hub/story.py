@@ -7,13 +7,21 @@ import re
 from statistics import median
 
 from .history import millis
-from .night_checks import INTERRUPTIONS
+from .night_checks import (INTERRUPTIONS, LIMITED_PERSON, NEW_SESSION, NO_REPLY, NO_SCENE,
+                           OFF_SCHEDULE, SCENE_ONLY, UNMEASURED)
 from . import outings
 from .passage import BRIGHT, DIM, MINUTE, MOTION, PERSON, _label
 from .route_review import assess
 
 QUARTER = 15 * MINUTE
 MARGIN = 90_000  # Show nearby observations without extending a movement period.
+# Per-quarter-hour check coverage shown with the room chart. Signals and
+# coverage stay separate: a recorded signal remains visible during a gap.
+MISSING_REPLIES = {UNMEASURED, NO_REPLY, OFF_SCHEDULE, NEW_SESSION}
+SCENE_FALLBACK = {SCENE_ONLY, LIMITED_PERSON, "Few scene replies and no usable person checks.",
+                  "Limited person and scene checks."}
+PERSON_ONLY = {NO_SCENE, "Limited scene replies."}
+COVERAGE_RANK = {"p": 0, "?": 1, "s": 2, "m": 3}
 
 
 def _clock(start, end, zone):
@@ -163,6 +171,34 @@ def _coverage(checks):
     return " ".join(notes)
 
 
+def _track_coverage(checks, index, room, start, ticks, replay):
+    """Classify each quarter-hour for one room: p person, s scene-only, m missing, ? unknown."""
+    length = len(ticks)
+    if replay or not room or not (room.get("total", 0) or room.get("person", 0) or room.get("scene", 0)):
+        return "?" * length
+    codes = ["p"] * length
+    for gap in checks.get("gaps", []):
+        if gap["index"] != index:
+            continue
+        reason = gap["reason"]
+        if reason in MISSING_REPLIES:
+            code = "m"
+        elif reason in SCENE_FALLBACK:
+            code = "s"
+        elif reason in PERSON_ONLY:
+            # Person checks remain usable; only the scene reply is limited.
+            continue
+        else:
+            code = "?"
+        a, b = max(gap["start"], start), min(gap["end"], start + length * QUARTER)
+        if b <= a:
+            continue
+        for i in range((a - start) // QUARTER, (b - start - 1) // QUARTER + 1):
+            if COVERAGE_RANK[code] > COVERAGE_RANK[codes[i]]:
+                codes[i] = code
+    return "".join(codes)
+
+
 def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
     """Summarize individual observations. Never infer device identity from a display label."""
     rows = report["events"]
@@ -177,8 +213,11 @@ def build(report, start, end, keys, checks, series, *, replay=False, zone=None):
             k = row["type"]
             bins[row["room_id"]][(t-start)//QUARTER] |= 1 if k in MOTION else 2 if k == PERSON else 4
     # If there are several signals, person and motion take precedence over light.
-    tracks = [dict(label=label, bins="".join(".MPBLMPB"[value] for value in bins[key]))
-              for key, label in zip(keys, labels)]
+    rooms = checks.get("rooms") or []
+    tracks = [dict(label=label, bins="".join(".MPBLMPB"[value] for value in bins[key]),
+                   coverage=_track_coverage(checks, i, rooms[i-1] if i-1 < len(rooms) else None,
+                                            start, ticks, replay))
+              for i, (key, label) in enumerate(zip(keys, labels), 1)]
     healthy = report["history"].get("status") == "ok" and not report["history"].get("unsaved_dropped")
     trips = []
     midnight = start + 120*MINUTE
@@ -219,6 +258,8 @@ def lines(story):
     for row in story["tracks"]:
         bins = row["bins"]
         out.append("Track | " + " ".join(bins[i:i+4] for i in range(0, len(bins), 4)) + " | " + row["label"])
+        coverage = row.get("coverage") or "?" * len(bins)
+        out.append("Checks | " + " ".join(coverage[i:i+4] for i in range(0, len(coverage), 4)))
     return out + ["End of review"]
 
 

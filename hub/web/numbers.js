@@ -53,8 +53,24 @@ function movementHistory(el, node, request, editor) {
     if (!c) return view;
     const fixed = c.referenceDates.length === c.required;
     const heading = fixed ? "Movement over time" :
-      "Building the reference · " + c.referenceDates.length + " of " + c.required + " nights";
+      "Building the reference · " + c.referenceDates.length + " of " + c.required + " qualifying nights";
     view.append(node("strong", heading));
+    if (!fixed) {
+      const meter = node("progress", "", "numbers-progress");
+      meter.max = c.required;
+      meter.value = c.referenceDates.length;
+      meter.setAttribute("max", c.required);
+      meter.setAttribute("value", c.referenceDates.length);
+      meter.setAttribute("aria-label", c.referenceDates.length + " of " + c.required + " qualifying nights");
+      view.append(meter);
+      const excluded = Array.isArray(c.excluded) ? c.excluded.filter(item =>
+        item && typeof item.date === "string" && Object.hasOwn(reasons, item.quality)) : [];
+      if (excluded.length) {
+        view.append(node("p", "Left out of the last 7 nights: " + excluded.map(item =>
+          stamp(item.date) + " · " + reasons[item.quality].toLowerCase()).join("; ") +
+          ". Incomplete nights stay out of the reference.", "numbers-excluded"));
+      }
+    }
     if (!row) view.append(note("No compact record for this morning."));
     else if (row.quality !== "ok") {
       view.append(note((reasons[row.quality] || "Incomplete night") + ". This night is left out of both comparisons."));
@@ -71,18 +87,27 @@ function movementHistory(el, node, request, editor) {
       }
       view.append(node("p", words, "numbers-lead"));
     }
-    const grid = table(["Motion", "This night", "Recent 7", "Fixed 14"], "Movement on " + stamp(c.date) + " and nightly medians");
-    for (const [key, label] of metrics) {
-      const tr = grid.tBodies[0].insertRow();
-      const cell = node("th", label);
-      cell.scope = "row";
-      tr.append(cell);
-      tr.insertCell().textContent = amount(key, row?.[key]);
-      for (const period of [c.recent, c.reference]) {
-        const stat = period[key], td = tr.insertCell();
-        td.textContent = amount(key, stat.median);
-        if (stat.n && (period === c.recent || fixed)) td.append(node("small", nights(stat.n)));
+    // Show a comparison table only when at least one median is available.
+    // While the reference is building, an empty Fixed 14 column is omitted.
+    const periods = fixed ? [c.recent, c.reference] : [c.recent];
+    const hasTable = metrics.some(([key]) => periods.some(period => Number.isFinite(period?.[key]?.median)));
+    if (hasTable) {
+      const labels = fixed ? ["Motion", "This night", "Recent 7", "Fixed 14"] : ["Motion", "This night", "Recent 7"];
+      const grid = table(labels, "Movement on " + stamp(c.date) + (fixed ? " and nightly medians" : ", recent medians and reference progress"));
+      for (const [key, label] of metrics) {
+        const tr = grid.tBodies[0].insertRow();
+        const cell = node("th", label);
+        cell.scope = "row";
+        tr.append(cell);
+        tr.insertCell().textContent = amount(key, row?.[key]);
+        for (const period of periods) {
+          const stat = period[key], td = tr.insertCell();
+          td.textContent = amount(key, stat.median);
+          if (stat.n) td.append(node("small", nights(stat.n)));
+        }
       }
+      view.append(grid, note(fixed ? "Recent and fixed columns show medians. Each night counts once." :
+        "Recent column shows medians. Each night counts once; the fixed reference is still building."));
     }
     const details = node("details", "", "numbers-explain");
     details.append(node("summary", "How these nights compare"));
@@ -92,7 +117,7 @@ function movementHistory(el, node, request, editor) {
       nights(c.recentN) + " qualified outside the reference." + (c.overlap ? " " + nights(c.overlap) + " already in the reference stayed out." : "") +
       " Each median needs at least " + c.minimum + " nights with that measurement. A dash means insufficient evidence."));
     details.append(note("The first 14 qualifying nights stay fixed until you start again. Each needs recorded movement and enough scene checks from all three rooms. " +
-      "Person detection can be limited in the dark. Nights with interruptions or a clock change stay out."));
+      "Person detection can be limited in the dark. Nights with coverage gaps or unknown coverage, interruptions, a changed layout or a clock change stay out."));
     if (fixed) {
       for (const [key, label] of metrics) {
         const {low, high} = c.reference[key];
@@ -102,7 +127,7 @@ function movementHistory(el, node, request, editor) {
     }
     if (c.referenceDates.length) details.append(note("Reference mornings include " + c.referenceDates.map(stamp).join(", ") + "."));
     details.append(note("These numbers describe recorded movement. They cannot establish sleep, waking or bathroom visits."));
-    view.append(grid, note("Recent and fixed columns show medians. Each night counts once."), details);
+    view.append(details);
     return view;
   }
 

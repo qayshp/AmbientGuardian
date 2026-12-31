@@ -11,7 +11,7 @@ from hub.dashboard import Dashboard
 from hub.history import iso
 from hub.morning import window
 from hub.passage import Route
-from hub.story import build
+from hub.story import build, lines as story_lines
 
 
 class StoryTests(unittest.TestCase):
@@ -128,6 +128,38 @@ class StoryTests(unittest.TestCase):
         self.assertEqual(story["tracks"][2]["bins"][1], "P")
         self.assertIn("Loft", story["summary"])
         self.assertNotIn("slept", story["summary"])
+
+    def test_chart_coverage_separates_person_scene_missing_and_unknown(self):
+        checks = dict(rooms=[
+            dict(label="Study", total=16200, person=16200, scene=16200),
+            dict(label="Hall", total=16200, person=0, scene=16200),
+            dict(label="Loft", total=0, person=0, scene=0)], gaps=[
+            dict(index=2, start=self.start + 15*60_000, end=self.start + 30*60_000,
+                 reason="Scene replies only. Person detection unavailable."),
+            dict(index=2, start=self.start + 30*60_000, end=self.start + 45*60_000,
+                 reason="No usable person checks or scene replies."),
+            dict(index=2, start=self.start + 45*60_000, end=self.start + 60*60_000,
+                 reason="Person checks available. No scene replies."),
+            dict(index=1, start=self.start + 60*60_000, end=self.start + 75*60_000,
+                 reason="Limited person checks.")])
+        # A recorded signal in a scene-only quarter-hour stays visible.
+        ev = dict(room_id="b", room_label="Hall", type="motion_in_view",
+                  at=iso(self.start + 20*60_000), id="1", source_id="b")
+        story = build(dict(events=[ev], history=dict(status="ok")), self.start, self.end,
+                      ("a", "b", "c"), checks, {})
+        self.assertEqual(story["tracks"][0]["coverage"], "pppps" + "p"*31)
+        self.assertEqual(story["tracks"][1]["coverage"], "psmpp" + "p"*31)
+        self.assertEqual(story["tracks"][2]["coverage"], "?"*36)
+        self.assertEqual(story["tracks"][1]["bins"][1], "M")
+        # A replay or missing checks cannot claim usable person coverage.
+        replay = build(dict(events=[], history=dict(status="ok")), self.start, self.end,
+                       ("a", "b", "c"), checks, {}, replay=True)
+        self.assertEqual(replay["tracks"][1]["coverage"], "?"*36)
+        missing = build(dict(events=[], history=dict(status="ok")), self.start, self.end,
+                        ("a", "b", "c"), dict(rooms=checks["rooms"], gaps=[]), {})
+        self.assertEqual(missing["tracks"][0]["coverage"], "p"*36)
+        text = "\n".join(story_lines(story))
+        self.assertIn("Checks | psmp", text)
 
     def test_signal_only_and_degraded_are_not_destination_estimates(self):
         report = dict(history=dict(status="degraded"), events=[

@@ -220,6 +220,19 @@ class Archive(unittest.TestCase):
         self.assertIsNone(n.read(h, FIRST+17*DAY)["comparison"]["selected"])
         self.assertEqual(n.read(h, FIRST+30*DAY)["comparison"]["recentN"], 0)
 
+    def test_building_reference_reports_excluded_nights_and_reasons(self):
+        h = self.archive()
+        for i, quality in enumerate(["ok", "coverage", "ok", "interrupted", "ok", "unknown"]):
+            if quality == "unknown":
+                continue
+            self.add(h, i, quality=quality)
+        current = n.read(h)["comparison"]
+        self.assertEqual(current["referenceDates"], [str(FIRST), str(FIRST+2*DAY), str(FIRST+4*DAY)])
+        self.assertEqual(current["excluded"], [
+            dict(date=str(FIRST+3*DAY), quality="interrupted"),
+            dict(date=str(FIRST+1*DAY), quality="coverage")])
+        self.assertEqual(current["required"], 14)
+
     def test_missing_changed_or_unpinned_reference_fails_closed(self):
         h = self.archive()
         for i in range(15):

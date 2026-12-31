@@ -47,7 +47,8 @@ process.stdout.write(JSON.stringify(input.map(copy => parseMorningSnapshot(copy,
         edits = [("v2", "v3"), ("1 to review", "0 to review"), ("Review |", "Unknown |"),
                  ("10:06 PM", "10:16 PM"), ("10:41 PM", "8:41 AM"), ("2 motion events", "3 motion events"),
                  ("B.M.", "B..?"), ("B.M.", "B.."), ("Timeline | 10:00 PM", "Timeline | 11:00 PM"),
-                 ("End of review", ""), (" | Hall | North\nTrack", " | Wrong room\nTrack")]
+                 ("End of review", ""), (" | Hall | North\nChecks", " | Wrong room\nChecks"),
+                 ("Checks | ???? ????", "Checks | ???"), ("Checks | ????", "Checks | ?.?.")]
         parsed, empty, *invalid = self.parse(data, synthetic(True), *(data.replace(a, b) for a, b in edits))
         self.assertEqual([None]*len(edits), invalid)
         self.assertIsNone(empty["bathroom"]["possible"])
@@ -62,6 +63,19 @@ process.stdout.write(JSON.stringify(input.map(copy => parseMorningSnapshot(copy,
         self.assertEqual([p["motion"] for p in story["periods"]], [1, 2])
         self.assertEqual(story["labels"][-1], "6:45 AM")
 
+    def test_coverage_categories_and_older_reports_without_checks_lines(self):
+        data = synthetic().replace("Checks | ????", "Checks | psmp", 1)
+        # Older v2 text without per-track Checks lines still opens as unknown.
+        legacy = "\n".join(line for line in data.split("\n") if not line.startswith("Checks | ")).rstrip("\n") + "\n"
+        parsed, old, bad_code, bad_length = self.parse(
+            data, legacy, data.replace("Checks | psmp", "Checks | psmx"),
+            synthetic().replace("Checks | ????", "Checks | ppp", 1))
+        self.assertEqual(parsed["story"]["tracks"][0]["coverage"], "psmp" + "?"*32)
+        self.assertEqual(parsed["story"]["tracks"][1]["coverage"], "?"*36)
+        self.assertTrue(all(track["coverage"] == "?"*36 for track in old["story"]["tracks"]))
+        self.assertIsNone(bad_code)
+        self.assertIsNone(bad_length)
+
     def test_spring_and_autumn_offsets_follow_hub_time(self):
         copies = []
         for spring in (True, False):
@@ -73,6 +87,7 @@ process.stdout.write(JSON.stringify(input.map(copy => parseMorningSnapshot(copy,
             labels = [t + " " + before for t in ticks[:4]]
             labels += [t + " " + after for t in ticks[5 if spring else 3:]]
             data = data.replace(TICKS, " | ".join(labels)).replace(" ...."*9, " ...."*len(labels))
+            data = data.replace("???? "*8 + "????", " ".join(["????"]*len(labels)))
             copies.extend([data, data.replace("1:00 AM " + before, "1:00 AM " + after)])
         spring, bad_spring, autumn, bad_autumn = self.parse(*copies)
         self.assertIsNone(bad_spring)

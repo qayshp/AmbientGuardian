@@ -594,6 +594,10 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.match(await page.locator("#camera-time").innerText(), /^As of /);
   assert.equal(await page.locator("#morning-copy #camera-status").count(), 0);
   assert.match(await page.locator("#morning-briefing").innerText(), /\b126\b/);
+  // Raw totals, alternate groupings and hourly detail are collapsed by default.
+  assert.equal(await page.locator(".brief-diagnostics").evaluate(el => el.open), false);
+  await page.locator(".brief-diagnostics > summary").click();
+  assert.equal(await page.locator(".brief-diagnostics").evaluate(el => el.open), true);
   assert.equal(await page.locator(".brief-group").count(), 1);
   await page.locator("#morning-briefing select").selectOption("2");
   assert.equal(await page.locator(".brief-group").count(), 8);
@@ -630,6 +634,71 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   assert.equal(page.url(), base + "#morning=" + narrative);
   assert.match(await page.title(), /AmbientGuardian/);
   const supplement = await (await context).json();
+  // Default reading order: warnings and short account, chart and follow-up,
+  // then corrections/review/evidence/week; diagnostics stay collapsed.
+  const order = await page.evaluate(() => {
+    const root = document.querySelector("#morning-briefing");
+    const children = [...root.children];
+    const at = selector => children.findIndex(el => el.matches(selector));
+    const diagnostics = root.querySelector(".brief-diagnostics");
+    return {
+      caution: at(".brief-caution"), story: at(".brief-story"), chart: at(".brief-chart"),
+      followup: at(".brief-followup"), routine: at(".brief-routine"), trip: at(".trip-history"),
+      evidence: at(".passage-evidence"), week: at(".brief-week"), diagnostics: at(".brief-diagnostics"),
+      open: diagnostics?.open, coverage: [...root.querySelectorAll(".brief-bin")].every(el => el.dataset.coverage)
+    };
+  });
+  assert(order.caution >= 0 && order.caution < order.story);
+  assert(order.story < order.chart && order.chart < order.followup && order.followup < order.routine);
+  assert(order.routine < order.evidence && order.evidence < order.week);
+  assert(order.week < order.diagnostics && order.open === false && order.coverage);
+  // The four coverage categories, patterns, legend and keyboard text alternative.
+  const chart = page.locator(".brief-chart");
+  assert.deepEqual(await chart.locator(".brief-legend [data-coverage]").evaluateAll(items => items.map(el => el.dataset.coverage)),
+    ["p", "s", "m", "?"]);
+  const legendText = await chart.locator(".brief-legend").innerText();
+  for (const label of ["Usable person checks", "Scene-only coverage", "Missing replies", "Unknown measurement"])
+    assert(legendText.includes(label));
+  assert.equal(await chart.locator(".brief-chart-text").count(), 1);
+  assert.match(await chart.locator(".brief-track").first().getAttribute("aria-label"), /Check coverage:.*usable person checks|Check coverage:.*missing replies|Check coverage:.*unknown measurement/i);
+  await chart.locator(".brief-track").first().focus();
+  await page.keyboard.press("ArrowRight");
+  assert.match(await chart.locator(".brief-inspector").innerText(), /Check coverage ·/);
+  // One synthetic report exercises the same empty quarter-hour in all four states.
+  assert(await page.evaluate(({date, context}) => {
+    const saved = parseMorningSnapshot(document.querySelector("#morning-text").textContent, date);
+    const coverage = "psm?" + "p".repeat(32);
+    const story = {...saved.story, tracks: saved.story.tracks.map((track, i) => ({
+      ...track, bins: i === 0 ? "M" + ".".repeat(35) : track.bins, coverage}))};
+    const view = morningBriefing({...saved, story, week: null, morning: null});
+    const marks = [...view.querySelectorAll(".brief-track")[0].querySelectorAll(".brief-bin")];
+    if (marks.slice(0, 4).map(mark => mark.dataset.coverage).join("") !== "psm?") return false;
+    const signal = marks[0].dataset.signal === "M" && marks[0].dataset.coverage === "p";
+    const button = view.querySelector(".brief-track").getAttribute("aria-label");
+    const text = view.querySelector(".brief-chart-text").textContent;
+    return signal && /Scene-only coverage/.test(button) && /Missing replies/.test(button) &&
+      /Unknown measurement/.test(button) && /Scene-only coverage/.test(text) && /Missing replies/.test(text) &&
+      /Unknown measurement/.test(text) && /Recorded signals/.test(text);
+  }, {date: narrative, context: supplement}));
+  // Measure chart and review offsets at phone and desktop widths, including large text.
+  const offsets = {};
+  for (const width of [320, 390, 1200]) {
+    await page.setViewportSize({width, height: 844});
+    offsets[width] = await page.evaluate(() => {
+      const top = selector => Math.round(document.querySelector(selector).getBoundingClientRect().top + scrollY);
+      return {chart: top(".brief-chart"), followup: top(".brief-followup"), week: top(".brief-week"),
+        diagnostics: top(".brief-diagnostics"), width: innerWidth, overflow: document.documentElement.scrollWidth - innerWidth};
+    });
+    assert(offsets[width].overflow <= 0);
+    assert(offsets[width].chart < offsets[width].week && offsets[width].followup < offsets[width].week);
+    assert(offsets[width].week < offsets[width].diagnostics);
+  }
+  console.log("Reading offsets", JSON.stringify(offsets));
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.setViewportSize({width: 320, height: 844});
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({width: 390, height: 844});
   // Interrupted direction storage must not hide the independent caregiver editors.
   assert(await page.evaluate(({narrative, supplement}) => {
     const report = parseMorningSnapshot(document.querySelector("#morning-text").textContent, narrative);
@@ -838,6 +907,7 @@ async function checkReadOnly(browser, base, token, ending, digest, earlier, meas
   await evidence.locator("summary").click();
   await page.locator(".passage-highlight summary").first().click();
   console.log("PASS dated passage pairs, no image prefetch, photo navigation, dismissal, expiry and backgrounding");
+  await page.locator(".brief-diagnostics > summary").click();
   await page.locator(".brief-pauses summary").click();
   for (const width of [320, 390, 1200]) {
     await page.setViewportSize({width, height: 844});
@@ -1267,7 +1337,11 @@ async function checkNumbers(browser, base, token, date) {
   assert.match(await panel.innerText(), /8 movement periods after midnight.*median was 8, up from 5/s);
   if (process.env.AG_QA_DIR) await panel.screenshot({path: path.join(process.env.AG_QA_DIR, "numbers-example.png")});
   await through(34);
-  assert.match(await panel.innerText(), /2 of 14 nights/);
+  assert.match(await panel.innerText(), /2 of 14 qualifying nights/);
+  assert.equal(await panel.locator("progress.numbers-progress").getAttribute("max"), "14");
+  assert.equal(await panel.locator("progress.numbers-progress").getAttribute("value"), "2");
+  // With fewer than four qualifying recent nights no comparison table is shown.
+  assert.equal(await panel.locator(".numbers-table").count(), 0);
   await panel.locator(".numbers-records > summary").click();
   assert.equal(await panel.locator(".numbers-records li").count(), 2);
   available = false;
