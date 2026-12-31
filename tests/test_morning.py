@@ -118,14 +118,15 @@ process.stdout.write(JSON.stringify(parseMorningSnapshot(input, process.argv[1])
     def test_browser_interruption_reader_matches_python(self):
         source = Path(__file__).resolve().parents[1] / "hub" / "web" / "briefing.js"
         script = source.read_text(encoding="utf-8") + """
-const reasons = JSON.parse(process.argv[1]);
+const reasons = JSON.parse(process.argv[2]);
 process.stdout.write(JSON.stringify(reasons.map(morningInterrupted)));
 """
         reasons = sorted([*INTERRUPTIONS, "Limited person checks.",
                           "Limited person and scene checks.",
                           "Scene replies only. Person detection unavailable."])
-        result = subprocess.run(["node", "-e", script, json.dumps(reasons)],
-                                stdout=subprocess.PIPE, timeout=10, check=True)
+        result = subprocess.run(["node", "-", json.dumps(reasons)],
+                                input=script.encode("utf-8"), stdout=subprocess.PIPE,
+                                timeout=10, check=True)
         self.assertEqual(json.loads(result.stdout), [reason in INTERRUPTIONS for reason in reasons])
 
     def test_missing_coverage_and_no_activity_inferences(self):
