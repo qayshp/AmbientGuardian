@@ -2,6 +2,24 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## December 31, 2026 · Short mobile briefing and chart coverage
+
+[Issue #146](https://github.com/qayshp/AmbientGuardian/issues/146) on base `3182467` (implementation `8a1c2e5`). Synthetic reports only; no pilot access, cameras, credentials or deployment.
+
+- `hub/story.py` now adds per-quarter-hour room coverage (`p` usable person checks, `s` scene-only coverage, `m` missing replies, `?` unknown measurement) to the saved v2 review as optional `Checks` lines. `snapshot.js` accepts earlier v2 text without them and shows unknown measurement. Recorded signals stay visible in interrupted quarter-hours.
+- `briefing.js` places warnings and the short account first, then the room chart and morning follow-up, followed by corrections, trip history, passage evidence and **Last 7 nights**. Raw totals, alternate groupings, hourly counts and detailed periods collapse into **Raw totals, hourly counts and alternate groupings**. The chart legend, keyboard inspector and text summary state all four coverage categories in words and patterns.
+- `numbers.js` shows qualifying progress toward 14 nights, concise exclusion reasons from the new `excluded` comparison list, and hides empty tables. Before the reference is fixed, the table omits the empty **Fixed 14** column.
+- `app.js` returns focus to the photo button after closing the gallery.
+
+Verification on Linux x86-64 with CPython 3.12.3 and Node 24.22.1:
+
+- `.venv/bin/python -m unittest discover -s tests -v`: 501 passed, 1 skipped (the expected optional historical route integration).
+- Focused suites: `test_story.py`, `test_story_parser.py`, `test_morning.py`, `test_week.py` and `test_nightly_numbers.py` passed, including new coverage and exclusion regressions and offline Node parser round-trips.
+- A disposable Node/jsdom render checked section order, coverage marks, aria labels, inspector text, text summary, legacy unknown fallback and the building-reference card.
+- `python tools/check_docs.py`: 54 Markdown files, 1352 relative links, 0 failures. `git diff --check` and `node --check` passed on changed scripts.
+
+**Limits.** The Playwright browser rehearsal in `tests/browser/morning.cjs` was updated for the new order, collapsed diagnostics, coverage categories, keyboard inspection, widths and large text, but it was not executed here: the VM lacks the Chromium system libraries (`libglib-2.0.so.0` and peers) and has no root access to install them. It needs one run on a host with the documented browser prerequisites. No physical phone or screen reader was tested. The 2,000 ms/two-second pilot thresholds and existing saved report bytes are unchanged; only new snapshots gain `Checks` lines.
+
 ## December 31, 2026 · Camera updates
 
 [PR #150](https://github.com/qayshp/AmbientGuardian/pull/150) for [#137](https://github.com/qayshp/AmbientGuardian/issues/137) passed [Linux, Windows and packaging](https://github.com/qayshp/AmbientGuardian/actions/runs/52948281600). The merged tree at `83a3404` matched `9249a82`. The [camera panel](../hub/README.md#sample-quality) reads existing diagnostics. Saved coverage and collector behavior are unchanged.
