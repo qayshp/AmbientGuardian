@@ -65,6 +65,8 @@ In `_arrival`, a motion-supported approach through C and B at 03:57 and 03:58 re
 
 Extend [test_routine.py](../tests/test_routine.py), [test_week.py](../tests/test_week.py) and the phone rehearsal. Distinguish first motion, a short excursion and sustained activity. Keep settling, arrival, morning start and corrections separate.
 
+**Verified December 31, 2026.** The synthetic cases above reproduced at `210f47a`. The fix and checks are recorded in the [journal](experiments.md#december-31-2026--routine-boundaries).
+
 ## 145
 
 **[P1 · Recurring stationary detections](https://github.com/qayshp/AmbientGuardian/issues/145) · Local only.** Private visual interpretation needs separate authorization. Start with [test_still_review.py](../tests/test_still_review.py) and invented boxes. Compare a stationary object and a seated person with identical positions. Both can recur. Count how often genuine stillness gets flagged, then vary motion, exposure, overlapping views, camera angle and missing or expired images.

@@ -385,6 +385,39 @@ class WeekTests(unittest.TestCase):
         self.assertNotEqual(current["outingTargets"][0]["id"], old["outingTargets"][0]["id"])
         self.assertEqual(len(catalogs[str(self.day)]["entries"]), 1)
 
+    def test_week_morning_start_drops_disconnected_late_period_and_keeps_first_motion(self):
+        for first, span in ((240, 8), (420, 30), (600, 8)):
+            for t in range(first, first + span + 1, 2):
+                self.add(0, t)
+            self.add(0, first + 2, "person_detected")
+        row = self.week()["rows"][0]
+        self.assertEqual(row["morning"], "8:00 AM")
+        self.assertIsNone(row["routine"]["start"]["time"])
+        reason = row["routine"]["start"]["reason"]
+        self.assertIn("5:00 AM", reason)
+        self.assertIn("The first motion after 7 AM was at 8:00 AM.", reason)
+        self.assertIn("A brief separate period was recorded from 8:00 AM to 8:08 AM.", reason)
+        self.assertNotRegex(reason.lower(), r"\bwoke\b|\bwake time\b")
+
+    def test_week_separates_first_motion_brief_excursion_and_sustained_start(self):
+        def run(first, span):
+            for t in range(first, first + span + 1, 2):
+                self.add(0, t)
+            self.add(0, first + 2, "person_detected")
+        run(240, 8)   # 02:00-02:08 earlier sustained context
+        self.add(0, 365)  # 04:05 single separate motion
+        run(390, 8)   # 04:30-04:38 brief period
+        run(522, 34)  # 06:42-07:16 sustained activity
+        row = self.week()["rows"][0]
+        self.assertEqual(row["morning"], "7:00 AM")
+        self.assertEqual(row["routine"]["start"]["time"], "6:42 AM")
+        self.assertEqual(sorted(row["routine"]), ["arrival", "bedtime", "start"])
+        reason = row["routine"]["start"]["reason"]
+        self.assertIn("Movement continued from 6:42 AM to 7:16 AM.", reason)
+        self.assertIn("The first motion after 7 AM was at 7:00 AM.", reason)
+        self.assertIn("A brief separate period was recorded from 4:30 AM to 4:38 AM.", reason)
+        self.assertNotRegex(reason.lower(), r"\bwoke\b|\bwake time\b")
+
     def test_only_verified_saved_decisions_enter_estimate(self):
         for i in range(3):
             self.add(i, 120)

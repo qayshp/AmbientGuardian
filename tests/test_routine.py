@@ -178,6 +178,127 @@ class RoutineTests(TestCase):
         self.run_of_motion(596, 16)
         self.assertEqual(self.routine()["start"]["time"], "6:20 AM")
 
+    def test_morning_disconnected_late_period_does_not_rescue_early_start(self):
+        # Two corroborated early runs and a separate brief late period.
+        self.run_of_motion(240, 8)    # 02:00-02:08
+        self.run_of_motion(420, 30)   # 05:00-05:30
+        self.run_of_motion(600, 8)    # 08:00-08:08
+        start = self.routine()["start"]
+        self.assertIsNone(start["time"])
+        self.assertIn("Movement continued from 5:00 AM to 5:30 AM.", start["reason"])
+        self.assertIn("ended more than two hours before 8:45 AM", start["reason"])
+        self.assertIn("The first motion after 7 AM was at 8:00 AM.", start["reason"])
+        self.assertIn("A brief separate period was recorded from 8:00 AM to 8:08 AM.", start["reason"])
+        self.assertNotRegex(start["reason"].lower(), r"\bwoke\b|\bwake time\b")
+        # A late period that is itself extended remains a valid latest start.
+        self.rows.clear()
+        self.run_of_motion(420, 30)
+        self.run_of_motion(600, 30)
+        self.assertEqual(self.routine()["start"]["time"], "8:00 AM")
+
+    def test_morning_thresholds_around_lull_repeat_and_quiet(self):
+        # 59 minutes after the earlier sustained period is not a restart; 60 is.
+        self.run_of_motion(340, 100)  # 03:40-05:20, starts before the cutoff
+        self.run_of_motion(499, 30)   # 06:19-06:49: 59 minutes after 05:20
+        self.assertIsNone(self.routine()["start"]["time"])
+        self.rows.clear()
+        self.run_of_motion(340, 100)
+        self.run_of_motion(500, 30)   # 06:20-06:50: 60 minutes after 05:20
+        self.assertEqual(self.routine()["start"]["time"], "6:20 AM")
+        # 75 minutes between two qualifying periods is related; 76 is not.
+        self.rows.clear()
+        self.run_of_motion(180, 8)    # 01:00-01:08 earlier context
+        self.run_of_motion(434, 8)    # 05:14-05:22
+        self.run_of_motion(517, 8)    # 06:37-06:45: 75 minutes after 05:22
+        self.assertEqual(self.routine()["start"]["time"], "5:14 AM")
+        self.rows.clear()
+        self.run_of_motion(180, 8)
+        self.run_of_motion(434, 8)
+        self.run_of_motion(518, 8)    # 06:38-06:46: 76 minutes after 05:22
+        self.assertIsNone(self.routine()["start"]["time"])
+        # The supporting activity must reach 06:45.
+        self.rows.clear()
+        self.run_of_motion(180, 8)
+        self.run_of_motion(494, 30)   # 06:14-06:44
+        self.assertIsNone(self.routine()["start"]["time"])
+        self.rows.clear()
+        self.run_of_motion(180, 8)
+        self.run_of_motion(495, 30)   # 06:15-06:45
+        self.assertEqual(self.routine()["start"]["time"], "6:15 AM")
+        # An extended run followed by a related repeat keeps its start.
+        self.rows.clear()
+        self.run_of_motion(180, 8)
+        self.run_of_motion(420, 30)   # 05:00-05:30
+        self.run_of_motion(480, 50)   # 06:00-06:50, 30 minutes later
+        start = self.routine()["start"]
+        self.assertEqual(start["time"], "5:00 AM")
+        self.assertIn("followed by another stretch from 6:00 AM to 6:50 AM", start["reason"])
+
+    def test_morning_keeps_first_motion_brief_period_and_sustained_activity_separate(self):
+        self.run_of_motion(240, 8)    # 02:00-02:08 earlier sustained context
+        self.add(365)                 # 04:05 single separate motion
+        self.run_of_motion(390, 8)    # 04:30-04:38 brief corroborated period
+        self.run_of_motion(522, 34)   # 06:42-07:16 sustained activity
+        start = self.routine()["start"]
+        self.assertEqual(start["time"], "6:42 AM")
+        self.assertIn("Movement continued from 6:42 AM to 7:16 AM.", start["reason"])
+        self.assertIn("The first motion after 7 AM was at 7:00 AM.", start["reason"])
+        self.assertIn("A brief separate period was recorded at 4:05 AM.", start["reason"])
+        self.assertIn("A brief separate period was recorded from 4:30 AM to 4:38 AM.", start["reason"])
+        self.assertNotRegex(start["reason"].lower(), r"\bwoke\b|\bwake time\b")
+
+    def test_arrival_before_four_checks_follow_up_including_after_cutoff(self):
+        # Control: an ordinary late approach before the cutoff is accepted.
+        self.approach(357)  # C 03:57, B 03:58, A 03:59
+        self.assertEqual(self.arrival()["time"], "3:59 AM")
+        # Contradictory return in the other room after 04:00 withholds arrival.
+        self.add(361, "person_detected", "C")
+        self.add(361, room="C", delta=1000)
+        contradiction = self.arrival()
+        self.assertIsNone(contradiction["time"])
+        self.assertIn("direction is unclear", contradiction["reason"])
+        # The follow-up includes its boundary instant and excludes later evidence.
+        self.rows.clear()
+        self.approach(357)
+        self.add(362, "person_detected", "C")
+        self.add(362, room="C", delta=1000)
+        self.assertIsNone(self.arrival()["time"])
+        self.rows.clear()
+        self.approach(357)
+        self.add(362, "person_detected", "C", delta=1000)
+        self.add(362, room="C", delta=2000)
+        self.assertEqual(self.arrival()["time"], "3:59 AM")
+        # Corroborating passage evidence after 04:00 keeps the estimate with a note.
+        self.rows.clear()
+        self.approach(357)
+        self.add(361, "person_detected", "B")
+        corroborated = self.arrival()
+        self.assertEqual(corroborated["time"], "3:59 AM")
+        self.assertIn("Passage sightings overlapped or continued", corroborated["reason"])
+        # Coverage loss inside the full follow-up, including after 04:00, withholds it.
+        self.rows.clear()
+        self.approach(357)
+        self.assertIsNone(self.arrival(gaps="Gap | 1 | 04:00 to 04:01 | Camera session or timing changed.\n")["time"])
+        self.assertIsNone(self.arrival(gaps="Gap | 1 | 04:01 to 04:02 | No usable person checks or scene replies.\n")["time"])
+        self.assertEqual(self.arrival(gaps="Gap | 1 | 04:02 to 04:03 | Camera session or timing changed.\n")["time"],
+                         "3:59 AM")
+        # New approaches are not accepted from 04:00, even with earlier context.
+        self.rows.clear()
+        self.approach(358)  # bedroom hit at 04:00
+        self.assertIsNone(self.arrival()["time"])
+        self.rows.clear()
+        for room, when in zip("CBA", (357, 358, 360)):  # bedroom hit at 04:00
+            self.add(when, room=room, delta=1000)
+            self.add(when, "person_detected", room)
+        self.assertIsNone(self.arrival()["time"])
+
+    def test_arrival_earlier_control_and_contradictory_follow_up(self):
+        self.approach(60)  # C 23:00, B 23:01, A 23:02
+        self.assertEqual(self.arrival()["time"], "11:02 PM")
+        self.add(63, "person_detected", "C")
+        self.add(63, room="C", delta=1000)
+        self.assertIsNone(self.arrival()["time"])
+
     def test_clock_changes_keep_the_hub_morning_and_offset(self):
         try:
             zone = ZoneInfo("America/Los_Angeles")
