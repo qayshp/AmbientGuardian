@@ -9,6 +9,7 @@ from hub.night_checks import NEW_SESSION, Point
 from hub.outings import account, matched_pairs, periods, review
 from hub.passage import MINUTE, PERSON
 from hub.story import _clock, build
+from hub.trip_history import catalog
 
 START, END = window(date(2032, 2, 6), timezone.utc)
 MID = START + 120 * MINUTE
@@ -82,6 +83,11 @@ class OutingsTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in photos["trip0"]], [rows[i]["id"] for i in (3, 5)])
         self.assertEqual([x["id"] for x in photos["motion0"]], [rows[i]["id"] for i in (1, 2, 3, 5)])
         self.assertFalse(any(x["otherPerson"] for x in photos["trip0"]))
+        pairs = matched_pairs(rows, "hall", MID, END, checks, group(rows))
+        result = catalog(rows, KEYS, detail, [("12:02 AM", "12:06 AM", "Possible")], pairs)
+        indexes = {entry["id"]: entry["index"] for entry in result["entries"]}
+        self.assertEqual([(item["refs"], indexes[item["id"]]) for item in result["outingTargets"]],
+                         [(["trip0", "passage0"], None), (["motion0"], 0)])
         # Two distinct records at an identical boundary have no unique order.
         rows.insert(4, dict(rows[3], id="simultaneous"))
         detail, photos = read()

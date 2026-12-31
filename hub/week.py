@@ -6,7 +6,7 @@ import re
 import sqlite3
 from statistics import median
 
-from . import direction, outing_reviews, outings, trip_history
+from . import direction, outings, trip_history
 from .history import millis
 from .morning import DAY, matches_records, period, render, window
 from .night_checks import INTERRUPTIONS, saved_checks
@@ -248,26 +248,26 @@ def comparison(day, read, saved, layout, *, zone=None, available=None, plans=Non
                     detail, stills = outings.review(night, groups, keys, checks, clock, pairs=pairs,
                                                      available=None if offset else available,
                                                      trips=trips, precise=legacy_targets)
+                    # Opening, checking and saving all resolve the same slots.
+                    # A one-shot direction lookup does not retain the catalog.
+                    entry = trip_history.catalog(night, keys, detail, decisions, pairs, replay=bool(story),
+                                                 legacy=legacy_targets)
                     if catalogs is not None:
-                        entry = trip_history.catalog(night, keys, detail, decisions, pairs, replay=bool(story),
-                                                     legacy=legacy_targets)
                         entry.update(date=str(date), digest=hashlib.sha256(copy.encode()).hexdigest())
                         catalogs[str(date)] = entry
                     if offset:
                         continue
-                    if catalogs is not None:
-                        refs = {item["id"]: item["refs"][0] for item in entry["outingTargets"]}
-                        for candidate in entry["entries"]:
-                            if candidate["index"] is not None:
-                                detail["patterns"][candidate["index"]]["reviewRef"] = refs[candidate["id"]]
+                    refs = {item["id"]: item["refs"][0] for item in entry["outingTargets"]}
+                    for candidate in entry["entries"]:
+                        if candidate["index"] is not None:
+                            detail["patterns"][candidate["index"]]["reviewRef"] = refs[candidate["id"]]
                     result["passageActivity"] = {k: v for k, v in detail.items() if k != "_exact"}
-                    result["outingTargets"] = (entry["outingTargets"] if catalogs is not None else
-                                               outing_reviews.targets(night, keys, detail, decisions,
-                                                                      legacy=legacy_targets))
+                    result["outingTargets"] = entry["outingTargets"]
                     if stills:
                         result["stills"] = stills
-                    if plans is not None and available and pairs and outings.distinct_events(night):
-                        plans.extend(direction.plans(pairs, copy, detail["room"], clock, available))
+                    if plans is not None and available and entry["slots"]:
+                        plans.extend(direction.plans(pairs, copy, detail["room"], clock, available,
+                                                     slots=entry["slots"]))
         except UNAVAILABLE:
             # A single expired or oversized day must not hide the other six.
             rows[-1] = dict(_blank(date), saved=row["saved"])

@@ -52,7 +52,7 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False)
     complete = distinct_events(rows)
     proof = fingerprint(["motion-v1", keys, [
         [e["id"], e["at"], e["type"], e["room_id"], e.get("source_id")] for e in rows]]) if complete else None
-    for index, ((key, pair), pattern) in enumerate(zip(pairs, detail["patterns"], strict=True)):
+    for index, ((_, pair), pattern) in enumerate(zip(pairs, detail["patterns"], strict=True)):
         if not complete:
             break
         # These are the two individual bursts, even when several sequences share a gallery.
@@ -78,8 +78,10 @@ def catalog(rows, keys, detail, decisions, pairs, replay=False, *, legacy=False)
                                      replay=False, index=None)
         entries[item["id"]]["index"] = index
         slots[index] = fingerprint(["direction-v1", item["id"], identity])
+    linked = sum(item["refs"][0].startswith("trip") for item in items)
     return dict(outingTargets=items, entries=sorted(entries.values(), key=_order), slots=slots,
-                incomplete=len(slots) != len(pairs) or len(items) >= MAX_ITEMS)
+                incomplete=(not complete or linked != len(decisions) or len(slots) != len(pairs)
+                            or len(items) >= MAX_ITEMS))
 
 
 # A short-lived proof lets the browser explicitly commit the completed check

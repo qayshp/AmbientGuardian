@@ -164,6 +164,17 @@ class TripHistory(unittest.TestCase):
         self.assertNotIn("likelyUnmatched", stale)
         self.assertNotIn("checked", stale)
 
+    def test_replayed_candidate_can_be_reviewed_but_never_counts_as_an_original(self):
+        self.decisions = [("1:10 AM", "1:14 AM", "Possible")]
+        replay = history.catalog(self.rows, self.keys, self.detail, self.decisions, self.pairs, replay=True)
+        first, second = replay["outingTargets"]
+        reviews = [dict(first, assessment="bathroom"), dict(second, assessment="uncertain")]
+        ctx = dict(date=self.day, outingReviews=dict(items=reviews))
+        for selected in (False, True):
+            summary = history.summary(ctx, replay, None, selected=selected)
+            self.assertEqual((summary["alsoOriginal"], summary["likely"], summary["unreviewed"],
+                              summary["uncertain"]), (0, 1, 0, 1))
+
     def test_no_exact_evidence_cannot_join_by_clock_or_gallery(self):
         del self.detail["_exact"]
         result = self.build()

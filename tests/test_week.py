@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from hub import outing_reviews, outings, trip_history
+from hub.corrections import CorrectionError
 from hub.events import WindowTooLarge
 from hub.history import iso
 from hub.morning import DAY, matches_records, render, window
@@ -344,7 +345,10 @@ class WeekTests(unittest.TestCase):
         original, _ = outings.review(rows, groups, tuple(rooms), checks, clock,
                                      trips=[(a, b) for a, b, _ in decisions])
         self.assertEqual(original["items"], current["passageActivity"]["items"])
-        self.assertEqual(outing_reviews.targets(rows, tuple(rooms), original, decisions), current["outingTargets"])
+        old_targets = outing_reviews.targets(rows, tuple(rooms), original, decisions)
+        self.assertEqual(old_targets, [item for item in current["outingTargets"]
+                                       if not item["refs"][0].startswith("motion")])
+        self.assertTrue(all(p["reviewRef"] for p in (noisy, long, partial)))
         self.assertEqual(render(snapshot, a, b, timezone.utc), saved)
         self.copies.clear()
         missing = read()
@@ -483,14 +487,19 @@ class WeekTests(unittest.TestCase):
         snapshot = dict(report, bathroom_review=checks, passage_review=describe(route, start, end, zone))
         saved = render(snapshot, start, end, zone)
 
-        def compare(copy=saved, photos=True):
+        def compare(copy=saved, photos=True, *, plans=None, lookup=False):
             self.assertTrue(matches_records(copy, render(report, start, end, zone)))
             catalogs = {}
+            def available(ids):
+                if photos == "motion":
+                    return ids & {event["id"] for event in events if event["type"] == "motion_in_view"}
+                return ids if photos else set()
+
             result = comparison(day, lambda *_: report, lambda _: copy, lambda *_: (tuple(rooms), checks),
-                                zone=zone, selected_only=True, available=lambda ids: ids if photos else set(),
-                                catalogs=catalogs)
+                                zone=zone, selected_only=True, available=available, plans=plans,
+                                catalogs=None if lookup else catalogs)
             self.assertEqual(result["week"]["rows"][0]["possible"], 1)
-            return result, catalogs[str(day)]
+            return result, catalogs.get(str(day))
 
         return saved, events, base, compare
 
@@ -549,6 +558,30 @@ class WeekTests(unittest.TestCase):
         summary = trip_history.summary(dict(catalog, outingReviews=reviews), catalog, directions, selected=True)
         self.assertFalse(summary["stale"])
         self.assertEqual((summary["alsoOriginal"], summary["alsoToward"]), (1, 1))
+
+    def test_pending_direction_save_cannot_cross_a_changed_pair_with_identical_photos(self):
+        _, events, base, compare = self.legacy_window(self.day, timezone.utc)
+        now = self.bounds[0][1] + MORNING
+        original, lookup, changed = [], [], []
+        _, before = compare(photos="motion", plans=original)
+        # The direction endpoint requests plans without retaining a week catalog.
+        compare(photos="motion", plans=lookup, lookup=True)
+        self.assertEqual(lookup, original)
+        plan, = original
+        proof = trip_history.receipt(str(self.day), dict(token=plan.token, index=plan.index,
+                                     outcome="both", side="left"), now)
+        doc = dict(date=str(self.day), revision=0, side=None, entries={})
+        change = dict(date=str(self.day), side="left", receipts=[proof], version=outing_reviews.fingerprint(doc))
+        events[2]["at"] = iso(base + 15_000)
+        _, after = compare(photos="motion", plans=changed)
+        self.assertNotEqual(before["slots"], after["slots"])
+        self.assertEqual(plan.photos, changed[0].photos)
+        with self.assertRaises(CorrectionError) as stale:
+            trip_history.update(doc, after["slots"], change, changed, now)
+        self.assertEqual(stale.exception.status, 409)
+        self.assertEqual(doc["entries"], {})
+        trip_history.update(doc, before["slots"], change, original, now)
+        self.assertEqual(doc["entries"], {before["slots"][0]: "both"})
 
     def test_legacy_repeated_hour_must_match_both_offsets(self):
         try:

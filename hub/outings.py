@@ -325,6 +325,8 @@ def _trip_edges(timed, hall, clock, trips, precise):
     Both report writers used the last person in one short group and the first
     in the next. Recover only these endpoints, never rerun the saved verdict.
     """
+    if not trips:
+        return
     groups = []
     for t, e in timed:
         if e["room_id"] != hall or e["type"] != PERSON:
@@ -385,9 +387,10 @@ def review(rows, groups, keys, checks, clock, *, available=None, trips=(), preci
         photos.extend(_examples(overlap or across or near or movements, 3))
         # Keep a bounded example for a conflicting room or an interior
         # sighting. Normal photo grants and expiry still apply below.
-        for t, event in _examples(extra.get(key, [])) if not group.pair else ():
-            if all(photo is not event for _, photo in photos):
-                photos.append((t, event))
+        if not group.pair:
+            for t, event in _examples(extra.get(key, [])):
+                if all(photo is not event for _, photo in photos):
+                    photos.append((t, event))
         galleries[key] = sorted(photos, key=lambda x: x[0])
         limited = any(g["start"] <= last and g["end"] > first for g in checks["gaps"])
         items.append(dict(key=key, start=clock(first), end=clock(last), paired=bool(group.pair),
