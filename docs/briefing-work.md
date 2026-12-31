@@ -1,4 +1,4 @@
-# Morning briefing work · December 30, 2026
+# Morning briefing work · December 31, 2026
 
 The hub saves a text report for 22:00–07:00. The caregiver viewer adds comparisons, reviews and a follow-up through 08:45 from retained evidence. Times below use the report's local clock. All examples are invented. The code references and reproduced cases use [1e25d4d](https://github.com/qayshp/AmbientGuardian/commit/1e25d4d23cf9b762a221f07780c5e159629a25ed). In three-room examples A is the origin, B the passage and C the alternative route.
 
@@ -47,15 +47,21 @@ Motion at 00:10, 00:25 and 02:00 gives three starts and a 95-minute gap under th
 
 Use [the passage cases](../experiments/passage_motion.py) around `brief-limit` to build a regression. Keep adjacent person sightings within 90 seconds and vary total span across 119, 120 and 121 seconds. Only 121 fails the duration rule. Compare a trailing motion alone with a later isolated person detection. Show regrouping, shared groups and missing checks without changing thresholds or recreating lost check evidence. Keep [#132](https://github.com/qayshp/AmbientGuardian/issues/132) separate.
 
-Check [test_passage_motion.py](../tests/test_passage_motion.py), [test_outings.py](../tests/test_outings.py) and [test_route_review.py](../tests/test_route_review.py). Correct the blanket “view-only” wording in [the viewer guide](../hub/README.md#passage-and-room-evidence) and [coverage guide](coverage.md#possible-outings-in-a-morning-briefing) for independently reviewable leads.
+Check [test_passage_motion.py](../tests/test_passage_motion.py), [test_outings.py](../tests/test_outings.py) and [test_route_review.py](../tests/test_route_review.py). Preserve independent controls on reviewable leads without a decision. The [viewer guide](../hub/README.md#passage-and-room-evidence) and [coverage guide](coverage.md#possible-outings-in-a-morning-briefing) distinguish these from single observations.
 
 ## 143
 
-**[P1 · Match reviews to exact pairs](https://github.com/qayshp/AmbientGuardian/issues/143).** On one passage source put motion at 01:10:00 and 01:14:00 and person detections at 01:10:05, 01:11:05 and 01:14:01. Supply a saved Review at 01:11–01:14. [`catalog`](../hub/trip_history.py) attached the only motion pair despite its different 01:10–01:14 sightings. Require a unique match using event IDs and precise boundaries. A gallery key or equal displayed minutes alone cannot establish agreement. Keep ambiguous leads separate and existing [review IDs](../hub/outing_reviews.py) attached to their original evidence.
+**[P1 · Match reviews to exact pairs](https://github.com/qayshp/AmbientGuardian/issues/143) · [PR #153](https://github.com/qayshp/AmbientGuardian/pull/153).** On one passage source put motion at 01:10:00 and 01:14:00 and person detections at 01:10:05, 01:11:05 and 01:14:01. A competing room sighting at 01:10:30 lies in the motion pause and precedes the saved 01:11–01:14 interval. At `620e083` the catalog separated the leads but the viewer copied the saved label onto the motion row. A legacy 01:10:05 boundary could also move to 01:10:15 without losing the match.
 
-Align `summary`, [`_decisions`](../hub/week.py) and the viewer for legacy `Pair` and v2 `Trip` rows. Replayed leads cannot supply an original count. Always show how many remain unreviewed. Show “Not yet reviewed” before the first judgment, then likely and uncertain counts even when zero are marked likely. Withhold agreement when matching fails.
+**Integration guide for #140, #146 and #147.** Use the [matching rules](coverage.md#possible-outings-in-a-morning-briefing) in [the catalog](../hub/trip_history.py) and the following fields from [the selected report](../hub/week.py).
 
-Extend [test_trip_history.py](../tests/test_trip_history.py), [test_week.py](../tests/test_week.py) and [browser assertions](../tests/browser/morning.cjs) for overlapping pairs, same-minute collisions, stale results and expiry. Check direction remains temporary until Save, then clear and reload independently of caregiver labels.
+- `patterns[i].key` locates a surrounding group. Only `reviewRef` links a motion row to a correction. Follow the canonical first reference of its review item. `tripN` identifies a decision, `passageN` a group and `motionN` an independent movement candidate. Check the history entry's ID and index together. Keep reconstructed decisions outside original counts.
+- `stills.motionN` belongs to that motion pattern and `stills.tripN` to resolved decision boundaries. Keep missing photos unavailable. Never substitute a shared gallery. Never serialize the internal `_exact` mapping.
+- A direction check is temporary until Save. The offer, lookup and save must agree on the same history slot even if every available photo is unchanged. Preserve overnight slots when adding another window. Keep candidate counts and reviews separate across windows.
+
+**December 31 verification.** On [70e94e0](https://github.com/qayshp/AmbientGuardian/commit/70e94e0c0e811927806ec7b287e3c9b7c56f8412), Windows Python 3.12 ran 525 tests with 523 passing and two expected skips for Windows symlink privileges and the optional route experiment. Chrome and Playwright WebKit passed the [morning rehearsal](../tests/browser/morning.py), including current and legacy reports at 390 × 844. Inputs were synthetic with public fixture images. Withholding stills on reload simulated photo expiry. [Store tests](../tests/test_trip_history.py) exercise expiry with a controlled clock. No field data, device test or deployment.
+
+To resume, run `python -m unittest discover -s tests -p "test_week*.py" -v` including [legacy cases](../tests/test_week_pairs.py), then `python tests/browser/morning.py --pairs` with the [browser prerequisites](../CONTRIBUTING.md#browser-checks). The selected photo, direction jump and edit must stay with the same candidate after reload. In the legacy case a changed boundary must invalidate a pending save and preserve the original text. Repeat the full rehearsal after integrating other briefing work. Update the hub and viewer together in any separately approved rollout.
 
 ## 144
 
