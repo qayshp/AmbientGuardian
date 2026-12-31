@@ -4,6 +4,8 @@ The [product handoff](AmbientGuardian-Product-Handoff.md) defines outcomes and s
 
 ## Current priorities
 
+The [timeline review](experiments.md#december-31-2026--timeline-review) shipped to the private viewer. The next [briefing assignments](briefing-work.md#choose-one-issue) include source health, reliable coverage and seven transferable development briefs. Check the two operator-only issues before assigning field work.
+
 Use the [current assignments](tasks.md#current-work), [hub rollout tasks](tasks.md#from-merge-to-a-running-hub) or [later proposals](tasks.md#later-proposals) to pick one issue. The development, research and operator briefs have different completion criteria. An open proposal does not advance its priority.
 
 **First, restore a dependable orientation clock ([#4](https://github.com/qayshp/AmbientGuardian/issues/4), M0C).** On December 18 Android blocked all three automatic launches after each interruption. Manual opening resumed opted-in capture after a crash. After reboot the marker was gone and Start was required. [Trial evidence](experiments.md#december-18-2026--portal-recovery-trial) supersedes earlier expectations. Investigate foreground restoration and session loss separately. Keep the clock useful with no sensors or network. A manual fallback must be recorded as manual.
