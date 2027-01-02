@@ -20,6 +20,26 @@ The initial screen shows the device's local time and date. Open the camera contr
 
 For the household pilot, follow the [integrated clock pairing steps](../docs/two-room-pilot.md#pair-two-physical-sources). The developer scripts `live_hub.py` and `direct_trial.py --started-camera` target the standalone Node package.
 
+### Fullscreen clock and system bars
+
+GuardianClock hides the status bar and the Back, Home and Recents strip while its window is showing, including the camera controls. On Android 9 and 10 (API 28-29, including the two Fire 7 tablets and Portal Go) it requests the legacy sticky immersive flags with stable layout. On API 30 and newer it uses `WindowInsetsController` with transient reveal by swipe. The activity requests the hidden bars on the first display and on each pane change, on foreground resume, when focus returns after a system or permission dialog, and after recreation or rotation. Stable navigation and gesture insets keep the camera action and camera buttons above a side navigation bar or the bottom gesture area. The Portal 32dp clearance and the preview `fitCenter` aspect ratio stay unchanged.
+
+An edge swipe reveals the bars temporarily; the system hides them after its timeout. The app does not poll, intercept gestures, re-hide bars while the user swipes or use kiosk mode, navigation locks, launcher changes, OS settings or new permissions. Quick Settings, long-press Wi-Fi, Settings, Back, Home, Recents, permission dialogs and the recovery exit dialog remain normal. Camera status and controls, Start, Stop and Back to clock stay available with the bars hidden or transiently visible. Camera capture, recovery, consent, notification and networking behavior are unchanged. [Immersive clock verification](../docs/experiments.md#january-2-2027--immersive-clock-system-bars)
+
+**Manual verification for an authorized operator.** Start with the camera off and preserve Day Clock, existing data and the prior state. Use only an approved window; this checklist grants no pilot access or deployment authority.
+
+| Check | Fire 7 tablet (Fire OS 7 / Android 9, API 28) | Portal Go (Android 10, API 29) |
+| --- | --- | --- |
+| Clock display | Open GuardianClock. Both bars stay hidden on the clock; time, weekday, date and day period are stable. | Same; also confirm the bottom 32dp clearance keeps the camera action and controls above Portal's bottom 25px intercept. |
+| Edge swipe and timeout | Swipe from the top or bottom edge. Bars appear transiently and the system hides them after its timeout without the app fighting the swipe. Repeat a few times. | Same. |
+| Quick Settings, Wi-Fi and Settings | Swipe to open Quick Settings, long-press Wi-Fi, open Settings without changing it, then return with Back. The clock resumes with bars hidden. | Same. |
+| Normal navigation | Use Back, Home and Recents. Return from Home or Recents. Bars hide again and clock fields stay stable. | Same. |
+| Camera controls | Open Camera. Check status, Start/Stop and Back to clock remain visible and reachable with bars hidden and transiently visible. Open and cancel the permission dialog if it appears. | Same; check the preview keeps its aspect ratio and framing. |
+| Lifecycle | Rotate the device on the clock and on camera controls. Close a system or recovery dialog. Bars hide again with no clipping or shift. | Same; note any firmware behavior that keeps a bar visible. |
+| Exit and restoration | With recovery enabled, use Back from the clock, read the exit dialog, cancel, then confirm exit only if authorized. Stop any capture and restore the prior state. | Same. |
+
+Record the device build, APK revision and observed behavior separately. Requested flags in a unit test or emulator behavior on API 35 do not establish Fire OS or Portal firmware behavior.
+
 The integrated clock and the standalone node use the same authenticated snapshot protocol and default loopback port 18774. Start only one of them on a device. For developer pairing with the integrated clock, the per-install bearer token belongs to `com.qayshp.ambientguardian.clock` in its private `files/node-token`. A computer hub can use the established private tunnel. [Hub configuration](../hub/)
 
 ### Local scene events during capture

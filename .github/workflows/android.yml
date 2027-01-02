@@ -10,6 +10,7 @@ on:
       - 'hub/models/**'
       - '.github/workflows/android.yml'
       - '.github/scripts/android-smoke.py'
+      - '.github/scripts/android_clock_walkthrough.py'
       - '.github/scripts/android-test-sdks.py'
       - '.github/scripts/android-home-check.py'
   pull_request:
@@ -21,6 +22,7 @@ on:
       - 'hub/models/**'
       - '.github/workflows/android.yml'
       - '.github/scripts/android-smoke.py'
+      - '.github/scripts/android_clock_walkthrough.py'
       - '.github/scripts/android-test-sdks.py'
       - '.github/scripts/android-home-check.py'
   workflow_dispatch:
