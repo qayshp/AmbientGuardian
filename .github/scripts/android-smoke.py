@@ -3,7 +3,11 @@ import json
 import os
 import re
 import subprocess
+import sys
+from pathlib import Path
 
+# runpy-based harness tests load this file without .github/scripts on sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from android_clock_walkthrough import walkthrough
 
 
