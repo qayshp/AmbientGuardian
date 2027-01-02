@@ -82,8 +82,9 @@ public final class ClockActivity extends Activity {
         cameraEnd = cameraPane.getPaddingEnd(); cameraBottom = cameraPane.getPaddingBottom();
         View root = findViewById(R.id.clock_root);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            applyNavigationClearance(insets);
-            return view.onApplyWindowInsets(insets);
+            android.view.WindowInsets remaining = view.onApplyWindowInsets(insets);
+            applyNavigationClearance(view, insets);
+            return remaining;
         });
         time = findViewById(R.id.clock_time);
         weekday = findViewById(R.id.clock_weekday);
@@ -141,7 +142,7 @@ public final class ClockActivity extends Activity {
         ImmersiveMode.hideSystemBars(getWindow());
     }
 
-    private void applyNavigationClearance(android.view.WindowInsets insets) {
+    private void applyNavigationClearance(View root, android.view.WindowInsets insets) {
         int left, right, bottom;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             android.graphics.Insets nav = insets.getInsetsIgnoringVisibility(
@@ -162,6 +163,11 @@ public final class ClockActivity extends Activity {
                 bottom = Math.max(bottom, gestures.bottom);
             }
         }
+        // fitsSystemWindows on the root already reserves system window insets, including
+        // the legacy LAYOUT_STABLE navigation bar and any bars an OEM keeps visible.
+        left = Math.max(0, left - root.getPaddingLeft());
+        right = Math.max(0, right - root.getPaddingRight());
+        bottom = Math.max(0, bottom - root.getPaddingBottom());
         setPanePadding(clockPane, clockStart, clockTop, clockEnd, clockBottom, left, right, bottom);
         setPanePadding(cameraPane, cameraStart, cameraTop, cameraEnd, cameraBottom, left, right, bottom);
     }

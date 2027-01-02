@@ -109,6 +109,8 @@ def walkthrough(adb, apk=DEFAULT_APK, package=PACKAGE):
         raise RuntimeError(f"Missing clock APK: {apk}")
     width, height = physical_size(adb)
     x = width // 2
+    # Start clean so a rerun does not keep old permissions or recovery state.
+    subprocess.run([*adb, "uninstall", package], capture_output=True, text=True, timeout=30)
     run(adb, "install", str(apk_path))
     # Suppress Android's first-immersive-use education overlay on this disposable emulator.
     run(adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed")

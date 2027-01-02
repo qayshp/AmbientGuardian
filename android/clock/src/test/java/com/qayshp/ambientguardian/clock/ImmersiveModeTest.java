@@ -277,22 +277,155 @@ public class ImmersiveModeTest {
                      Robolectric.buildActivity(ClockActivity.class).setup()) {
             ClockActivity activity = controller.get();
             ViewGroup root = activity.findViewById(R.id.clock_root);
-            WindowInsets insets = new WindowInsets.Builder()
-                    .setSystemWindowInsets(android.graphics.Insets.NONE)
-                    .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(),
-                            android.graphics.Insets.of(0, 0, 48, 0))
-                    .setInsets(WindowInsets.Type.mandatorySystemGestures(),
-                            android.graphics.Insets.of(0, 0, 0, 48))
-                    .setVisible(WindowInsets.Type.navigationBars(), false)
-                    .setVisible(WindowInsets.Type.mandatorySystemGestures(), true)
-                    .build();
-            root.dispatchApplyWindowInsets(insets);
+            View clock = activity.findViewById(R.id.clock_pane);
+            root.dispatchApplyWindowInsets(barsWith(false, android.graphics.Insets.of(0, 0, 48, 0),
+                    android.graphics.Insets.of(0, 0, 0, 48)));
+            assertEquals("Clock pane reserves the navigation inset once", 16 + 48, clock.getPaddingEnd());
+            assertEquals("Clock pane reserves the gesture inset once", 48, clock.getPaddingBottom());
             Rect entry = bounds(root, activity.findViewById(R.id.camera_entry));
-            assertTrue("Camera action clears the right navigation inset: " + entry,
-                    entry.right <= 1280 - 48);
+            assertEquals("Camera action clears the right navigation inset once: " + entry,
+                    1280 - 16 - 48, entry.right);
             assertTrue("Camera action clears the bottom gesture inset: " + entry,
                     entry.bottom <= 800 - 48);
+            root.dispatchApplyWindowInsets(barsWith(true, android.graphics.Insets.of(0, 0, 48, 0),
+                    android.graphics.Insets.of(0, 0, 0, 48)));
+            assertEquals("Clock pane reserves the navigation inset once", 16 + 48, clock.getPaddingEnd());
+            assertEquals("Clock pane reserves the gesture inset once", 48, clock.getPaddingBottom());
+            assertEquals("Transient bars must not move the camera action", entry,
+                    bounds(root, activity.findViewById(R.id.camera_entry)));
         }
+    }
+
+    @Test @Config(sdk = {33, 35}, qualifiers = "w1280dp-h800dp-land-mdpi")
+    public void stableInsetsKeepCameraNoticeAndControlsClearWhenBarsAreHidden() {
+        try (ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            ClockActivity activity = controller.get();
+            ViewGroup root = activity.findViewById(R.id.clock_root);
+            View camera = activity.findViewById(R.id.camera_pane);
+            activity.findViewById(R.id.camera_entry).performClick();
+            root.dispatchApplyWindowInsets(barsWith(false, android.graphics.Insets.of(0, 0, 48, 0),
+                    android.graphics.Insets.of(0, 0, 0, 48)));
+            assertEquals("Camera pane reserves the navigation inset once", 48, camera.getPaddingEnd());
+            assertEquals("Camera pane reserves the gesture inset once", 48, camera.getPaddingBottom());
+            for (int id : new int[]{R.id.camera_status, R.id.camera_start, R.id.camera_stop,
+                    R.id.back_to_clock}) {
+                View control = activity.findViewById(id);
+                assertTrue("Camera control should be shown: " + id, control.isShown());
+                Rect b = bounds(root, control);
+                assertTrue("Camera control clears the right navigation inset: " + b,
+                        b.right <= 1280 - 48);
+                assertTrue("Camera control clears the bottom gesture inset: " + b,
+                        b.bottom <= 800 - 48);
+                if (control instanceof android.widget.Button)
+                    assertTrue("Camera button keeps a full tap target: " + b,
+                            b.width() >= 48 && b.height() >= 48);
+            }
+            assertTrue("Camera buttons sit inside the navigation inset once",
+                    bounds(root, activity.findViewById(R.id.back_to_clock)).right <= 1280 - 48);
+        }
+    }
+
+    @Test @Config(sdk = {33, 35}, qualifiers = "w1280dp-h800dp-land-mdpi")
+    public void retainedSystemBarsStillLeaveClockAndCameraControlsUsable() {
+        try (ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            ClockActivity activity = controller.get();
+            ViewGroup root = activity.findViewById(R.id.clock_root);
+            WindowInsets insets = new WindowInsets.Builder()
+                    .setSystemWindowInsets(android.graphics.Insets.of(0, 24, 48, 48))
+                    .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(),
+                            android.graphics.Insets.of(0, 0, 48, 48))
+                    .setVisible(WindowInsets.Type.statusBars(), true)
+                    .setVisible(WindowInsets.Type.navigationBars(), true)
+                    .build();
+            root.dispatchApplyWindowInsets(insets);
+            assertEquals(24, root.getPaddingTop());
+            assertEquals(48, root.getPaddingRight());
+            assertEquals(48, root.getPaddingBottom());
+            for (int id : new int[]{R.id.clock_time, R.id.clock_weekday, R.id.clock_date,
+                    R.id.clock_daypart, R.id.camera_entry}) {
+                View field = activity.findViewById(id);
+                assertTrue("Clock view should be shown: " + id, field.isShown());
+                Rect b = bounds(root, field);
+                assertTrue("Retained bars must not clip " + id + ": " + b,
+                        b.left >= 0 && b.top >= 0 && b.right <= root.getWidth()
+                                && b.bottom <= root.getHeight());
+            }
+            View clock = activity.findViewById(R.id.clock_pane);
+            assertEquals("Root already reserves retained navigation for the clock pane", 0,
+                    clock.getPaddingBottom());
+            assertEquals("Root already reserves retained navigation for the clock pane", 16,
+                    clock.getPaddingEnd());
+            Rect entry = bounds(root, activity.findViewById(R.id.camera_entry));
+            assertEquals("Retained navigation keeps the action clearance once: " + entry,
+                    1280 - 16 - 48, entry.right);
+            assertTrue("Retained navigation keeps the action clearance once: " + entry,
+                    entry.bottom <= 800 - 48);
+            assertTrue("Camera action keeps a full tap target: " + entry,
+                    entry.width() >= 48 && entry.height() >= 48);
+            activity.findViewById(R.id.camera_entry).performClick();
+            View camera = activity.findViewById(R.id.camera_pane);
+            assertEquals("Root already reserves retained navigation for camera controls", 0,
+                    camera.getPaddingEnd());
+            assertEquals("Root already reserves retained navigation for camera controls", 0,
+                    camera.getPaddingBottom());
+            for (int id : new int[]{R.id.camera_status, R.id.camera_start, R.id.camera_stop,
+                    R.id.back_to_clock}) {
+                View control = activity.findViewById(id);
+                assertTrue("Camera control should be shown: " + id, control.isShown());
+                Rect b = bounds(root, control);
+                assertTrue("Retained bars must not clip " + id + ": " + b,
+                        b.left >= 0 && b.top >= 0 && b.right <= root.getWidth()
+                                && b.bottom <= root.getHeight());
+                assertTrue("Camera control clears retained navigation: " + b,
+                        b.right <= 1280 - 48 && b.bottom <= 800 - 48);
+            }
+            Rect back = bounds(root, activity.findViewById(R.id.back_to_clock));
+            assertTrue("Camera buttons clear retained navigation once: " + back,
+                    back.right <= 1280 - 48);
+        }
+    }
+
+    @Test @Config(sdk = 28, qualifiers = "w1280dp-h800dp-land-mdpi")
+    public void legacyStableInsetsAreReservedOnceWithRootPadding() throws Exception {
+        java.lang.reflect.Constructor<WindowInsets> constructor = WindowInsets.class.getConstructor(
+                Rect.class, Rect.class, Rect.class, boolean.class, boolean.class,
+                android.view.DisplayCutout.class);
+        try (ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            ClockActivity activity = controller.get();
+            ViewGroup root = activity.findViewById(R.id.clock_root);
+            root.dispatchApplyWindowInsets(constructor.newInstance(
+                    new Rect(0, 0, 0, 48), null, new Rect(0, 0, 0, 48), false, false, null));
+            assertEquals("Legacy stable layout pads the root for the navigation bar", 48,
+                    root.getPaddingBottom());
+            View clock = activity.findViewById(R.id.clock_pane);
+            assertEquals("Legacy stable layout must not add a second pane inset", 0,
+                    clock.getPaddingBottom());
+            Rect entry = bounds(root, activity.findViewById(R.id.camera_entry));
+            assertTrue("Camera action clears the legacy navigation bar once: " + entry,
+                    entry.bottom <= 800 - 48 && entry.bottom >= 800 - 49);
+            root.dispatchApplyWindowInsets(constructor.newInstance(
+                    new Rect(0, 0, 0, 0), null, new Rect(0, 0, 0, 48), false, false, null));
+            assertEquals(0, root.getPaddingBottom());
+            assertEquals("Hidden legacy bars use the stable inset once", 48, clock.getPaddingBottom());
+            entry = bounds(root, activity.findViewById(R.id.camera_entry));
+            assertTrue("Stable inset clears hidden legacy bars once: " + entry,
+                    entry.bottom <= 800 - 48 && entry.bottom >= 800 - 49);
+        }
+    }
+
+    private static WindowInsets barsWith(boolean navigationVisible,
+                                         android.graphics.Insets navigation,
+                                         android.graphics.Insets mandatoryGestures) {
+        return new WindowInsets.Builder()
+                .setSystemWindowInsets(android.graphics.Insets.NONE)
+                .setInsetsIgnoringVisibility(WindowInsets.Type.navigationBars(), navigation)
+                .setInsets(WindowInsets.Type.mandatorySystemGestures(), mandatoryGestures)
+                .setVisible(WindowInsets.Type.navigationBars(), navigationVisible)
+                .setVisible(WindowInsets.Type.mandatorySystemGestures(), true)
+                .build();
     }
 
     private static String text(ClockActivity activity, int id) {
