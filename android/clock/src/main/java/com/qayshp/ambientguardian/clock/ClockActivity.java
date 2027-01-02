@@ -30,6 +30,8 @@ public final class ClockActivity extends Activity {
     private static final int CAMERA_PERMISSIONS = 1;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private View clockPane, cameraPane;
+    private int clockStart, clockTop, clockEnd, clockBottom;
+    private int cameraStart, cameraTop, cameraEnd, cameraBottom;
     private TextView time, weekday, date, daypart, cameraStatus;
     private Button entry, start, stop;
     private CameraPreview preview;
@@ -74,6 +76,15 @@ public final class ClockActivity extends Activity {
             for (View pane : new View[]{clockPane, cameraPane})
                 pane.setPaddingRelative(pane.getPaddingStart(), pane.getPaddingTop(), pane.getPaddingEnd(), clearance);
         }
+        clockStart = clockPane.getPaddingStart(); clockTop = clockPane.getPaddingTop();
+        clockEnd = clockPane.getPaddingEnd(); clockBottom = clockPane.getPaddingBottom();
+        cameraStart = cameraPane.getPaddingStart(); cameraTop = cameraPane.getPaddingTop();
+        cameraEnd = cameraPane.getPaddingEnd(); cameraBottom = cameraPane.getPaddingBottom();
+        View root = findViewById(R.id.clock_root);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            applyNavigationClearance(insets);
+            return view.onApplyWindowInsets(insets);
+        });
         time = findViewById(R.id.clock_time);
         weekday = findViewById(R.id.clock_weekday);
         date = findViewById(R.id.clock_date);
@@ -122,7 +133,48 @@ public final class ClockActivity extends Activity {
         }
         clockPane.setVisibility(show ? View.GONE : View.VISIBLE);
         cameraPane.setVisibility(show ? View.VISIBLE : View.GONE);
+        applyImmersiveMode();
         refreshNow();
+    }
+
+    private void applyImmersiveMode() {
+        ImmersiveMode.hideSystemBars(getWindow());
+    }
+
+    private void applyNavigationClearance(android.view.WindowInsets insets) {
+        int left, right, bottom;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.graphics.Insets nav = insets.getInsetsIgnoringVisibility(
+                    android.view.WindowInsets.Type.navigationBars());
+            android.graphics.Insets gestures = insets.getInsets(
+                    android.view.WindowInsets.Type.mandatorySystemGestures());
+            left = Math.max(nav.left, gestures.left);
+            right = Math.max(nav.right, gestures.right);
+            bottom = Math.max(nav.bottom, gestures.bottom);
+        } else {
+            left = insets.getStableInsetLeft();
+            right = insets.getStableInsetRight();
+            bottom = insets.getStableInsetBottom();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                android.graphics.Insets gestures = insets.getMandatorySystemGestureInsets();
+                left = Math.max(left, gestures.left);
+                right = Math.max(right, gestures.right);
+                bottom = Math.max(bottom, gestures.bottom);
+            }
+        }
+        setPanePadding(clockPane, clockStart, clockTop, clockEnd, clockBottom, left, right, bottom);
+        setPanePadding(cameraPane, cameraStart, cameraTop, cameraEnd, cameraBottom, left, right, bottom);
+    }
+
+    private static void setPanePadding(View pane, int baseStart, int baseTop, int baseEnd, int baseBottom,
+                                       int left, int right, int bottom) {
+        boolean rtl = pane.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        int start = baseStart + (rtl ? right : left);
+        int end = baseEnd + (rtl ? left : right);
+        int down = Math.max(baseBottom, bottom);
+        if (pane.getPaddingStart() != start || pane.getPaddingTop() != baseTop
+                || pane.getPaddingEnd() != end || pane.getPaddingBottom() != down)
+            pane.setPaddingRelative(start, baseTop, end, down);
     }
 
     private void refreshNow() {
@@ -259,6 +311,7 @@ public final class ClockActivity extends Activity {
         super.onResume();
         resumed = true;
         renderedMinute = Long.MIN_VALUE;
+        applyImmersiveMode();
         IntentFilter changes = new IntentFilter(Intent.ACTION_TIME_CHANGED);
         changes.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(timeChanged, changes);
@@ -280,6 +333,12 @@ public final class ClockActivity extends Activity {
         ui.removeCallbacks(refresh);
         preview.hide();
         super.onPause();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        // Restore immersive mode after a system or permission dialog closes.
+        if (hasFocus) applyImmersiveMode();
     }
 
     @Override protected void onStop() {
