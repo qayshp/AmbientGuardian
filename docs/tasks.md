@@ -83,6 +83,10 @@ Completed the [#11](https://github.com/qayshp/AmbientGuardian/issues/11) desk re
 
 Completed the [#12](https://github.com/qayshp/AmbientGuardian/issues/12) investigation in [#30](https://github.com/qayshp/AmbientGuardian/pull/30). [Simulated transitions](camera-recovery.md) separate teardown and failure from display retry exhaustion. The actual reboot sequence remains unknown. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/7b1b64a2746a55d1abcc9b53ff18c953a0762f14/docs/tasks.md#spike-2--trace-loss-of-the-live-camera-marker-separately-from-display-recovery)
 
+### SPIKE-11 · Test safe automatic Wi-Fi recovery after a failed join
+
+Investigation for [#161](https://github.com/qayshp/AmbientGuardian/issues/161) is recorded in [Wi-Fi recovery](../experiments/wifi-recovery.md) with an [offline simulation](../experiments/wifi_recovery.py). It recommends manual-only settings fallback; automatic reconnect and radio cycling are not justified. No production wiring or hardware trial was performed.
+
 ### SPIKE-3 · Determine when a source contributes usable coverage
 
 Completed in [#13](https://github.com/qayshp/AmbientGuardian/issues/13). Use the [evidence review](coverage.md) before proposing new storage. [Original brief](https://github.com/qayshp/AmbientGuardian/blob/4cd0fecbc31d6bea6187ddec16eb2e98822196b8/docs/tasks.md#spike-3--determine-when-a-source-contributes-usable-coverage)
