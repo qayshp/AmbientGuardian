@@ -59,6 +59,14 @@ python -m hub.dashboard --config "$PrivateDir/sources.json" --settings "$Private
 
 With both cameras off, a new session should show two unavailable sources, current location unknown and no last sighting. The operator starts capture separately. The activity list shows metadata. Selecting **View still** fetches one retained image when the source has opted in.
 
+## When a clock loses Wi-Fi
+
+**Camera · on** reports local capture. Check **Camera updates** on the dashboard to see when the hub last heard from the device. Reconnecting can resume delivery immediately. Keep the device in its agreed position and confirm that monitoring is still intended.
+
+1. On a Fire tablet, swipe down to Quick Settings and long-press **Wi-Fi**. If Wi-Fi is on but the saved network shows **Authentication Problem**, tap the intended saved network again and choose **Connect** if offered. A quick toggle alone may leave the tablet disconnected.
+2. Wait for **Connected**, then return to GuardianClock. Preserve the saved network. A reboot can interrupt wireless ADB and require USB setup again.
+3. Verify fresh, advancing updates for that room. If the tablet is already connected and the hub still has a gap, check the private network and transport separately. A recovery notification can arrive later because it requires [sustained updates](../hub/README.md#camera-alerts).
+
 ## View from a second device
 
 On a viewer with existing SSH access, substitute its authorized hub alias. Keep the session open, visit `http://localhost:8765/` on the viewer and pair with the viewer credential.
