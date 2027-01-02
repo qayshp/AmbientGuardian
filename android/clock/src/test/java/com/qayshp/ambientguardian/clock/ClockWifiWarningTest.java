@@ -147,6 +147,43 @@ public class ClockWifiWarningTest {
         }
     }
 
+    @Test public void controlsScreenHidesWarningWhileCaptureStaysActive() {
+        AtomicBoolean active = new AtomicBoolean(true);
+        try (ActivityController<ClockActivity> controller = open(active::get)) {
+            ClockActivity clock = controller.get();
+            TextView warning = clock.findViewById(R.id.wifi_warning);
+            idle(5);
+            assertEquals(View.VISIBLE, warning.getVisibility());
+
+            clock.findViewById(R.id.camera_entry).performClick();
+            assertTrue(clock.findViewById(R.id.camera_pane).isShown());
+            assertEquals(View.INVISIBLE, warning.getVisibility());
+            assertEquals(1, shadowOf(cm).getNetworkCallbacks().size());
+
+            clock.findViewById(R.id.back_to_clock).performClick();
+            assertTrue(clock.findViewById(R.id.clock_pane).isShown());
+            assertEquals(View.VISIBLE, warning.getVisibility());
+            assertTrue(active.get());
+            assertEquals("Camera · on",
+                    ((TextView) clock.findViewById(R.id.camera_entry)).getText().toString());
+        }
+    }
+
+    @Test public void captureStoppedOutsideTheActivityClearsWarning() {
+        AtomicBoolean active = new AtomicBoolean(true);
+        try (ActivityController<ClockActivity> controller = open(active::get)) {
+            TextView warning = controller.get().findViewById(R.id.wifi_warning);
+            idle(5);
+            assertEquals(View.VISIBLE, warning.getVisibility());
+
+            active.set(false);
+            idle(2);
+            assertEquals(View.INVISIBLE, warning.getVisibility());
+            assertEquals("Camera",
+                    ((TextView) controller.get().findViewById(R.id.camera_entry)).getText().toString());
+        }
+    }
+
     @Test public void cameraOffStandaloneClockStaysQuietWhenDisconnected() {
         try (ActivityController<ClockActivity> controller = open(() -> false)) {
             TextView warning = controller.get().findViewById(R.id.wifi_warning);
@@ -293,6 +330,7 @@ public class ClockWifiWarningTest {
             View date = clock.findViewById(R.id.clock_date);
             View entry = clock.findViewById(R.id.camera_entry);
             View warning = clock.findViewById(R.id.wifi_warning);
+            View bottomRow = clock.findViewById(R.id.clock_bottom);
             layout(root, width, height);
             Rect dayBefore = bounds(root, daypart);
             Rect timeBefore = bounds(root, time);
@@ -300,6 +338,9 @@ public class ClockWifiWarningTest {
             Rect dateBefore = bounds(root, date);
             Rect entryBefore = bounds(root, entry);
             Rect warningBefore = bounds(root, warning);
+            Rect rowBefore = bounds(root, bottomRow);
+            assertEquals("Row matches the original camera button height",
+                    entryBefore.height(), rowBefore.height());
 
             shadowOf(cm).removeNetwork(wifi);
             callback().onLost(wifi);
@@ -312,6 +353,7 @@ public class ClockWifiWarningTest {
             assertEquals(dateBefore, bounds(root, date));
             assertEquals(entryBefore, bounds(root, entry));
             assertEquals(warningBefore, bounds(root, warning));
+            assertEquals(rowBefore, bounds(root, bottomRow));
             Rect warningBounds = bounds(root, warning);
             Rect entryBounds = bounds(root, entry);
             assertTrue("Warning stays inside the root", warningBounds.left >= 0 && warningBounds.top >= 0
