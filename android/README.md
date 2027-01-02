@@ -18,6 +18,16 @@ The GuardianClock prototype requires Android 9 (API 28) or newer. From the `andr
 
 The initial screen shows the device's local time and date. Open the camera controls and press Start to begin a session. On the Portal the clock requests fixed-wide framing at 1280 × 720. The preview fits the delivered image inside the available area with its aspect ratio preserved. Return to the clock to keep capture running, or use Stop to release the camera. Open the **Day Clock** launcher entry to resume the original clock after stopping.
 
+### Wi-Fi disconnection warning
+
+During active capture, the clock face shows a small, steady **Wi-Fi disconnected** warning with a crossed-out Wi-Fi symbol at the opposite end of the camera row. **Camera · on** stays visible, accurate and tappable. The warning uses localized text, does not rely on color alone and has no blinking, sound, modal or repeating accessibility announcement. It stays hidden on the normal camera-off clock and while Wi-Fi is available. Detailed diagnostics remain on the camera controls screen. Started for [issue #159](https://github.com/qayshp/AmbientGuardian/issues/159).
+
+The [connection model](clock/src/main/java/com/qayshp/ambientguardian/clock/WifiConnection.java) uses passive local network state from `ConnectivityManager`: an initial snapshot of networks with the Wi-Fi transport on resume and a callback for Wi-Fi transport changes. The manifest adds the normal `android.permission.ACCESS_NETWORK_STATE` permission; no runtime permission prompt or new permission group is needed. It does not use active probes, network names, location data, device identifiers, added background services or automatic network changes.
+
+The warning waits five seconds after the last Wi-Fi network is lost. Each network handle is tracked, so a replacement Wi-Fi network that arrives before the old loss callback does not warn. Reconnection clears the warning immediately without restarting capture. A VPN default network and local Wi-Fi without validated Internet access do not warn by themselves; only the presence of the Wi-Fi transport counts. Unavailable network evidence stays unknown and never becomes a confirmed disconnect. The warning does not indicate whether the hub received frames, and the hub-side outage and recovery logic is unchanged. Listeners are removed on pause and teardown, and stale callbacks are ignored.
+
+The [journal](../docs/experiments.md#january-2-2027--clock-wi-fi-warning) lists the synthetic JVM checks and limits. Physical Fire and Portal display, real radio, VPN and saved-network reconnect behavior remain unverified and require an authorized operator.
+
 For the household pilot, follow the [integrated clock pairing steps](../docs/two-room-pilot.md#pair-two-physical-sources). The developer scripts `live_hub.py` and `direct_trial.py --started-camera` target the standalone Node package.
 
 The integrated clock and the standalone node use the same authenticated snapshot protocol and default loopback port 18774. Start only one of them on a device. For developer pairing with the integrated clock, the per-install bearer token belongs to `com.qayshp.ambientguardian.clock` in its private `files/node-token`. A computer hub can use the established private tunnel. [Hub configuration](../hub/)

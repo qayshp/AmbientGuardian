@@ -2,6 +2,14 @@
 
 These are dated observations. Earlier reports describe the software, access and retention settings at the time. Use the [handoff](handoff.md) for current status and [component guides](../README.md#project-records) for today's procedures.
 
+## January 2, 2027 · Clock Wi-Fi warning
+
+Started [#159](https://github.com/qayshp/AmbientGuardian/issues/159) from `main` at `d2d9944` with a focused change. The [clock activity](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/ClockActivity.java) shows the localized **Wi-Fi disconnected** warning during active capture after a five-second grace period, using passive Wi-Fi transport presence in [WifiConnection](../android/clock/src/main/java/com/qayshp/ambientguardian/clock/WifiConnection.java). The manifest adds only the normal `ACCESS_NETWORK_STATE` permission.
+
+- **Simulation.** With JDK 17, Android SDK 35, Build Tools 35.0.0 and the pinned Robolectric API 28 image cache, `./android/gradlew -p android :clock:testDebugUnitTest :clock:lintDebug :clock:assembleDebug` passed. New synthetic cases cover cold start disconnected, loss during capture, radio off or failed join, rapid disconnect and reconnect, replacement Wi-Fi before an old loss callback, VPN default, offline local Wi-Fi, unknown evidence, camera on and off, duplicate callbacks, pause and resume with stale callbacks, steady text and accessibility updates, and layout stability in portrait, landscape, a small tablet, large text and the Portal gesture margin. `python tools/check_docs.py` passed.
+- **Limits.** These are JVM and Robolectric checks with synthetic connectivity callbacks and a fake elapsed clock. No emulator display or physical Fire or Portal was used. Real radio, saved-network reconnect, VPN and offline-LAN behavior on device, visibility at viewing distance and actual Wi-Fi recovery timing remain unverified. The warning reports local Wi-Fi presence only; it does not establish hub receipt, which stays with the separate [camera notices](../hub/README.md#camera-alerts) and hub logic.
+- **Next check.** An authorized operator should confirm on an idle, consented device that the warning appears after a real disconnect and clears after selecting the saved network without restarting capture, and that the camera row still clears the Portal gesture area. Acceptance: clock line positions stay stable, **Camera · on** remains tappable, and no repeated announcement occurs.
+
 ## December 31, 2026 · Camera updates
 
 [PR #150](https://github.com/qayshp/AmbientGuardian/pull/150) for [#137](https://github.com/qayshp/AmbientGuardian/issues/137) passed [Linux, Windows and packaging](https://github.com/qayshp/AmbientGuardian/actions/runs/52948281600). The merged tree at `83a3404` matched `9249a82`. The [camera panel](../hub/README.md#sample-quality) reads existing diagnostics. Saved coverage and collector behavior are unchanged.

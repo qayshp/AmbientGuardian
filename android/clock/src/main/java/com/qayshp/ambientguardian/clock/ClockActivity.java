@@ -7,6 +7,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -28,15 +32,20 @@ import java.util.TimeZone;
 
 public final class ClockActivity extends Activity {
     private static final int CAMERA_PERMISSIONS = 1;
+    private static final long WIFI_GRACE_MS = 5000;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private View clockPane, cameraPane;
-    private TextView time, weekday, date, daypart, cameraStatus;
+    private TextView time, weekday, date, daypart, cameraStatus, wifiWarning;
     private Button entry, start, stop;
     private CameraPreview preview;
     private ClockFace face;
     private String zoneId;
     // Wall time drives the face and its next tick. Capture uses elapsed time only.
     java.util.function.LongSupplier wallMillis = System::currentTimeMillis;
+    java.util.function.BooleanSupplier captureActive = CaptureService::isActive;
+    private final WifiConnection wifi = new WifiConnection(WIFI_GRACE_MS);
+    private ConnectivityManager.NetworkCallback wifiCallback;
+    private int wifiRegistration;
     private long renderedMinute = Long.MIN_VALUE;
     private boolean controlsVisible, resumed, stopping;
     private long startingUntil;
@@ -50,14 +59,20 @@ public final class ClockActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             if (!resumed) return;
-            boolean active = CaptureService.isActive();
+            boolean active = captureActive.getAsBoolean();
             render(active);
             boolean pending = startingUntil > SystemClock.elapsedRealtime() || stopping;
             if (controlsVisible) {
                 if (active || pending) ui.postDelayed(this, 250);
             } else {
                 long toMinute = 60000 - wallMillis.getAsLong() % 60000;
-                ui.postDelayed(this, active || pending ? Math.min(2000, toMinute) : toMinute);
+                long delay = active || pending ? Math.min(2000, toMinute) : toMinute;
+                if (active) {
+                    long now = SystemClock.elapsedRealtime();
+                    long deadline = wifi.deadline(now);
+                    if (deadline > 0) delay = Math.min(delay, Math.max(1, deadline - now));
+                }
+                ui.postDelayed(this, delay);
             }
         }
     };
@@ -79,6 +94,7 @@ public final class ClockActivity extends Activity {
         date = findViewById(R.id.clock_date);
         daypart = findViewById(R.id.clock_daypart);
         cameraStatus = findViewById(R.id.camera_status);
+        wifiWarning = findViewById(R.id.wifi_warning);
         // Sampling diagnostics is read-only. Updating a description on each camera callback
         // would send accessibility-change events even when the visible status stays the same.
         cameraStatus.setAccessibilityDelegate(new View.AccessibilityDelegate() {
@@ -156,8 +172,12 @@ public final class ClockActivity extends Activity {
                 setTextIfChanged(daypart, face.daypart(now));
                 renderedMinute = minute;
             }
+            boolean warn = active && wifi.status(SystemClock.elapsedRealtime())
+                    == WifiConnection.Status.DISCONNECTED;
+            setVisibilityIfChanged(wifiWarning, warn ? View.VISIBLE : View.INVISIBLE);
             return;
         }
+        setVisibilityIfChanged(wifiWarning, View.INVISIBLE);
         boolean starting = startingUntil > SystemClock.elapsedRealtime();
         boolean canStart = !active && !starting && !stopping;
         boolean canStop = active || starting;
@@ -167,6 +187,62 @@ public final class ClockActivity extends Activity {
         setTextIfChanged(cameraStatus, statusLabel(status, active, starting));
         if (active && !stopping) preview.update();
         else preview.hide();
+    }
+
+    static void setVisibilityIfChanged(View view, int visibility) {
+        if (view.getVisibility() != visibility) view.setVisibility(visibility);
+    }
+
+    private void startWifiMonitor() {
+        stopWifiMonitor();
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm == null) {
+            wifi.begin(false, null, SystemClock.elapsedRealtime());
+            return;
+        }
+        final int registration = ++wifiRegistration;
+        wifiCallback = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network network) {
+                if (registration != wifiRegistration || !resumed) return;
+                if (wifi.onAvailable(network, SystemClock.elapsedRealtime())) refreshNow();
+            }
+            @Override public void onLost(Network network) {
+                if (registration != wifiRegistration || !resumed) return;
+                if (wifi.onLost(network, SystemClock.elapsedRealtime())) refreshNow();
+            }
+        };
+        try {
+            NetworkRequest request = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+            cm.registerNetworkCallback(request, wifiCallback, ui);
+            ArrayList<Network> current = new ArrayList<>();
+            Network[] all = cm.getAllNetworks();
+            if (all != null) for (Network network : all) {
+                NetworkCapabilities capabilities = cm.getNetworkCapabilities(network);
+                if (capabilities != null && capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                    current.add(network);
+            }
+            wifi.begin(true, current, SystemClock.elapsedRealtime());
+        } catch (RuntimeException unavailable) {
+            if (wifiCallback != null) {
+                try { cm.unregisterNetworkCallback(wifiCallback); }
+                catch (RuntimeException ignored) {}
+            }
+            wifiCallback = null;
+            wifiRegistration++;
+            wifi.begin(false, null, SystemClock.elapsedRealtime());
+        }
+    }
+
+    private void stopWifiMonitor() {
+        wifiRegistration++;
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null && wifiCallback != null) {
+            try { cm.unregisterNetworkCallback(wifiCallback); }
+            catch (RuntimeException ignored) {}
+        }
+        wifiCallback = null;
+        wifi.stop();
     }
 
     private CharSequence statusLabel(String status, boolean active, boolean starting) {
@@ -244,7 +320,7 @@ public final class ClockActivity extends Activity {
                     .setPositiveButton("Exit", (dialog, which) -> {
                         Recovery.configure(this, false);
                         CaptureService.configureResume(this, false);
-                        if (CaptureService.isActive() || startingUntil != 0) stopCamera();
+                        if (captureActive.getAsBoolean() || startingUntil != 0) stopCamera();
                         finish();
                     }).show();
         } else super.onBackPressed();
@@ -262,8 +338,9 @@ public final class ClockActivity extends Activity {
         IntentFilter changes = new IntentFilter(Intent.ACTION_TIME_CHANGED);
         changes.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(timeChanged, changes);
+        startWifiMonitor();
         Recovery.watch(this, true);
-        if (!CaptureService.isActive() && Recovery.enabled(this)
+        if (!captureActive.getAsBoolean() && Recovery.enabled(this)
                 && Recovery.prefs(this).getBoolean("camera", false)
                 && Recovery.consumeLive(this)
                 && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -277,6 +354,7 @@ public final class ClockActivity extends Activity {
     @Override protected void onPause() {
         resumed = false;
         unregisterReceiver(timeChanged);
+        stopWifiMonitor();
         ui.removeCallbacks(refresh);
         preview.hide();
         super.onPause();
@@ -288,6 +366,7 @@ public final class ClockActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        stopWifiMonitor();
         preview.close();
         super.onDestroy();
     }

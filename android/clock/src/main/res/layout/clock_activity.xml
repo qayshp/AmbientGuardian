@@ -15,9 +15,23 @@
             android:layout_weight="1.15" android:autoSizeMaxTextSize="112sp" />
         <TextView android:id="@+id/clock_date" style="@style/ClockLine"
             android:layout_weight="1" android:autoSizeMaxTextSize="88sp" />
-        <Button android:id="@+id/camera_entry" style="@style/ClockControl"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_gravity="end" android:text="@string/camera_controls" />
+        <LinearLayout android:id="@+id/clock_bottom"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/wifi_warning"
+                android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:minHeight="48dp"
+                android:gravity="start|center_vertical"
+                android:drawableStart="@drawable/ic_wifi_off"
+                android:drawablePadding="8dp" android:paddingStart="0dp" android:paddingEnd="8dp"
+                android:text="@string/wifi_disconnected"
+                android:textColor="#F7F8F8" android:textSize="16sp"
+                android:maxLines="2" android:accessibilityLiveRegion="none"
+                android:visibility="invisible" />
+            <Button android:id="@+id/camera_entry" style="@style/ClockControl"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/camera_controls" />
+        </LinearLayout>
     </LinearLayout>
     <LinearLayout android:id="@+id/camera_pane" android:orientation="vertical"
         android:layout_width="match_parent" android:layout_height="match_parent"

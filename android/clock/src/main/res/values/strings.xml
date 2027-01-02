@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">GuardianClock</string>
     <string name="camera_controls">Camera</string>
+    <string name="wifi_disconnected">Wi-Fi disconnected</string>
     <string name="camera_enabled">Camera · on</string>
     <string name="camera_start">Start camera</string>
     <string name="camera_stop">Stop camera</string>
