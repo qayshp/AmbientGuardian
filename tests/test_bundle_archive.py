@@ -88,6 +88,7 @@ class SourceArchiveTest(unittest.TestCase):
             self.assertEqual(z.namelist(), sorted(pkg.VIEWER_FILES) + [pkg.INVENTORY])
             self.assertEqual(json.loads(z.read(pkg.INVENTORY))["component"], "viewer-rehearsal")
         for source in (fixture(), fixture(extra=pkg.VIEWER_ONLY, skip="hub/web/index.html"),
+                       fixture(extra=pkg.VIEWER_ONLY - {"hub/camera_notice.py"}),
                        fixture(extra=pkg.VIEWER_ONLY | {"hub/local.json"})):
             with self.assertRaises(ValueError):
                 pkg.from_source_archive(REV, source, viewer=True)

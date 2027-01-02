@@ -6,7 +6,7 @@
 
 ## Current work
 
-For the morning report, [choose a briefing assignment](briefing-work.md#choose-one-issue). Seven tasks include synthetic starting cases for independent contributors. [Source health #137](briefing-work.md#137) and [stationary detections #145](briefing-work.md#145) are reserved for local work. The issues carry the acceptance criteria.
+For the morning report, [choose a briefing assignment](briefing-work.md#choose-one-issue). Seven tasks include synthetic starting cases for independent contributors. [Source health #137](briefing-work.md#137) and [camera notices #149](experiments.md#december-31-2026--camera-availability-notices) are implemented. Keep field verification and [stationary detections #145](briefing-work.md#145) local. The issues carry the acceptance criteria.
 
 | Outcome | Next assignment or review | What still needs evidence |
 | --- | --- | --- |

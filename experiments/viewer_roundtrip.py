@@ -115,7 +115,8 @@ def run():
             profile = root / "profile"
             profile.mkdir(mode=0o700)
             for revision in (OLD, NEW):
-                wanted = hub_bundle.VIEWER_FILES
+                # Both historical revisions predate the optional camera alerts.
+                wanted = hub_bundle.VIEWER_FILES - {"hub/camera_notice.py"}
                 if revision == OLD:
                     wanted = wanted - {"hub/web/numbers.js"}
                 for name, content in hub_bundle._sources(hub_bundle.ROOT, revision, wanted):

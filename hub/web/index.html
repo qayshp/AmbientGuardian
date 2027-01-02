@@ -42,11 +42,20 @@
       <a href="#overnight">Overnight activity</a>
     </nav>
     <p id="history-issue" role="status" hidden></p>
+    <details id="camera-status" hidden>
+      <summary>
+        <span class="camera-heading"><strong>Camera updates</strong><span id="camera-time"></span></span>
+        <span id="camera-summary"></span>
+        <span id="camera-context" hidden>Current check only. Coverage in the report below is for that night.</span>
+      </summary>
+      <div id="camera-rooms"></div>
+      <p class="sub">Times are approximate, in your time zone. Last update means the hub accepted a new person check or motion and light reading. It doesn’t mean a person was seen. Three missed checks mark a gap. History here resets on restart or camera settings changes.</p>
+    </details>
     <section id="overview" hidden>
       <div class="section-title"><h1>Room overview</h1><button id="settings-open">Device settings</button></div>
       <div class="summary">
         <section class="current"><h2>Current evidence</h2><strong id="location">Current location unknown</strong><p id="explanation"></p></section>
-        <section class="last"><h2>Last seen</h2><strong id="last-room">No sighting yet</strong><p><time id="last-time"></time><span id="elapsed"></span></p></section>
+        <section class="last"><h2>Last seen · historical</h2><strong id="last-room">No sighting yet</strong><p><time id="last-time"></time><span id="elapsed"></span></p></section>
       </div>
       <div class="section-title devices-title"><h2>Devices</h2><span id="mode"></span></div>
       <table><thead><tr><th scope="col">Room / device</th><th scope="col">Person evidence</th><th scope="col">Motion and light feed</th></tr></thead><tbody id="sources"></tbody></table>

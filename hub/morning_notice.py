@@ -1,4 +1,4 @@
-"""A single, explicitly enrolled iPhone receives only a dated report-ready link."""
+"""Single-device push enrollment and the independent dated morning reminder."""
 import base64
 from datetime import datetime
 import hashlib
@@ -80,7 +80,7 @@ def message(host, day):
         "title": TITLE, "body": BODY, "navigate": "https://" + host + ROUTE + day}}
 
 
-def deliver(subscription, payload, key):
+def deliver(subscription, payload, key, *, ttl=3600):
     """Use the installed Web Push implementation. No redirect or alternate provider."""
     from pywebpush import Vapid, webpush, WebPushException
     import requests
@@ -100,7 +100,7 @@ def deliver(subscription, payload, key):
             response = webpush(subscription_info=checked_subscription(subscription),
                                data=json.dumps(payload, separators=(",", ":")),
                                vapid_private_key=signer, vapid_claims={"sub": CONTACT},
-                               content_encoding="aes128gcm", ttl=3600, timeout=12,
+                               content_encoding="aes128gcm", ttl=ttl, timeout=12,
                                requests_session=session)
         except WebPushException as error:
             if error.response is None:
@@ -121,6 +121,11 @@ class MorningNotice:
         self.now = now or (lambda: datetime.now(ZoneInfo(ZONE)))
         self.lock = threading.Lock()
         self.check_failed = False
+        if __package__:
+            from .camera_notice import CameraNotice
+        else:
+            from camera_notice import CameraNotice
+        self.camera = CameraNotice(self)
 
     def approved(self, policy, node):
         if not self.approval.is_file():
@@ -148,21 +153,13 @@ class MorningNotice:
             state = self._read()
             public = public_key(self.key)
             if change is not None:
-                if not isinstance(change, dict) or set(change) != {"subscription"}:
-                    raise ValueError("Missing subscription")
-                # Keep the daily claim across opt-out and re-enrollment.
-                if change["subscription"] is None:
-                    state.pop("recipient", None)
-                else:
-                    sub = checked_subscription(change["subscription"])
-                    state["recipient"] = {"node": node, "host": policy["host"], "user": policy["user"],
-                                          "key": public, "subscription": sub}
-                save(self.state, state)
+                self._change(policy, node, public, state, change)
             recipient = state.get("recipient", {})
             active = (recipient.get("node") == node and recipient.get("key") == public
                       and recipient.get("host") == policy["host"] and recipient.get("user") == policy["user"])
             result = {"public_key": public, "active": active}
             if active:
+                result.update(morning=state.get("morning", True), **self.camera.status(policy, recipient))
                 url = recipient["subscription"]["endpoint"]
                 result["subscription_id"] = hashlib.sha256(url.encode()).hexdigest()
                 result["check_failed"] = self.check_failed
@@ -170,6 +167,43 @@ class MorningNotice:
                         and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", str(state.get("day")))):
                     result.update(last_attempt=state["day"], last_result=state["result"])
             return result
+
+    def _change(self, policy, node, public, state, change):
+        recipient = state.get("recipient")
+        alerts = self.camera.status(policy, recipient)
+        if not isinstance(change, dict):
+            raise ValueError("Missing subscription")
+        if set(change) == {"subscription"}:
+            # Old clients unsubscribe locally after this call. Never let one
+            # invalidate a shared endpoint while camera alerts are enabled.
+            if alerts["camera"]:
+                raise ValueError("Use separate preferences")
+            if change["subscription"] is None:
+                state.pop("recipient", None)
+            else:
+                sub = checked_subscription(change["subscription"])
+                state["recipient"] = {"node": node, "host": policy["host"], "user": policy["user"],
+                                      "key": public, "subscription": sub}
+            state.pop("morning", None)
+        else:
+            category = "camera" if "camera" in change else "morning"
+            if (set(change) != {category, "subscription_id"} or type(change[category]) is not bool
+                    or not alerts["camera_eligible"] or recipient["node"] != node
+                    or recipient["key"] != public or change["subscription_id"] !=
+                    hashlib.sha256(recipient["subscription"]["endpoint"].encode()).hexdigest()):
+                raise ValueError("Invalid notification preference")
+            if category == "camera":
+                self.camera.change(policy, recipient, change["camera"])
+                if change["camera"] or state.get("morning", True):
+                    return  # No change to the morning subscription or claim.
+            elif change["morning"] or alerts["camera"]:
+                state["morning"] = change["morning"]
+                save(self.state, state)
+                return
+            state.pop("recipient", None)
+            state.pop("morning", None)
+        # Retain the day and result even after the last opt-out.
+        save(self.state, state)
 
     def _permitted(self, policy, recipient):
         node = recipient["node"]
@@ -192,7 +226,7 @@ class MorningNotice:
             state = self._read()
             if state.get("day", "") >= day:
                 return "already_attempted"
-            if not state.get("recipient"):
+            if not state.get("recipient") or not state.get("morning", True):
                 return "not_enrolled"
         # The paired hub verifies the managed snapshot. Only a boolean crosses
         # this boundary. Never package report contents or fall back to yesterday.
@@ -204,7 +238,7 @@ class MorningNotice:
                 return "already_attempted"
             recipient = state.get("recipient")
             policy = load(self.policy)
-            if not recipient or not self._permitted(policy, recipient):
+            if not recipient or not state.get("morning", True) or not self._permitted(policy, recipient):
                 return "not_authorized"
             subscription = checked_subscription(recipient["subscription"])
             current = self.now()
