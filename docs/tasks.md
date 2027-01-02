@@ -6,6 +6,8 @@
 
 ## Current work
 
+For GuardianClock, take either the [Wi-Fi warning #159](https://github.com/qayshp/AmbientGuardian/issues/159) or [immersive clock display #160](https://github.com/qayshp/AmbientGuardian/issues/160) as a separate Android PR. Both touch the clock screen, so verify the combined footer, swipe access and local Stop after integration. The [automatic Wi-Fi recovery investigation #161](https://github.com/qayshp/AmbientGuardian/issues/161) is independent, with a simulated network and no production changes. Use the [manual recovery steps](two-room-pilot.md#when-a-clock-loses-wi-fi) in the meantime.
+
 For the morning report, [choose a briefing assignment](briefing-work.md#choose-one-issue). Seven tasks include synthetic starting cases for independent contributors. [Source health #137](briefing-work.md#137) and [camera notices #149](experiments.md#december-31-2026--camera-availability-notices) are implemented. Keep field verification and [stationary detections #145](briefing-work.md#145) local. The issues carry the acceptance criteria.
 
 | Outcome | Next assignment or review | What still needs evidence |
