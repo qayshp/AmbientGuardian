@@ -70,16 +70,41 @@ public class ImmersiveModeTest {
             int visible = (Integer) get.invoke(controller);
             return (visible & WindowInsets.Type.systemBars()) == 0;
         } catch (NoSuchMethodException ignored) {
-            // Android 13 exposes the state through one bar type at a time.
+            // Android 13 and earlier expose requested visibility by internal inset type.
         } catch (ReflectiveOperationException error) {
             throw new AssertionError(error);
         }
         try {
             java.lang.reflect.Method is = controller.getClass().getMethod("isRequestedVisible", int.class);
-            return !(Boolean) is.invoke(controller, WindowInsets.Type.statusBars())
-                    && !(Boolean) is.invoke(controller, WindowInsets.Type.navigationBars());
+            return !(Boolean) is.invoke(controller, internalInsetType("ITYPE_STATUS_BAR"))
+                    && !(Boolean) is.invoke(controller, internalInsetType("ITYPE_NAVIGATION_BAR"));
         } catch (ReflectiveOperationException error) {
             throw new AssertionError(error);
+        }
+    }
+
+    private static int internalInsetType(String name) throws ReflectiveOperationException {
+        return Class.forName("android.view.InsetsState").getField(name).getInt(null);
+    }
+
+    @Test @Config(sdk = {33, 35})
+    public void requestedVisibilityCheckDetectsEachBarAlone() {
+        try (ActivityController<ClockActivity> controller =
+                     Robolectric.buildActivity(ClockActivity.class).setup()) {
+            ClockActivity activity = controller.get();
+            WindowInsetsController insets = activity.getWindow().getInsetsController();
+            assertNotNull(insets);
+            assertTrue(systemBarsRequestedHidden(insets));
+            insets.show(WindowInsets.Type.statusBars());
+            assertFalse("A requested-visible status bar must be detected",
+                    systemBarsRequestedHidden(insets));
+            insets.hide(WindowInsets.Type.systemBars());
+            assertTrue(systemBarsRequestedHidden(insets));
+            insets.show(WindowInsets.Type.navigationBars());
+            assertFalse("A requested-visible navigation bar must be detected",
+                    systemBarsRequestedHidden(insets));
+            insets.hide(WindowInsets.Type.systemBars());
+            assertTrue(systemBarsRequestedHidden(insets));
         }
     }
 
