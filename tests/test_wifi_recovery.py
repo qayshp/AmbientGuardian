@@ -16,16 +16,25 @@ class WifiRecoveryTest(unittest.TestCase):
         self.assertEqual(sim.ctrl.phase, Phase.OFF)
         self.assertEqual(sim.ctrl.last_outcome, "ignored_opt_out")
 
-    def test_healthy_association_and_noise_do_not_trigger(self):
+    def test_associated_through_non_wifi_noise_does_no_action(self):
         sim = Sim(network_kwargs={"associated": True})
-        # A VPN change, internet loss, busy hub or stale camera leaves the
-        # Wi-Fi association up. This policy has no trigger for those events.
-        for _ in range(10):
-            sim.advance(60)
-            sim.ctrl.tick()
+        # VPN change, internet outage, lost hub, broken forwarding, stale
+        # camera and operator interaction leave the link associated.
+        for changes in ({"vpn": True}, {"internet": False},
+                        {"hub": False, "camera_fresh": False},
+                        {"vpn": False, "internet": True, "hub": True,
+                         "camera_fresh": True, "operator_active": True}):
+            sim.signal(**changes)
+            self.assertTrue(sim.network.associated)
+            self.assertEqual(sim.ctrl.phase, Phase.IDLE)
+        self.assertEqual(sim.ctrl.conditions, sim.network.signals)
+        self.assertIn("conditions_observed", [e.kind for e in sim.ctrl.events])
+        sim.advance(600)
         self.assertEqual(sim.calls(), [])
-        self.assertEqual(sim.ctrl.phase, Phase.IDLE)
         self.assertEqual(sim.ctrl.last_outcome, "none")
+        with self.assertRaises(ValueError):
+            sim.signal(ssid="not-allowed")
+        self.assertEqual(sim.clock.now, 604.0)
 
     def test_brief_handoff_and_automatic_retry_cancel_grace(self):
         for delay in (0, 5, 19.9):
@@ -207,17 +216,75 @@ class WifiRecoveryTest(unittest.TestCase):
         self.assertEqual([(c[1], c[2]) for c in sim.calls()], [
             ("reconnect", None), ("set_wifi_enabled", False)])
         self.assertEqual(sim.ctrl.phase, Phase.RADIO_OFF_WAIT)
-        # The radio finish happens after the process is gone.
-        sim.network.advance_to(21)
+        # The radio finishes switching off while the process is gone.
+        sim.lose_process(1)
+        self.assertEqual(sim.clock.now, 21.0)
         self.assertEqual(sim.network.wifi_state, WifiState.DISABLED)
         sim.recreate(opt_in=True)
         self.assertEqual(sim.ctrl.phase, Phase.MANUAL)
         self.assertEqual(sim.ctrl.last_outcome, "interrupted_recovery")
+        self.assertEqual(sim.ctrl.cooldown_until, 621.0)
         self.assertTrue({"app_death_while_radio_off", "wifi_left_off",
                          "remote_path_lost"} <= sim.ctrl.risks)
-        sim.advance(1000)
+        # Radio stays off and no unrequested call follows recreation.
+        sim.advance(10)
         self.assertEqual(len(sim.calls()), 2)
         self.assertEqual(sim.network.wifi_state, WifiState.DISABLED)
+        # A manual reselect restores the link, but the restarted cooldown
+        # still blocks a new incident until it expires.
+        sim.network.wifi_state = WifiState.ENABLED
+        sim.manual_reselect()
+        self.assertEqual(sim.ctrl.phase, Phase.IDLE)
+        sim.lose_join()
+        sim.advance(1000)
+        self.assertEqual(len(sim.calls()), 2)
+        self.assertEqual(sim.ctrl.last_outcome, "manual_cooldown")
+
+    def test_recreation_during_grace_or_reconnect_wait_goes_manual(self):
+        sim = Sim()
+        sim.lose_join()
+        sim.advance(5)
+        sim.recreate(opt_in=True)
+        self.assertEqual(sim.ctrl.phase, Phase.MANUAL)
+        self.assertEqual(sim.ctrl.last_outcome, "interrupted_recovery")
+        self.assertEqual(sim.ctrl.cooldown_until, 605.0)
+        sim.advance(1000)
+        self.assertEqual(sim.calls(), [])
+        sim.manual_reselect()
+        self.assertEqual(sim.ctrl.phase, Phase.IDLE)
+        sim.lose_join()
+        sim.advance(100)
+        self.assertEqual([c[1] for c in sim.calls()], ["reconnect"])
+
+        sim = Sim(network_kwargs={
+            "reconnect_result": Result.ACCEPTED, "reconnect_delay": None})
+        sim.lose_join()
+        sim.advance(20)
+        self.assertEqual(sim.ctrl.phase, Phase.RECONNECT_WAIT)
+        sim.recreate(opt_in=True)
+        self.assertEqual(sim.ctrl.phase, Phase.MANUAL)
+        self.assertEqual(sim.ctrl.last_outcome, "interrupted_recovery")
+        self.assertEqual(sim.ctrl.cooldown_until, 620.0)
+        sim.advance(1000)
+        self.assertEqual(len(sim.calls()), 1)
+
+    def test_recreation_during_radio_on_wait_reports_cycle_risk(self):
+        sim = Sim(Config(allow_radio_cycle=True), network_kwargs={
+            "reconnect_result": Result.REFUSED,
+            "off_result": Result.ACCEPTED, "off_delay": 1,
+            "on_result": Result.ACCEPTED, "on_delay": 1,
+            "associate_after_on_delay": None})
+        sim.lose_join()
+        sim.advance_to(23)
+        self.assertEqual(sim.network.wifi_state, WifiState.ENABLED)
+        self.assertEqual(sim.ctrl.phase, Phase.RADIO_ON_WAIT)
+        sim.recreate(opt_in=True)
+        self.assertEqual(sim.ctrl.phase, Phase.MANUAL)
+        self.assertEqual(sim.ctrl.last_outcome, "interrupted_recovery")
+        self.assertEqual(sim.ctrl.risks, {"app_death_during_radio_cycle"})
+        sim.advance(1000)
+        self.assertEqual(len(sim.calls()), 3)
+        self.assertEqual(sim.network.wifi_state, WifiState.ENABLED)
 
     def test_recreation_during_cooldown_preserves_cooldown(self):
         sim = Sim()
@@ -271,6 +338,27 @@ class WifiRecoveryTest(unittest.TestCase):
         sim.ctrl.set_stopped(False)
         self.assertEqual(sim.ctrl.phase, Phase.IDLE)
 
+    def test_stop_during_radio_cycle_still_restores_radio_once(self):
+        sim = Sim(Config(allow_radio_cycle=True), network_kwargs={
+            "reconnect_result": Result.REFUSED,
+            "off_result": Result.ACCEPTED, "off_delay": 1,
+            "on_result": Result.ACCEPTED, "on_delay": 1,
+            "associate_after_on_delay": 2})
+        sim.lose_join()
+        sim.advance_to(20)
+        self.assertEqual(sim.ctrl.phase, Phase.RADIO_OFF_WAIT)
+        sim.ctrl.set_stopped(True)
+        sim.advance(1000)
+        self.assertEqual([(c[1], c[2]) for c in sim.calls()], [
+            ("reconnect", None),
+            ("set_wifi_enabled", False),
+            ("set_wifi_enabled", True)])
+        self.assertEqual(sim.network.wifi_state, WifiState.ENABLED)
+        self.assertEqual(sim.ctrl.phase, Phase.OFF)
+        self.assertTrue(sim.ctrl.stopped)
+        sim.advance(1000)
+        self.assertEqual(len(sim.calls()), 3)
+
     def test_withdrawal_during_radio_cycle_still_restores_radio_once(self):
         sim = Sim(Config(allow_radio_cycle=True), network_kwargs={
             "reconnect_result": Result.REFUSED,
@@ -314,9 +402,13 @@ class WifiRecoveryTest(unittest.TestCase):
         self.assertEqual(sim.ctrl.last_outcome, "none")
 
     def test_snapshot_contains_no_network_identifier(self):
-        sim = Sim()
+        sim = Sim(network_kwargs={"associated": True,
+                                  "saved_name": "private-home"})
         sim.lose_join()
         snap = sim.ctrl.snapshot()
+        self.assertEqual(set(snap), {
+            "phase", "cooldown_until", "last_outcome", "risks",
+            "associated", "radio_cycles"})
         for key in ("ssid", "bssid", "netid", "network_id", "password"):
             self.assertNotIn(key, snap)
         self.assertNotIn("private-home", repr(snap))
@@ -350,7 +442,29 @@ class WifiRecoveryTest(unittest.TestCase):
 
     def test_scenario_table_runs_and_meets_go_no_go_oracles(self):
         rows = {row["scenario"]: row for row in scenarios()}
+        self.assertEqual(set(rows), {
+            "default_off", "associated_through_noise",
+            "android_retry_within_grace", "deliberate_disconnect",
+            "unknown_intent", "user_disabled_wifi", "airplane_mode",
+            "reconnect_accepted_then_associated", "reconnect_inconclusive",
+            "radio_cycle_recovers_bounded", "auth_error_after_cycle",
+            "manual_reselect_after_cycle", "unsupported_apis",
+            "radio_refused", "radio_off_never_completes",
+            "re_enable_refused", "re_enable_never_completes",
+            "app_death_while_radio_off", "recreation_during_cooldown",
+            "new_incident_after_cooldown", "opt_in_withdrawn_in_grace",
+            "opt_in_withdrawn_during_radio_off",
+        })
         self.assertEqual(rows["default_off"]["calls"], [])
+        self.assertEqual(rows["associated_through_noise"]["calls"], [])
+        self.assertEqual(rows["associated_through_noise"]["outcome"], "none")
+        self.assertEqual(rows["reconnect_inconclusive"]["outcome"],
+                         "manual_reconnect_inconclusive")
+        self.assertEqual(rows["radio_refused"]["outcome"],
+                         "manual_radio_refused")
+        self.assertEqual(rows["radio_refused"]["calls"], [
+            (20.0, "reconnect", None, "refused"),
+            (20.0, "set_wifi_enabled", False, "refused")])
         self.assertEqual(rows["deliberate_disconnect"]["calls"], [])
         self.assertEqual(rows["unknown_intent"]["calls"], [])
         self.assertEqual(rows["user_disabled_wifi"]["calls"], [])

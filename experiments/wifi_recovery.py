@@ -41,14 +41,18 @@ class Phase(Enum):
 
 WIFI_SETTINGS = "android.settings.WIFI_SETTINGS"
 WIFI_PANEL = "android.settings.panel.action.WIFI"
+NON_LINK_CONDITIONS = frozenset((
+    "vpn", "internet", "hub", "camera_fresh", "operator_active"))
 
 
 def manual_fallback_action(api_level, panel_available=True):
-    """Return the settings action for an explicit caregiver tap, or None.
+    """Return the settings action for an explicit caregiver tap.
 
-    The caller supplies api_level and whether the device exposes the panel.
-    No password, scan, saved-network identifier, background start or retry is
-    modelled here. A missing activity must be handled by the caller.
+    The caller supplies api_level (integer >= 28) and whether the device
+    exposes the panel. Invalid input raises ValueError; a supported call
+    always returns a settings action. No password, scan, saved-network
+    identifier, background start or retry is modelled here. A missing
+    activity must be handled by the caller.
     """
     if type(api_level) is not int or api_level < 28:
         raise ValueError("api_level must be an integer >= 28")
@@ -116,17 +120,23 @@ class FakeNetwork:
     enabled with no association (the authentication-error case).
     `off_never_completes` and `on_never_completes` simulate an accepted call
     whose state transition never arrives within the bounded wait.
+    `saved_name` is a fictitious label kept only for the no-identifier check;
+    the policy never reads it. `signals` holds non-Wi-Fi conditions (VPN,
+    internet, hub, camera, operator) that the policy must ignore.
     """
     def __init__(self, clock, *, wifi_state=WifiState.ENABLED, associated=False,
                  airplane_mode=False, reconnect_result=Result.UNSUPPORTED,
                  reconnect_delay=None, off_result=Result.UNSUPPORTED, off_delay=1.0,
                  off_never_completes=False, on_result=Result.UNSUPPORTED,
                  on_delay=1.0, on_never_completes=False,
-                 associate_after_on_delay=None):
+                 associate_after_on_delay=None, saved_name=None):
         self.clock = clock
         self.wifi_state = wifi_state
         self.associated = associated
         self.airplane_mode = airplane_mode
+        self.saved_name = saved_name
+        self.signals = {"vpn": False, "internet": True, "hub": True,
+                        "camera_fresh": True, "operator_active": False}
         self.reconnect_result = reconnect_result
         self.reconnect_delay = reconnect_delay
         self.off_result = off_result
@@ -213,9 +223,9 @@ class WifiRecovery:
         self.cooldown_until = None
         self.last_outcome = "none"
         self.risks = set()
+        self.conditions = {}
         self._reconnect_attempts = 0
         self._radio_cycles = 0
-        self._radio_started = False
         self._radio_on_requested = False
         self._withdrawn = False
         self._associated = network.associated
@@ -247,6 +257,15 @@ class WifiRecovery:
         self._record("manual", outcome)
         self.cooldown_until = self.clock.now + self.config.cooldown_seconds
         self._set_terminal(Phase.MANUAL, outcome, risks=risks)
+
+    def observe_conditions(self, **conditions):
+        """Record non-link conditions. They never start or change recovery."""
+        unknown = set(conditions) - NON_LINK_CONDITIONS
+        if unknown:
+            raise ValueError(f"unknown condition: {sorted(unknown)}")
+        self.conditions.update(conditions)
+        self._record("conditions_observed",
+                     tuple(sorted(conditions.items())))
 
     def set_opt_in(self, on):
         if type(on) is not bool:
@@ -323,7 +342,6 @@ class WifiRecovery:
             return
         self._reconnect_attempts = 0
         self._radio_cycles = 0
-        self._radio_started = False
         self._radio_on_requested = False
         self._withdrawn = False
         self.last_outcome = "pending"
@@ -354,10 +372,8 @@ class WifiRecovery:
 
     def _try_radio_or_manual(self, reconnect_outcome):
         if (self.config.allow_radio_cycle
-                and self._radio_cycles < MAX_RADIO_CYCLES
-                and not self._radio_started):
+                and self._radio_cycles < MAX_RADIO_CYCLES):
             self._radio_cycles += 1
-            self._radio_started = True
             self._record("radio_cycle_requested")
             result = self.network.set_wifi_enabled(False)
             self._record("radio_disable", result.value)
@@ -393,21 +409,22 @@ class WifiRecovery:
             return
         if self.phase is Phase.GRACE and now >= self.deadline:
             self._record("grace_expired")
-            if not self.config.allow_reconnect:
-                self._try_radio_or_manual("manual_reconnect_unsupported")
+            if (self.config.allow_reconnect
+                    and self._reconnect_attempts < MAX_RECONNECT_ATTEMPTS):
+                self._reconnect_attempts += 1
+                self._record("reconnect_requested")
+                result = self.network.reconnect()
+                self._record("reconnect_result", result.value)
+                if result is Result.ACCEPTED:
+                    self.phase = Phase.RECONNECT_WAIT
+                    self.deadline = now + self.config.reconnect_wait_seconds
+                    return
+                self._try_radio_or_manual("manual_reconnect_" + result.value)
                 return
-            if self._reconnect_attempts >= MAX_RECONNECT_ATTEMPTS:
-                self._try_radio_or_manual("manual_reconnect_inconclusive")
-                return
-            self._reconnect_attempts += 1
-            self._record("reconnect_requested")
-            result = self.network.reconnect()
-            self._record("reconnect_result", result.value)
-            if result is Result.ACCEPTED:
-                self.phase = Phase.RECONNECT_WAIT
-                self.deadline = now + self.config.reconnect_wait_seconds
-                return
-            self._try_radio_or_manual("manual_reconnect_" + result.value)
+            outcome = ("manual_reconnect_unsupported"
+                       if not self.config.allow_reconnect
+                       else "manual_reconnect_inconclusive")
+            self._try_radio_or_manual(outcome)
             return
         if self.phase is Phase.RECONNECT_WAIT and now >= self.deadline:
             self._record("reconnect_wait_expired", "inconclusive")
@@ -433,9 +450,6 @@ class WifiRecovery:
                 self._manual("manual_radio_off_timeout")
             return
         if self.phase is Phase.RADIO_ON_WAIT and now >= self.deadline:
-            if self.network.associated:
-                self._association_returned()
-                return
             if self.network.wifi_state is WifiState.ENABLED:
                 self._manual("association_not_restored_after_cycle",
                              risks=("auth_error_after_cycle",))
@@ -452,7 +466,7 @@ class WifiRecovery:
             "last_outcome": self.last_outcome,
             "risks": frozenset(self.risks),
             "associated": self._associated,
-            "radio_started": self._radio_started,
+            "radio_cycles": self._radio_cycles,
         }
 
     def _restore(self, snapshot):
@@ -463,19 +477,27 @@ class WifiRecovery:
         old = Phase(snapshot["phase"])
         self.last_outcome = snapshot.get("last_outcome", "none")
         self._associated = bool(snapshot.get("associated", self.network.associated))
+        self._radio_cycles = snapshot.get("radio_cycles", 0)
         if old in (Phase.GRACE, Phase.RECONNECT_WAIT, Phase.RADIO_OFF_WAIT,
                    Phase.RADIO_ON_WAIT):
             radio = old in (Phase.RADIO_OFF_WAIT, Phase.RADIO_ON_WAIT) \
-                or snapshot.get("radio_started")
+                or self._radio_cycles > 0
             self._record("recreated_during_" + old.value)
             self.phase = Phase.MANUAL
             self.deadline = None
             self.last_outcome = "interrupted_recovery"
+            # Restart cooldown from recreation; never shorten a saved one.
+            floor = self.clock.now + self.config.cooldown_seconds
+            if self.cooldown_until is None or self.cooldown_until < floor:
+                self.cooldown_until = floor
             if radio:
-                self.risks.add("app_death_while_radio_off")
-                if self.network.wifi_state is not WifiState.ENABLED:
-                    self.risks.add("wifi_left_off")
-                    self.risks.add("remote_path_lost")
+                left_off = (old is Phase.RADIO_OFF_WAIT
+                            or self.network.wifi_state is not WifiState.ENABLED)
+                if left_off:
+                    self.risks.update(("app_death_while_radio_off",
+                                       "wifi_left_off", "remote_path_lost"))
+                else:
+                    self.risks.add("app_death_during_radio_cycle")
         elif old is Phase.MANUAL:
             self.phase = Phase.MANUAL
         else:
@@ -520,6 +542,22 @@ class Sim:
         self.network.manual_reselect(delay)
         return self.advance(delay)
 
+    def signal(self, **changes):
+        """Report a non-Wi-Fi condition while the link stays associated."""
+        unknown = set(changes) - set(self.network.signals)
+        if unknown:
+            raise ValueError(f"unknown signal: {sorted(unknown)}")
+        self.network.signals.update(changes)
+        self.ctrl.observe_conditions(**changes)
+        return self.advance(1)
+
+    def lose_process(self, seconds):
+        """Advance the clock and fake network while the controller is dead."""
+        if seconds < 0:
+            raise ValueError("time cannot move backwards")
+        self.clock.set(self.clock.now + seconds)
+        self.network.advance_to(self.clock.now)
+
     def recreate(self, *, opt_in=True, stopped=False):
         snap = self.ctrl.snapshot()
         self.ctrl = WifiRecovery(self.ctrl.config, self.network, self.clock,
@@ -548,6 +586,16 @@ def scenarios():
     sim.lose_join()
     sim.advance(1000)
     rows.append(_row("default_off", sim))
+
+    sim = Sim(network_kwargs={"associated": True})
+    for changes in ({"vpn": True}, {"internet": False}, {"hub": False},
+                    {"camera_fresh": False}, {"operator_active": True},
+                    {"vpn": False, "internet": True, "hub": True,
+                     "camera_fresh": True, "operator_active": False}):
+        sim.signal(**changes)
+    sim.advance(100)
+    assert sim.network.associated
+    rows.append(_row("associated_through_noise", sim))
 
     sim = Sim()
     sim.lose_join()
@@ -580,6 +628,12 @@ def scenarios():
     sim.lose_join()
     sim.advance(100)
     rows.append(_row("reconnect_accepted_then_associated", sim))
+
+    sim = Sim(network_kwargs={
+        "reconnect_result": Result.ACCEPTED, "reconnect_delay": None})
+    sim.lose_join()
+    sim.advance(200)
+    rows.append(_row("reconnect_inconclusive", sim))
 
     cfg = Config(allow_radio_cycle=True)
     sim = Sim(cfg, network_kwargs={
@@ -618,6 +672,13 @@ def scenarios():
 
     sim = Sim(cfg, network_kwargs={
         "reconnect_result": Result.REFUSED,
+        "off_result": Result.REFUSED})
+    sim.lose_join()
+    sim.advance(1000)
+    rows.append(_row("radio_refused", sim))
+
+    sim = Sim(cfg, network_kwargs={
+        "reconnect_result": Result.REFUSED,
         "off_result": Result.ACCEPTED, "off_never_completes": True})
     sim.lose_join()
     sim.advance(1000)
@@ -647,7 +708,8 @@ def scenarios():
     sim.advance_to(20)
     snapshot_calls = len(sim.calls())
     assert snapshot_calls == 2  # reconnect + radio off request
-    sim.network.advance_to(21)
+    sim.lose_process(1)
+    assert sim.network.wifi_state is WifiState.DISABLED
     sim.recreate(opt_in=True)
     sim.advance(1000)
     rows.append(_row("app_death_while_radio_off", sim))
